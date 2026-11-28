@@ -5,6 +5,7 @@ import { RoomEnvironment } from '../vendor/three/RoomEnvironment.js';
 import { parseLibrary, addUnsorted, emptyLibrary, attachSideBFiles } from './library.js';   // gemini_neon 2026-11-19: added attachSideBFiles
 import { readID3 } from './id3.js';
 import { AudioEngine, PITCH_RANGE } from './audio.js';
+import { CAL_STEPS as VOICE_CAL_STEPS } from './lipsync.js';   // Gemini_NEON #852 MFCC 15-viseme voice calibration
 import { REC, REC7, dimsOf, timeToRadius, radiusToTime, Screen, fitText, drawRecordSide, recordMaterial, setRecordSide, grooveAnisoMap } from './textures.js';
 import { setupXR } from './xr.js';
 import { setGloveWipe } from './ctlhands.js';   // #846 synchronized 1.5s HOLOHAND <-> GHOST GLOVE wipe
@@ -5248,7 +5249,14 @@ function micLevel() {
 const _micVisOut = { rms: 0, lo: 0, mid: 0, hi: 0 };
 function micVisemes() {
   const m = engine.mic;
-  if (!m || !micOn) { _micVisOut.rms = _micVisOut.lo = _micVisOut.mid = _micVisOut.hi = _micVisOut.nasal = 0; return _micVisOut; }
+  if (!m || !micOn) { _micVisOut.rms = _micVisOut.lo = _micVisOut.mid = _micVisOut.hi = _micVisOut.nasal = 0; _micVisOut.v15 = null; return _micVisOut; }
+  // Gemini_NEON #852 Prefer on-Quest pre-pitch MFCC 15-viseme AudioWorklet when ready (0% CPU when silent)
+  if (engine.lipsync && engine.lipsync.ready) {
+    _micVisOut.rms = engine.lipsync.rms;
+    _micVisOut.v15 = engine.lipsync.vis;
+    return _micVisOut;
+  }
+  _micVisOut.v15 = null;
   const A = m.vmeter || m.meter, AB = m.vmeterBuf || m.meterBuf;   // #833 pre-pitch tap
   A.getFloatTimeDomainData(AB);
   let sum2 = 0;
@@ -9401,6 +9409,42 @@ function drawToolsPage() {
   const page = toolsPage;
   if (page === 'acid') { drawAcidPage({ g, W, H, P, L, R, btn, head, note }); return; }   // Gemini_acid: Roland TB-303
   if (page === 'props') { drawPropsPage({ g, W, H, P, L, R, btn, head, note }); return; }   // #478
+  if (page === 'voicecal') {   // Gemini_NEON #852 20 s personal MFCC voice calibration
+    const y0 = head('VOICE LIP-SYNC CAL', 'setup'), ls = engine.lipsync;
+    const cal = ls ? ls.cal : null, running = !!(cal && cal.on), hasProf = !!(ls && ls.hasProfile());
+    const statusTxt = running
+      ? `STEP ${cal.idx + 1}/${VOICE_CAL_STEPS.length} · ${VOICE_CAL_STEPS[cal.idx].label} — ${cal.msg}`
+      : (cal && cal.msg ? cal.msg : (hasProf ? 'PERSONAL VOICE PROFILE ACTIVE (saved in Quest)' : 'USING DEFAULT MFCC PROFILE (works now; calibrate for max accuracy)'));
+    g.fillStyle = running ? '#5ee0ff' : (hasProf ? '#52e088' : '#dfe6f2');
+    g.font = '700 18px system-ui'; g.textAlign = 'left';
+    wrapText(g, statusTxt, L + 6, y0 + 26, R - L - 12, 24, 2);
+    // Progress bar (step fill during calibration) + live mic level meter
+    const py = y0 + 72, pw = R - L - 12;
+    g.fillStyle = '#182233'; g.fillRect(L + 6, py, pw, 22);
+    const prog = running ? clamp(cal.t / cal.dur, 0, 1) : (hasProf ? 1 : 0);
+    g.fillStyle = running ? '#38c8ff' : '#2ea865'; g.fillRect(L + 6, py, Math.round(pw * prog), 22);
+    g.fillStyle = '#8c96a8'; g.font = '600 13px system-ui';
+    g.fillText(running ? `HOLD SOUND (${(cal.dur - cal.t).toFixed(1)}s left) · MIC LEVEL: ${Math.round(clamp((ls ? ls.rms : 0) * 180, 0, 100))}%` : `PRE-PITCH MFCC ENGINE: ${ls && ls.ready ? (ls.sleeping ? 'SLEEPING (0% CPU)' : 'ACTIVE') : 'TURN MIC ON TO ENABLE'}`, L + 6, py + 42);
+    const by = py + 62, gap = 10, bw = (R - L - gap) / 2;
+    btn(L, by, bw, 76, running ? 'CANCEL CALIBRATION' : 'START 20s CALIBRATION', running, async () => {
+      if (!ls) return;
+      if (running) { ls.cancelCal(); drawMixScreen(); return; }
+      if (!engine.mic) { toast('Turn MIC ON on the mixer first, then tap START', 3000); return; }
+      ls.startCal(ev => {
+        if (ev === 'done') toast('Voice MFCC profile saved!', 2400);
+        drawMixScreen();
+      });
+      drawMixScreen();
+    }, false, 18);
+    btn(L + bw + gap, by, bw, 76, 'RESET TO DEFAULT', false, () => {
+      if (!ls) return;
+      ls.cancelCal(); ls.clearProfile();
+      toast('Voice calibration cleared (using default MFCC)', 2000);
+      drawMixScreen();
+    }, !hasProf && !running, 18);
+    note('Hold each of the 8 sounds (~2s each) in your normal speaking voice. Listens BEFORE mixer pitch-shift and auto-sleeps at 0% CPU when you are silent.', by + 98);
+    return;
+  }
   if (page === 'cine') { drawCinePage({ g, W, H, P, L, R, btn, head, note }); return; }   // CyberCinematics
   if (page === 'panolist') { drawPanoListPage({ g, W, H, P, L, R, btn, head, note }); return; }   // #858 PANO LIST
   if (page === 'looper' || page === 'loopbanks') { drawLooperPage(page, { g, W, H, P, L, R, btn, head, note }); return; }   // #470
@@ -9420,6 +9464,7 @@ function drawToolsPage() {
       [`BEANIE: ${(djSet.style === 'real3' || djSet.style === 'cyber_plate') && !((djSet.beanieCol || 0) % CLOTHES_SHADES.length) ? 'SCAN NAVY' : CLOTHES_SHADES[(djSet.beanieCol || 0) % CLOTHES_SHADES.length].label}`, (djSet.beanieCol || 0) > 0, nextBeanieCol, false],
       [`TSHIRT: ${CLOTHES_SHADES[(djSet.shirtCol || 0) % CLOTHES_SHADES.length].label}`, (djSet.shirtCol || 0) > 0, nextShirtCol, false],
       [`LOOK: ${djSet.look === 'lit' ? 'LIT' : 'SCAN'}`, false, nextAvatarLook, djSet.style !== 'real3' && djSet.style !== 'cyber_plate'],   // #820 CYBERDIRRO only; #822 not lit up for SCAN (read as 'LIT on'), the label says the mode
+      [engine.lipsync && engine.lipsync.hasProfile() ? 'VOICE CAL ✓' : 'VOICE CAL', !!(engine.lipsync && engine.lipsync.hasProfile()), () => setTools('voicecal'), false],
     ];
     const cols = P ? 2 : 4, gap = 8, bh = P ? 76 : 86, bw = (R - L - gap * (cols - 1)) / cols;
     items.forEach(([l, on, a, dim], i) => btn(L + (i % cols) * (bw + gap), y0 + 6 + Math.floor(i / cols) * (bh + gap), bw, bh, l, on, dim ? null : a, dim, P ? 18 : 18));
@@ -11549,6 +11594,7 @@ function frameBody() {
   }
   if (fx) fx.preRender(dt);   // #379 FLOAT goes on here (every camera below sees it) and comes off after the frame; WATER uniforms
   stepDirroMorph(dt);
+  if (engine.lipsync && engine.lipsync.cal.on) { engine.lipsync.stepCal(dt); if ((Math.floor(t / 90) !== Math.floor((t - dt * 1000) / 90)) && toolsPage === 'voicecal') drawMixScreen(); }
   if ((ledMode === 'cam' || (streamer && streamer.wantsCam) || (gopro && gopro.aiming) || (gopro2 && gopro2.on) || (goproRec && goproRec.on)) && djcam) stepDjCam(dt);   // #826 GOPRO 2 out = its selfie screen keeps filming (it froze 3 s after release: only 'aiming' ran the camera)   // #220 (#331 also while the stream shows AVACAM)
   stepArmSleeves();   // #347
   if (streamer) streamer.tick();   // #331

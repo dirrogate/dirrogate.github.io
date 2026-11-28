@@ -2,6 +2,8 @@
 // Channel strip: trim > HI/MID/LOW > filter (LP left, HP right) > [meter, cue] > fader > crossfader > master.
 // LOOPER: samples a channel after its trim (before EQ / filter / cue) and loops it back in ahead of that channel's EQ.
 
+import { LipSyncEngine } from './lipsync.js';   // Gemini_NEON #852 on-Quest MFCC 15-viseme lip-sync (pre-pitch tap)
+
 export const PITCH_RANGE = 0.16;
 export const MIC_MAX = 10;   // #334 +20 dB
 
@@ -15,6 +17,7 @@ export class AudioEngine {
     this.listeners = new Set();
     this.xf = 0; this.xfGains = [1, 1];
     this.ch = [];
+    this.lipsync = new LipSyncEngine();
   }
 
   async init(opts = {}) {
@@ -225,6 +228,7 @@ export class AudioEngine {
     m.src.connect(m.hp).connect(m.gain).connect(m.shift).connect(m.on).connect(this.master);
     m.on.connect(m.meter);
     m.vmeter = ctx.createAnalyser(); m.vmeter.fftSize = 512; m.vmeterBuf = new Float32Array(512); m.gain.connect(m.vmeter);   // #833 the mouth shapes listen before the voice PITCH
+    this.lipsync.attach(ctx, m.gain);   // Gemini_NEON #852 MFCC 15-viseme AudioWorklet on pre-pitch mic tap
     m.label = (stream.getAudioTracks()[0] || {}).label || 'microphone';
     this.mic = m; this.setMicPitch(this._micPitch ?? 0.5);
     return m;
@@ -256,7 +260,7 @@ export class AudioEngine {
     const tr = this.mic.stream.getAudioTracks()[0], st = tr && tr.getSettings ? tr.getSettings() : {};
     return Math.round(((st.latency || 0) + (this.ctx.baseLatency || 0) + (this.ctx.outputLatency || 0)) * 1000);
   }
-  micClose() { if (!this.mic) return; this.mic.stream.getTracks().forEach(t => t.stop()); this.mic.src.disconnect(); this.mic.on.disconnect(); this.mic = null; }
+  micClose() { if (!this.mic) return; this.lipsync.detach(); this.mic.stream.getTracks().forEach(t => t.stop()); this.mic.src.disconnect(); this.mic.on.disconnect(); this.mic = null; }
 
   level(i) {
     const c = this.ch[i]; if (!c) return 0;

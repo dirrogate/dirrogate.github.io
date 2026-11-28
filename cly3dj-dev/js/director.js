@@ -451,7 +451,41 @@ if (uHeadWipe > 0.001) {
     const vis = pose.vis;
     const mv = clamp(((vis ? vis.rms : (pose.mic || 0)) - 0.018) * 4.2, 0, 1);
     this.mouthV += (mv - this.mouthV) * Math.min(1, dt * (mv > this.mouthV ? 28 : 12));
-    if (vis && this.morphs && (this.morphs.jawOpen || this.morphs.mouthFunnel)) {
+    if (vis && vis.v15 && this.morphs && (this.morphs.jawOpen || this.morphs.mouthFunnel)) {
+      // Gemini_NEON #852 On-Quest MFCC 15-Oculus-Viseme -> 11 ARKit mouth morphs + brow with fast attack / co-articulation release
+      // v15: [0:sil, 1:PP, 2:FF, 3:TH, 4:DD, 5:kk, 6:CH, 7:SS, 8:nn, 9:RR, 10:aa, 11:E, 12:ih, 13:oh, 14:ou]
+      const v = vis.v15, VK = 0.78;
+      const pp = v[1] || 0, ff = v[2] || 0, ch = v[6] || 0, ss = v[7] || 0, nn = v[8] || 0;
+      const aa = v[10] || 0, ee = v[11] || 0, ih = v[12] || 0, oh = v[13] || 0, ou = v[14] || 0;
+      const sp = clamp((vis.rms - 0.014) * 4.2, 0, 1);
+      const tJaw   = clamp((aa * 0.92 + oh * 0.68 + ee * 0.34 + ih * 0.38 + ou * 0.28 + ch * 0.22 + nn * 0.20) * (1 - pp * 0.85), 0, 0.92);
+      const tFun   = clamp(ou * 0.75 + oh * 0.62 + ch * 0.72, 0, 0.88);
+      const tPuck  = clamp(ou * 0.82 + oh * 0.32 + ch * 0.30, 0, 0.85);
+      const tStr   = clamp(ee * 0.72 + ss * 0.45 + ih * 0.34 + ff * 0.22 + aa * 0.14, 0, 0.78);
+      const tSmile = clamp(ee * 0.42 + ss * 0.16, 0, 0.48);
+      const tClose = clamp(pp * 0.75 + ss * 0.24 + ff * 0.18, 0, 0.82);
+      const tPress = clamp(pp * 0.78 + ff * 0.38, 0, 0.82);
+      const tRoll  = clamp(ff * 0.68 + pp * 0.22, 0, 0.72);
+      const tBrow  = clamp((sp - 0.45) * 0.65, 0, 0.35);
+      const m15 = this._m15 || (this._m15 = { jaw: 0, fun: 0, puck: 0, str: 0, sm: 0, cl: 0, pr: 0, rl: 0, br: 0 });
+      const sm = (cur, tgt) => cur + (tgt - cur) * Math.min(1, dt * (tgt > cur ? 34 : 15));
+      m15.jaw  = sm(m15.jaw,  tJaw);  m15.fun = sm(m15.fun,  tFun);   m15.puck = sm(m15.puck, tPuck);
+      m15.str  = sm(m15.str,  tStr);  m15.sm  = sm(m15.sm,   tSmile); m15.cl   = sm(m15.cl,   tClose);
+      m15.pr   = sm(m15.pr,   tPress); m15.rl = sm(m15.rl,   tRoll);  m15.br   = sm(m15.br,   tBrow);
+      setM('jawOpen', m15.jaw * VK);
+      setM('mouthOpen', m15.jaw * VK);
+      setM('mouthFunnel', m15.fun * VK);
+      setM('mouthPucker', m15.puck * VK);
+      setM('mouthStretchLeft', m15.str * VK);
+      setM('mouthStretchRight', m15.str * VK);
+      setM('mouthSmileLeft', m15.sm * VK);
+      setM('mouthSmileRight', m15.sm * VK);
+      setM('mouthClose', m15.cl * VK);
+      setM('mouthPressLeft', m15.pr * VK);
+      setM('mouthPressRight', m15.pr * VK);
+      setM('mouthRollLower', m15.rl * VK);
+      setM('browInnerUp', m15.br);
+    } else if (vis && this.morphs && (this.morphs.jawOpen || this.morphs.mouthFunnel)) {
       const sp = clamp((vis.rms - 0.015) * 4.5, 0, 1);
       const sum = vis.lo + vis.mid + vis.hi + 1e-4;
       const rLo = vis.lo / sum, rMid = vis.mid / sum, rHi = vis.hi / sum;
