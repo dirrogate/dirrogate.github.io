@@ -37,6 +37,7 @@ const CACHE = 'vire-app-v343';   // #873 import: temp file + rename (a failed re
 // was: const CACHE = 'vire-app-v319';   // Gemini_NEON #854 fix PREVIEW GoPro freeze (O.backdrop), remove redundant TARGET selector, pano drift 128 bars +32 beats, calm ground-up rising motes
 // was: const CACHE = 'vire-app-v318';   // #853 SHOWTIME! EXTRAS button opens full CINEMATICS page directly
 // was: const CACHE = 'vire-app-v317';   // #852 CyberCinematics (Black Pro-Mist, CGI micro-soften, Macro DoF, Booth Motes, Anjuna Pano Evolve) + actioncam_lowpoly.glb (512px JPEG) GoPro 2
+// was: const CACHE = 'vire-app-v318';   // Gemini_NEON #853 DOME SHARP CAS (Contrast-Adaptive Sharpening) slider on PANO & PORTALS SETUP
 // was: const CACHE = 'vire-app-v317';   // Gemini_NEON #852 on-Quest MFCC 15-viseme AudioWorklet lip-sync (pre-pitch tap, auto-sleep, 20s voice calibration)
 // was: const CACHE = 'vire-app-v316';   // Gemini_NEON #851 replace REAL OCCLUSION with MOVIE PROPS button on SETUP page
 // was: const CACHE = 'vire-app-v315';   // Gemini_NEON #850 hide flat gray studioWall and default-off curved black facetWall so movie props are unobstructed in Desktop/VR/Passthrough

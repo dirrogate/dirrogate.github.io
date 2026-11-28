@@ -3508,3 +3508,8 @@ Both BEAT 1 buttons are gone for good (owner: not coming back; deck B's slot is 
 - Added `web/js/lipsync.js` (`LipSyncEngine`) + `SETUP > VOICE CAL` 20-second personal voice calibration wizard (`AAAH, EEEE, OOOO, OHHH, FFFF, SSSS, SHHH, MMMM`, saved to `localStorage['vire.voiceCal']`) for MFCC cosine-similarity matching tuned to the user's exact voice & Quest mic.
 - Wired `audio.js` (`this.lipsync.attach(ctx, m.gain)` / `detach()`), `director.js` (15-viseme -> 11 ARKit mouth morphs + `browInnerUp` with fast attack / co-articulation release), and `main.js` (`micVisemes()` + `voicecal` tablet page).
 - Verified `node --input-type=module --check` on `lipsync-worklet.js`, `lipsync.js`, `audio.js`, `director.js`, `main.js`, `sw.js`; bumped `sw.js` to `vire-app-v317` (added `lipsync`, `lipsync-worklet`). No Node restart.
+
+## Gemini_NEON_2026-11-28 #853 DOME SHARP Contrast-Adaptive Sharpening (CAS) slider (owner, 28 Nov)
+- `skybox.js`: added `uSharp` (`0..1`) AMD CAS-style 5-tap clamped sharpening right after sampling `map` (early-skipped at `0%` for 0% extra GPU cost; clamps within 4-neighbor min/max to prevent white/black ringing halos or H.264 block exaggeration on video/EAC panos).
+- `main.js`: persisted `dome.sharp` in `localStorage['vire.dome']`, added `setDomeSharp()`, and exposed `SHARP` (`0%–100%`) on `VISUALS > PANO` and `DOME SHARP` on `PORTALS SETUP`.
+- Verified `node --input-type=module --check` on `skybox.js`, `main.js`, `sw.js`; bumped `sw.js` to `vire-app-v318`. No Node restart.

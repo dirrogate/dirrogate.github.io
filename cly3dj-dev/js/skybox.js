@@ -50,6 +50,7 @@ uniform float uOverTime;    // elapsed wall seconds for 5-minute chroma-green wi
 uniform float uOverY;       // vertical horizon offset (-0.25..+0.25) for alpha-cutout skyline height adjustment
 uniform float uOverFog;     // 0..1 rising atmospheric mist strength in front of alpha-cutout skyline
 uniform float uColorGrade;  // #871 Pano color grade: 0 = OFF, 1 = MIAMI, 2 = TEAL-ORANGE
+uniform float uSharp;       // Gemini_NEON #853 0..1 Contrast-Adaptive Sharpening (CAS, 0% GPU cost when 0)
 vec2 eacUV(vec3 d) {        // #797 YouTube 3x2 EAC; #826 faces re-fitted (Gemini's put the wrong tiles / turns on most faces: a patch above and below).
   // Fitted against ffmpeg's v360 e->eac (the YouTube layout) in this dome's own direction frame, where the equirect's centre is +X:
   // top row Left (-Z) / Front (+X) / Right (+Z); bottom row Bottom (-Y) / Back (-X) / Top (+Y), turned as YouTube stores them.
@@ -108,6 +109,18 @@ void main() {
     }
 #endif
     c = textureGrad(map, uv, dx, dy);
+  }
+  if (uSharp > 0.001) {
+    vec2 px = 1.0 / max(texSize, vec2(64.0));
+    vec3 cN = texture2D(map, uv + vec2(0.0, px.y)).rgb;
+    vec3 cS = texture2D(map, uv - vec2(0.0, px.y)).rgb;
+    vec3 cE = texture2D(map, uv + vec2(px.x, 0.0)).rgb;
+    vec3 cW = texture2D(map, uv - vec2(px.x, 0.0)).rgb;
+    vec3 mn = min(c.rgb, min(min(cN, cS), min(cE, cW)));
+    vec3 mx = max(c.rgb, max(max(cN, cS), max(cE, cW)));
+    vec3 amp = clamp(min(mn, 1.0 - mx) / max(mx, vec3(1e-4)), 0.0, 1.0);
+    vec3 w = -sqrt(amp) * (0.195 * uSharp);
+    c.rgb = clamp((c.rgb + (cN + cS + cE + cW) * w) / (1.0 + 4.0 * w), 0.0, 1.0);
   }
   if (uMix > 0.001) {
     vec2 bsB = uEacB > 0.5
@@ -255,7 +268,7 @@ export class Skybox {
     this.group = new THREE.Group(); this.group.visible = false; this.group.name = 'skybox';
     this.height = 1.5; this.radius = R; this.layout = 'mono'; this.swap = false; this.stereoOn = false; this.allow3d = false; this.tex = null; this.isGen = false; this.overTex = null;   // #756 allow3d: DOME 3D (stereo panoramas shown in stereo); off = the left eye for both
     this.mats = [0, 1].map(() => new THREE.ShaderMaterial({
-      uniforms: { map: { value: null }, so: { value: new THREE.Vector4(1, 0, 1, 0) }, texSize: { value: new THREE.Vector2(4096, 2048) }, aa: { value: 0 }, gain: { value: 1 }, uAces: { value: 0 }, uCon: { value: 1 }, uGam: { value: 1 }, uEac: { value: 0 }, uTint: { value: new THREE.Vector3(1, 1, 1) }, uGainMul: { value: 1 }, mapB: { value: null }, soB: { value: new THREE.Vector4(1, 0, 1, 0) }, uEacB: { value: 0 }, uMix: { value: 0 }, mapOver: { value: null }, uHasOver: { value: 0 }, uOverTime: { value: 0 }, uOverY: { value: 0 }, uOverFog: { value: 0 }, uColorGrade: { value: 0 } },
+      uniforms: { map: { value: null }, so: { value: new THREE.Vector4(1, 0, 1, 0) }, texSize: { value: new THREE.Vector2(4096, 2048) }, aa: { value: 0 }, gain: { value: 1 }, uAces: { value: 0 }, uCon: { value: 1 }, uGam: { value: 1 }, uEac: { value: 0 }, uTint: { value: new THREE.Vector3(1, 1, 1) }, uGainMul: { value: 1 }, mapB: { value: null }, soB: { value: new THREE.Vector4(1, 0, 1, 0) }, uEacB: { value: 0 }, uMix: { value: 0 }, mapOver: { value: null }, uHasOver: { value: 0 }, uOverTime: { value: 0 }, uOverY: { value: 0 }, uOverFog: { value: 0 }, uColorGrade: { value: 0 }, uSharp: { value: 0 } },
       vertexShader: VERT, fragmentShader: FRAG, side: THREE.BackSide, depthTest: true, depthWrite: false, toneMapped: false, transparent: false, opacity: 1.0,
     }));
     this._frozenTex = null;
@@ -269,6 +282,7 @@ export class Skybox {
   }
   // Rebuild the flattened sphere for a new camera height (#536: 64 x 32 segments = 2,145 vertices, 15x lighter than 256 x 128).
   setColorGrade(mode) { const v = mode === 'miami' ? 1 : mode === 'tealorange' ? 2 : 0; this.mats.forEach(m => { m.uniforms.uColorGrade.value = v; }); }
+  setSharp(k) { const v = Math.max(0, Math.min(1, +k || 0)); this.mats.forEach(m => { m.uniforms.uSharp.value = v; }); }
   setHeight(h) {
     h = Math.max(0.2, h);
     if (this.geo && Math.abs(h - this.height) < 1e-4) { this.group.position.y = h; return; }

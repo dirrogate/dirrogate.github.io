@@ -157,8 +157,9 @@ function activateSkyDome(on = true, worldId = null) {
   }
 }
 // #346 DOME (PORTALS SETUP): the same grounded sky, shown even in passthrough and with any light setting, sized 3-20 m
-const dome = (() => { let s = null; try { s = JSON.parse(localStorage.getItem('vire.dome') || 'null'); } catch {} return { on: !!(s && s.on), r: Math.min(20, Math.max(3, (s && s.r) || 10)), turn: Math.min(359, Math.max(0, (s && s.turn) || 0)), ev: Math.min(1, Math.max(-3, +(s && s.ev) || 0)), gam: Math.min(2, Math.max(0.5, +(s && s.gam) || 1)), eac: !!(s && s.eac), grade: (s && (s.grade === 'miami' || s.grade === 'tealorange')) ? s.grade : 'off' }; })();   // #638 gam: DOME GAMMA   // #404 ev: DOME EXPOSURE   // #389 turn   // #797 eac: YouTube 3x2 EAC   // #871 grade: off / miami / tealorange
+const dome = (() => { let s = null; try { s = JSON.parse(localStorage.getItem('vire.dome') || 'null'); } catch {} return { on: !!(s && s.on), r: Math.min(20, Math.max(3, (s && s.r) || 10)), turn: Math.min(359, Math.max(0, (s && s.turn) || 0)), ev: Math.min(1, Math.max(-3, +(s && s.ev) || 0)), gam: Math.min(2, Math.max(0.5, +(s && s.gam) || 1)), sharp: Math.min(1, Math.max(0, +(s && s.sharp) || 0)), eac: !!(s && s.eac), grade: (s && (s.grade === 'miami' || s.grade === 'tealorange')) ? s.grade : 'off' }; })();   // #638 gam: DOME GAMMA   // #853 sharp: DOME SHARP CAS   // #404 ev: DOME EXPOSURE   // #389 turn   // #797 eac: YouTube 3x2 EAC   // #871 grade: off / miami / tealorange
 skybox.setColorGrade(dome.grade);
+skybox.setSharp(dome.sharp);
 const skyShadow = new THREE.Mesh(new THREE.CircleGeometry(6, 64), new THREE.ShadowMaterial({ opacity: 0.4, blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor }));
 skyShadow.rotation.x = -Math.PI / 2; skyShadow.position.y = 0.001; skyShadow.receiveShadow = true; skyShadow.visible = false; skyShadow.raycast = () => {};
 rig.add(skyShadow);
@@ -1758,6 +1759,8 @@ function setDomeEv(ev) { dome.ev = Math.min(1, Math.max(-3, Math.round(ev * 4) /
 skybox.setExposure(dome.ev);
 function setDomeGam(k) { dome.gam = Math.min(2, Math.max(0.5, Math.round(k * 20) / 20)); saveDome(); skybox.setGamma(dome.gam); drawMixScreen(); }   // #638 DOME GAMMA (replaces #629 DOME CONTRAST)
 skybox.setGamma(dome.gam);
+function setDomeSharp(k) { dome.sharp = Math.min(1, Math.max(0, Math.round(k * 20) / 20)); saveDome(); skybox.setSharp(dome.sharp); drawMixScreen(); }   // Gemini_NEON #853 DOME SHARP CAS (0..1)
+skybox.setSharp(dome.sharp);
 function setDomeEac(on) { dome.eac = !!on; saveDome(); skybox.setEac(dome.eac); drawMixScreen(); }   // #797 native YouTube 3x2 EAC projection
 skybox.setEac(dome.eac);
 const gamPos = g => (Math.log2(g) + 1) / 2, gamOf = v => Math.pow(2, v * 2 - 1);   // #638 slider: 0.5 .. 1 (middle) .. 2
@@ -6547,6 +6550,7 @@ function drawVideoPage() {
       [P ? 'TURN' : 'PANO TURN', settings.skyTurn / 359, `${settings.skyTurn}°`, v => setSkyTurn(v * 359)],
       [P ? 'EV' : 'EXPOSURE', (dome.ev + 3) / 4, `${dome.ev > 0 ? '+' : ''}${dome.ev.toFixed(2)}`, v => setDomeEv(-3 + v * 4)],
       ['GAMMA', gamPos(dome.gam), dome.gam.toFixed(2), v => setDomeGam(gamOf(v))],
+      ['SHARP', dome.sharp, `${Math.round(dome.sharp * 100)}%`, v => setDomeSharp(v)],
       ['SPEED', RATES.indexOf(pr) / (RATES.length - 1), rateTxt(pr), v => setRate('panoRate', RATES[Math.round(v * (RATES.length - 1))])],
       ['LIGHT', di / (DL_EVERY.length - 1), dle ? dle + ' s' : 'ONCE', v => { settings.domeLightSec = DL_EVERY[Math.round(v * (DL_EVERY.length - 1))]; saveSettings(); drawMixScreen(); }, settings.domeLight === false],   // #834 LIGHT EVERY (moved here from PORTALS SETUP)
     ];
@@ -10216,6 +10220,7 @@ function drawToolsPage() {
       ['DOME SIZE', `${dome.r} m`, null, { v: dome.r, lo: 3, hi: 20, step: 1, set: setDomeSize }],
       ['DOME EXPOSURE', `${dome.ev > 0 ? '+' : ''}${dome.ev.toFixed(2)} EV`, null, { v: dome.ev, lo: -3, hi: 1, step: 0.25, set: setDomeEv }],   // #404 tame blown-out panos
       ['DOME GAMMA', dome.gam.toFixed(2), null, { v: dome.gam, lo: 0.5, hi: 2, step: 0.05, set: setDomeGam }],   // #638 (was #629 DOME CONTRAST)
+      ['DOME SHARP', `${Math.round(dome.sharp * 100)}%`, null, { v: dome.sharp, lo: 0, hi: 1, step: 0.05, set: setDomeSharp }],   // Gemini_NEON #853 CAS sharpen
       ['GLASS RAIN', PS.rain.toUpperCase(), null, { v: Math.max(0, RAIN_ORDER.indexOf(PS.rain)), lo: 0, hi: RAIN_ORDER.length - 1, step: 1, set: rainSet }],   // #639 rain / mist on every PANO frame's glass
       ['FRACTAL SPEED', `${WL.val('speed')}x`, null, wl('speed')],
       ['COLOUR CYCLE', `${WL.val('cycle')}x`, null, wl('cycle')],
