@@ -1528,7 +1528,8 @@ const _rsEye = new THREE.Vector3(), _rsY = new THREE.Vector3(), _rsP = new THREE
 function roomEye() { renderer.xr.getCamera().getWorldPosition(_rsEye); rig.updateMatrixWorld(); return rig.worldToLocal(_rsEye); }
 function roomSnapTick(dt) {
   const wantP = !!(portals && portals.on && settings.roomSnap !== false), wantW = settings.propSnap !== false && !!(mprops && mprops.hasWallProps());   // #599 WALL SNAP needs the scan too
-  if (!roomScan || (!wantP && !wantW)) return;   // #598 ROOM SNAP off: no plane reading, no re-pinning
+  const wantD = !!(dirro && dirro.on && settings.roomSnap !== false);   // #876 the Dirrogram phones get the scan (AIM WITH ROOM, walls)
+  if (!roomScan || (!wantP && !wantW && !wantD)) return;   // #598 ROOM SNAP off: no plane reading, no re-pinning
   roomSnapT += dt; if (roomSnapT < 0.25) return; roomSnapT = 0;
   roomScan.update(renderer.xr.getFrame(), renderer.xr.getReferenceSpace(), roomEye());
   if (wantP && roomScan.ok && roomScan.gen !== roomPinGen) {   // the scan came in: put saved frames back on their surfaces (tracking may have shifted)
@@ -1537,6 +1538,34 @@ function roomSnapTick(dt) {
       _rsY.set(0, 1, 0).applyQuaternion(f.obj.quaternion); roomScan.pose(e, f.obj.position, _rsY, f.obj.position, f.obj.quaternion); if (f.door) f._floor(); n++; }
     if (n) { portals.save(); toast(`Room scan: ${n} portal frame${n > 1 ? 's' : ''} back on ${n > 1 ? 'their' : 'its'} surface`, 2000); }
   }
+}
+// #876 the room scan for the Dirrogram phones (rig space): ceiling corners (where two scanned walls' top edges meet, above
+// 1.8 m, so they stay visible over a crowd) and walls / ceiling as rectangles (centre, turn, size in plane x / z).
+// Made at most every 2 s; rounded so the config only changes when the scan does.
+let roomStT = 0, roomSt = null;
+const _rsA = new THREE.Vector3(), _rsU = new THREE.Vector3(0, 1, 0), _rsT = new THREE.Vector3(), _rsC = new THREE.Vector3(), _rsQ2 = new THREE.Quaternion(), _rsS = new THREE.Vector3();
+function roomState() {
+  const now = performance.now(); if (now - roomStT < 2000) return roomSt; roomStT = now;
+  if (!roomScan || !roomScan.ok || settings.roomSnap === false) return (roomSt = null);
+  const r2 = v => Math.round(v * 100) / 100, r3 = v => Math.round(v * 1000) / 1000, ends = [], w = [];
+  for (const e of roomScan.planes) {
+    if (e.label !== 'wall' && e.label !== 'ceiling') continue;
+    let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9; for (const v of e.loc) { x0 = Math.min(x0, v.x); x1 = Math.max(x1, v.x); z0 = Math.min(z0, v.y); z1 = Math.max(z1, v.y); }
+    if (x1 - x0 < 0.3 || z1 - z0 < 0.3) continue;
+    _rsC.set((x0 + x1) / 2, 0, (z0 + z1) / 2).applyMatrix4(e.M); e.M.decompose(_rsS, _rsQ2, _rsT);
+    w.push({ l: e.label === 'ceiling' ? 'c' : 'w', p: [r2(_rsC.x), r2(_rsC.y), r2(_rsC.z)], q: [r3(_rsQ2.x), r3(_rsQ2.y), r3(_rsQ2.z), r3(_rsQ2.w)], w: r2(x1 - x0), h: r2(z1 - z0) });
+    if (e.label !== 'wall' || e.pts.length < 3) continue;
+    const top = Math.max(...e.pts.map(p => p.y)); if (top < 1.8) continue;
+    _rsT.crossVectors(e.n, _rsU).normalize(); let a = null, b = null, ka = 1e9, kb = -1e9;
+    for (const p of e.pts) { if (p.y < top - 0.2) continue; const k = p.dot(_rsT); if (k < ka) { ka = k; a = p; } if (k > kb) { kb = k; b = p; } }
+    if (a && b && kb - ka > 0.3) ends.push({ e, p: a }, { e, p: b });
+  }
+  const c = [], used = new Set();
+  for (let i = 0; i < ends.length; i++) for (let j = i + 1; j < ends.length; j++) {
+    if (used.has(i) || used.has(j) || ends[i].e === ends[j].e || ends[i].p.distanceTo(ends[j].p) > 0.45) continue;
+    used.add(i); used.add(j); _rsA.copy(ends[i].p).add(ends[j].p).multiplyScalar(0.5); c.push([r2(_rsA.x), r2(_rsA.y), r2(_rsA.z)]);
+  }
+  return (roomSt = c.length || w.length ? { c: c.slice(0, 8), w: w.slice(0, 12) } : null);
 }
 function snapPortal(f) {   // called each frame while the B laser carries a frame (movieprops.js)
   if (!roomScan || !roomScan.ok || settings.roomSnap === false) { f.snapL = ''; f._sp = null; return; }
@@ -9883,11 +9912,14 @@ function drawToolsPage() {
       g.fillStyle = '#fff'; g.font = '700 17px system-ui'; g.fillText(val, x + w / 2, y + h - 7);
     };
     // #438 MARK LEFT / RIGHT (as the crowd sees them): tap, then touch the light with the controller tip and pull the trigger; CLEAR takes two taps
+    // #876 PUBLIC (phones on dirrodj.club/gram with no room join it), then the room points: the scan's ceiling corners are used
+    // by AIM WITH ROOM on the phones; MARK ROOM L / R add two points by hand when the scan has none (was MARK BEACON, #438)
     const bcnRow = (x, y, w, h) => {
-      const bw3 = (w - 12) / 3, mk = k => () => { dirroMark.want = k; dirroMark.t0 = performance.now(); dirroMark.prev = {}; toast(`Touch the ${k === 'L' ? 'LEFT' : 'RIGHT'} beacon (as the crowd sees it) with the controller tip, pull the trigger`, 4000); drawMixScreen(); };
-      btn(x, y, bw3, h, dirroMark.want === 'L' ? 'TOUCH LEFT…' : d.bcn.L ? 'BEACON L ✓' : 'MARK BEACON L', !!d.bcn.L || dirroMark.want === 'L', mk('L'), false, 14);
-      btn(x + bw3 + 6, y, bw3, h, dirroMark.want === 'R' ? 'TOUCH RIGHT…' : d.bcn.R ? 'BEACON R ✓' : 'MARK BEACON R', !!d.bcn.R || dirroMark.want === 'R', mk('R'), false, 14);
-      btn(x + 2 * (bw3 + 6), y, bw3, h, 'CLEAR BEACONS', false, d.bcn.L || d.bcn.R ? () => { const now = performance.now(); if (now - dirroRoomT < 2500) { dirroRoomT = 0; d.clearBeacons(); } else { dirroRoomT = now; toast('Tap CLEAR BEACONS again', 2000); } } : null, !(d.bcn.L || d.bcn.R), 13);
+      const bw3 = (w - 18) / 4, mk = k => () => { dirroMark.want = k; dirroMark.t0 = performance.now(); dirroMark.prev = {}; toast(`Touch a point the crowd can see on the ${k === 'L' ? 'LEFT' : 'RIGHT'} (a ceiling corner or a light) with the controller tip, pull the trigger`, 4000); drawMixScreen(); };
+      btn(x, y, bw3, h, d.pub ? 'PUBLIC: ON' : 'PUBLIC: OFF', d.pub, () => { d.setPublic(!d.pub); toast(d.pub ? 'PUBLIC: phones opening dirrodj.club/gram join this room' : 'PUBLIC off: only the QR / link joins', 3000); }, false, 13);
+      btn(x + bw3 + 6, y, bw3, h, dirroMark.want === 'L' ? 'TOUCH LEFT…' : d.bcn.L ? 'ROOM L ✓' : 'MARK ROOM L', !!d.bcn.L || dirroMark.want === 'L', mk('L'), false, 13);
+      btn(x + 2 * (bw3 + 6), y, bw3, h, dirroMark.want === 'R' ? 'TOUCH RIGHT…' : d.bcn.R ? 'ROOM R ✓' : 'MARK ROOM R', !!d.bcn.R || dirroMark.want === 'R', mk('R'), false, 13);
+      btn(x + 3 * (bw3 + 6), y, bw3, h, 'CLEAR POINTS', false, d.bcn.L || d.bcn.R ? () => { const now = performance.now(); if (now - dirroRoomT < 2500) { dirroRoomT = 0; d.clearBeacons(); } else { dirroRoomT = now; toast('Tap CLEAR POINTS again', 2000); } } : null, !(d.bcn.L || d.bcn.R), 12);
     };
     const wallBtn = (x, y, w, h) => btn(x, y, w, h, 'CYCLOWALL: ' + WALL_LABEL[W8.src], W8.src !== 'follow', () => d.setWall('src', cyc(WALL_SRC, W8.src, 1)), false, 16);
     const steps = [
@@ -9919,7 +9951,8 @@ function drawToolsPage() {
     g.fillText(d.status(), tx, ty, tw);
     g.fillStyle = '#8c96a8'; g.font = '500 14px system-ui';
     g.fillText(`Room ${roomKey()}  ·  relay ${relayUrl().replace(/^wss?:\/\//, '') || 'not set'}`, tx, ty + 19, tw);
-    g.fillText(d.beaconInfo() + (d.bcn.L && d.bcn.R ? ' · phones: AIM > AIM WITH BEACON' : ''), tx, ty + 38, tw);   // #438
+    { const rs = roomState(), nc = rs ? rs.c.length : 0, ok = nc >= 2 || (d.bcn.L && d.bcn.R);   // #876
+      g.fillText((nc ? `Room scan: ${nc} ceiling corner${nc > 1 ? 's' : ''}` : rs ? 'Room scan: walls, no corners' : 'No room scan') + (d.bcn.L || d.bcn.R ? ' · ' + d.beaconInfo().replace('Beacons', 'points') : '') + (ok ? ' · phones: AIM > AIM WITH ROOM' : ''), tx, ty + 38, tw); }
     // #463 the portrait help text (WALL on the phones: FOLLOW / AUTO / PICTURES / DIRROTV) was dropped: it was drawn over the QR
     return;
   }
@@ -11638,7 +11671,7 @@ function frameBody() {
   if (fx) fx.postRender();   // #379 the floated gear back in its real place for hands, grabs and saving
 }
 // #427 DIRROGRAM: the show to the audience phones through the relay (dirro-host.js)
-if (!CAMERA_ROLE) dirro = new DirroHost({ renderer, rig, camera, getXr: () => xr, handFit: () => (xr ? xr.handFit : null),   // #469 getBeat: () => tapBeat() || beat, tapBpm: () => (wtapOn() ? 60000 / wtap.iv : 0), laser, micLevel, nowPlaying: dirroNow,
+if (!CAMERA_ROLE) dirro = new DirroHost({ renderer, rig, camera, roomState, pubName: () => 'DirroDJ',   /* #876 */ getXr: () => xr, handFit: () => (xr ? xr.handFit : null),   // #469 getBeat: () => tapBeat() || beat, tapBpm: () => (wtapOn() ? 60000 / wtap.iv : 0), laser, micLevel, nowPlaying: dirroNow,
   scrollText: () => (scroller && scroller.on ? scroller.text : ''),
   getDomePic: () => (dome.on && domePic && !(skydome && skydome.active)) ? domePic : null,   // #875
   skyDomeState: sent => (dome.on && domePic && !(skydome && skydome.active)) ? ((!sent || sent.has(domePic.id)) ? { on: 1, pano: domePic.id, t: Math.round(skybox.group.rotation.y * 1000) / 1000 } : null) : (skydome && skydome.active && dome.on) ? { on: 1, t: Math.round(skybox.group.rotation.y * 1000) / 1000, w: skydome.S.world, m: skydome.S.monolith ? 1 : 0, my: Math.round((skydome.S.monolithY || 0) * 100) / 100, gr: skydome.S.grade, h: Math.round(skydome.S.haze * 100) / 100, cyc: skydome.S.cycle, sp: skydome.S.speed, bs: Math.round((skydome.S.bodySize || 1) * 100) / 100, ph: Math.round(skydome.S.phase * 100) / 100 } : null,

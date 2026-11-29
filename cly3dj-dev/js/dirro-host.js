@@ -7,7 +7,7 @@
 // env: { renderer, rig, getXr(), getBeat(), laser, micLevel(), nowPlaying() -> { a, bpm }, scrollText() -> string, onChange() }
 import * as THREE from 'three';
 
-const K_RELAY = 'vire.dirroRelay', K_ROOM = 'vire.dirroRoom', K_ON = 'vire.dirroOn', K_WALL = 'vire.dirroWall', K_BCN = 'vire.dirroBeacons';
+const K_RELAY = 'vire.dirroRelay', K_ROOM = 'vire.dirroRoom', K_ON = 'vire.dirroOn', K_WALL = 'vire.dirroWall', K_BCN = 'vire.dirroBeacons', K_PUB = 'vire.dirroPublic';   // #876
 // #434 the phones' LED wall: AUTO (fractal; the Quest's LED-wall picture whenever one is up; the promo card and NOW
 // SPINNING now and then), FRACTAL, PICTURES (the picture on the Quest's LED wall, sent once as a small JPEG),
 // CLY3DTV (small frames of the stream / venue-screen picture, fps a second). cols = LED cells across (0 = no grid),
@@ -65,6 +65,7 @@ export class DirroHost {
     this.imgName = ''; this.imgId = ''; this.imgSent = new Set(); this.frameT = 0; this.frames = 0;
     this.sms = []; this.holo = []; this.smsNew = 0;
     this.hdc = null;   // #575 Holodancer from DirroVJ: { id, src, sp, dur, t0 } (t0 = dance time 0 on this Quest's performance.now clock)
+    this.pub = ls(K_PUB) === '1';   // #876 PUBLIC: phones opening dirrodj.club/gram with no room join this one
     this.bcn = {}; try { this.bcn = JSON.parse(ls(K_BCN) || '{}') || {}; } catch (e) { }   // #438 DirroBeacons: L / R = [x, y, z] in rig space (crowd's left / right)   // #435 HoloSMS: messages in (newest first, 60 kept), the ones you put on the hologram scroller (6 at most)
   }
   // #438 DirroBeacons: two real, visible lights (or any two landmarks) marked with the controller tip; the phones aim at
@@ -117,6 +118,7 @@ export class DirroHost {
   }
   setOn(on) { this.on = !!on; ls(K_ON, this.on ? '1' : '0'); if (!this.on) this._close('off'); else { this.retry = 0; this.retryT = 0; } this._changed(); }
   newRoom() { ls(K_ROOM, newRoomKey()); this._close(this.on ? 'connecting' : 'off'); this.retryT = 0; this._changed(); }
+  setPublic(on) { this.pub = !!on; ls(K_PUB, on ? '1' : null); this._close(this.on ? 'connecting' : 'off'); this.retryT = 0; this._changed(); }   // #876 reconnects so the relay lists / unlists the room
   setRelay(s) { setRelay(s); this._close(this.on ? 'connecting' : 'off'); this.retryT = 0; this._changed(); }
   _changed() { if (this.env.onChange) this.env.onChange(); }
   _close(state) {
@@ -125,7 +127,7 @@ export class DirroHost {
   }
   _connect() {
     const relay = relayUrl(); if (!relay) { this.state = 'no relay'; return; }
-    let ws; try { ws = new WebSocket(`${relay}/r/${roomKey()}?role=dj`); } catch (e) { this.err = e.message; this.state = 'error'; return; }
+    let ws; try { ws = new WebSocket(`${relay}/r/${roomKey()}?role=dj${this.pub ? '&pub=1&name=' + encodeURIComponent(this.env.pubName ? this.env.pubName() : 'DirroDJ') : ''}`); } catch (e) { this.err = e.message; this.state = 'error'; return; }
     this.ws = ws; this.state = 'connecting'; this.err = '';
     ws.onopen = () => { this.state = 'live'; this.retry = 0; this.cfgKey = ''; this.cfgT = 0; this.imgSent.clear(); this.imgName = ''; this._changed(); };   // #434 pictures again for a new connection
     ws.onmessage = e => {
@@ -169,7 +171,7 @@ export class DirroHost {
     if (q && q.lp && !this.imgSent.has(q.lp)) { const d = this.env.loopData && this.env.loopData(q.lp); if (d) { this._send({ k: 'i', id: q.lp, d }); this.imgSent.add(q.lp); } }   // a GRAB LOOP sheet, once
     if (this.wall.src === 'tv') this._sendFrame(now, this.env.tvCanvas && this.env.tvCanvas());
     else if (this.wall.src === 'follow' && q && FRAME_M.has(q.m)) this._sendFrame(now, this.env.wallFrame && this.env.wallFrame());
-    const W = this.wall, cfg = { k: 'c', scroll, np: np.a || '', img: this.imgSent.has(this.imgId) ? this.imgId : '', wall: { src: W.src, cols: q && q.m === 'mandel' ? 160 : W.cols, fill: W.fill, glow: W.glow, q: q ? { ...q, lp: this.imgSent.has(q.lp) ? q.lp : '' } : null }, sky: this.env.skyDomeState ? this.env.skyDomeState(this.imgSent) : null, portals: this.env.portalState ? this.env.portalState() : null, holo: this.holo.map(x => x.t), hdc: this.hdc, bcn: this.bcn.L && this.bcn.R ? this.bcn : null, ha: this.env.handFit ? this.env.handFit() : null }, key = JSON.stringify(cfg);   // #861/#862 + synced SkyDome & WINDOW Portals
+    const W = this.wall, cfg = { k: 'c', scroll, np: np.a || '', img: this.imgSent.has(this.imgId) ? this.imgId : '', wall: { src: W.src, cols: q && q.m === 'mandel' ? 160 : W.cols, fill: W.fill, glow: W.glow, q: q ? { ...q, lp: this.imgSent.has(q.lp) ? q.lp : '' } : null }, sky: this.env.skyDomeState ? this.env.skyDomeState(this.imgSent) : null, portals: this.env.portalState ? this.env.portalState() : null, holo: this.holo.map(x => x.t), hdc: this.hdc, bcn: this.bcn.L && this.bcn.R ? this.bcn : null, room: this.env.roomState ? this.env.roomState() : null,   /* #876 the Quest's room scan: ceiling corners + wall / ceiling rectangles */ ha: this.env.handFit ? this.env.handFit() : null }, key = JSON.stringify(cfg);   // #861/#862 + synced SkyDome & WINDOW Portals
     if ((key !== this.cfgKey && now - this.cfgT > CFG_MS) || now - this.cfgSent > CFG_FORCE_MS) { this.cfgKey = key; this.cfgT = this.cfgSent = now; this.ws.send(key); this._rateB += key.length; }
     if (now - this.sendT < SEND_MS) return;
     this.sendT = now;

@@ -34,7 +34,7 @@ if (Q.get('np')) S.np = Q.get('np');
 if (Q.get('scroll')) S.scroll = Q.get('scroll');
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} };
 // #427 texts from the Quest while live (scroller, NOW SPINNING) win over this phone's own
-const liveCfg = { scroll: '', np: '', wall: null, img: '', holo: [], bcn: null, sky: null, portals: null };
+const liveCfg = { scroll: '', np: '', wall: null, img: '', holo: [], bcn: null, sky: null, portals: null, room: null };   // #876 room = the Quest's scan
 // #435 approved HoloSMS ride along on the hologram scroller after the DJ's text
 const scrollText = () => [liveCfg.scroll || S.scroll, ...liveCfg.holo].join('  \u2726  '), npText = () => liveCfg.np || S.np;
 
@@ -575,7 +575,53 @@ function bcnSolve(dirs, pts) {
   const q = new THREE.Quaternion().setFromAxisAngle(V(0, 1, 0), -Math.atan2(sy, sx));
   return { q, pos: P.clone().applyQuaternion(q).negate(), P, dist: Math.hypot(P.x - c.x, P.z - c.z), cost: best.c };
 }
+// #876 AIM WITH ROOM: the Quest's room scan sends its ceiling corners; the phone taps the corner LEFT of the DJ, the DJ,
+// the corner RIGHT of the DJ. Which two corners were tapped is not known, so every ordered pair is tried and the one that
+// fits the taps best wins (corners at the DJ's end of the room first). Points marked by hand (MARK ROOM L / R, the old
+// DirroBeacons) are used as they are when there are no corners.
+function roomPts() {
+  const rc = liveCfg.room && liveCfg.room.c ? liveCfg.room.c.map(toStage) : [];
+  if (rc.length >= 2) { const dz = djHead().z + 1.5, back = rc.filter(p => p.z <= dz); return { corners: back.length >= 2 ? back : rc }; }
+  const b = bcnStage(); return b ? { L: b.L, R: b.R } : null;
+}
+function roomSolve(dirs, head) {
+  const R0 = roomPts(); if (!R0) return null;
+  if (!R0.corners) return bcnSolve(dirs, [R0.L, head, R0.R]);
+  let best = null; const C = R0.corners;
+  for (let i = 0; i < C.length; i++) for (let j = 0; j < C.length; j++) {
+    if (i === j) continue; const f = bcnSolve(dirs, [C[i], head, C[j]]);
+    if (f && f.dist < 40 && (!best || f.cost < best.cost)) best = f;
+  }
+  return best;
+}
+// walls / ceiling from the scan as depth-only cut-outs, once the phone is placed from the room: virtual things behind a
+// real wall are hidden. They skip the WINDOW frames (same test as the sky), so the sky still shows through a window.
+const roomOcc = new THREE.Group(); roomOcc.visible = false; let roomOccKey = '';
+const roomOccMat = new THREE.ShaderMaterial({
+  side: THREE.DoubleSide, colorWrite: false, uniforms: { pInv: phoneSkyMat.uniforms.pInv, pHalf: phoneSkyMat.uniforms.pHalf, pR: phoneSkyMat.uniforms.pR, pN: phoneSkyMat.uniforms.pN },
+  vertexShader: `varying vec3 vWP; void main() { vec4 wp = modelMatrix * vec4(position, 1.0); vWP = wp.xyz; gl_Position = projectionMatrix * viewMatrix * wp; }`,
+  fragmentShader: `precision highp float; uniform mat4 pInv[${MAX_GP}]; uniform vec2 pHalf[${MAX_GP}]; uniform vec2 pR[${MAX_GP}]; uniform int pN; varying vec3 vWP;
+    void main() {
+      for (int i = 0; i < ${MAX_GP}; i++) {
+        if (i >= pN) break;
+        vec3 pc = (pInv[i] * vec4(cameraPosition, 1.0)).xyz, pf = (pInv[i] * vec4(vWP, 1.0)).xyz;
+        if (pc.z * pf.z < 0.0) { vec2 h = pHalf[i], p = mix(pc.xy, pf.xy, pc.z / (pc.z - pf.z)); float rr = p.y > 0.0 ? pR[i].x : pR[i].y; vec2 d = abs(p) - h + rr; if (length(max(d, 0.0)) + min(max(d.x, d.y), 0.0) - rr < 0.0) discard; }
+      }
+      gl_FragColor = vec4(0.0);
+    }`,
+});
+function roomWalls() {
+  const w = liveCfg.room && liveCfg.room.w, key = w ? JSON.stringify(w) : ''; if (key === roomOccKey) return; roomOccKey = key;
+  for (const m of [...roomOcc.children]) { roomOcc.remove(m); m.geometry.dispose(); }
+  if (!PSK.root.parent) stage.add(PSK.root);
+  if (!roomOcc.parent) PSK.root.add(roomOcc);
+  for (const r of w || []) {
+    const g = new THREE.PlaneGeometry(r.w, r.h); g.rotateX(-Math.PI / 2);   // plane space: the outline lies in x / z
+    const m = new THREE.Mesh(g, roomOccMat); m.position.fromArray(r.p); m.quaternion.fromArray(r.q); m.renderOrder = -5; m.frustumCulled = false; roomOcc.add(m);
+  }
+}
 function place() {
+  roomOcc.visible = !!BCN.fix;   // #876 only when placed from the room: with a plain AIM the walls would not line up
   if (BCN.fix) {   // #438 placed from the beacons: the Quest's own layout
     stage.quaternion.copy(BCN.fix.q); stage.position.copy(BCN.fix.pos);
     booth.position.set(S.robotX, 0, S.robotZ); wall.position.z = WALL.z + (S.wallZ || 0);
@@ -726,6 +772,25 @@ function beatIv() {
   const o = NET.onsets, d = []; for (let i = 1; i < o.length; i++) { const x = o[i] - o[i - 1]; if (x > 280 && x < 1500) d.push(x); }
   if (d.length < 3) return 0; d.sort((a, b) => a - b); return d[d.length >> 1];
 }
+// #876 dirrodj.club/gram opened with no room: ask the relay which rooms are live and PUBLIC (the DJ's DIRROGRAM page);
+// one = join it; several = a short list to pick from. Asked again every 20 s until a room is joined.
+const LOBBY = { t: 0, rooms: [], shown: '' };
+function lobbyTick(now) {
+  if (NET.room || Q.get('demo') || Q.get('nolobby') || now - LOBBY.t < 20000) return; LOBBY.t = now;
+  fetch(NET.relay.replace(/^ws/, 'http') + '/live', { cache: 'no-store' }).then(r => r.json()).then(j => {
+    const rooms = (j && j.rooms) || []; LOBBY.rooms = rooms; if (NET.room) return;
+    if (rooms.length === 1) { lobbyJoin(rooms[0]); return; }
+    lobbyList(rooms);
+  }).catch(() => {});
+}
+function lobbyJoin(r) { NET.room = r.room; NET.retryT = 0; lobbyList([]); toast(`Joined ${r.name || 'the DJ'} live`); }
+function lobbyList(rooms) {
+  const key = rooms.map(r => r.room).join(','); if (key === LOBBY.shown) return; LOBBY.shown = key;
+  let el = document.getElementById('lobby'); if (!el) { el = document.createElement('div'); el.id = 'lobby'; el.style.cssText = 'position:fixed;left:0;right:0;top:calc(env(safe-area-inset-top) + 56px);display:flex;flex-direction:column;align-items:center;gap:8px;z-index:6'; document.body.appendChild(el); }
+  el.innerHTML = ''; if (rooms.length < 2) return;
+  const t = document.createElement('div'); t.textContent = 'Live now: pick one'; t.style.cssText = 'font-size:13px;letter-spacing:.06em;text-shadow:0 1px 3px #000'; el.appendChild(t);
+  for (const r of rooms) { const b = document.createElement('button'); b.className = 'btn ghost'; b.textContent = (r.name || 'DirroDJ') + ' · ' + r.room; b.onclick = () => lobbyJoin(r); el.appendChild(b); }
+}
 function netConnect() {
   if (!NET.relay || !NET.room) return;
   let ws; try { ws = new WebSocket(`${NET.relay}/r/${encodeURIComponent(NET.room)}?role=fan`); } catch (e) { NET.state = 'error'; return; }
@@ -752,7 +817,7 @@ function netMsg(m, now) {
     const im = new Image(); im.onload = () => { if (!NET.tv) { NET.tv = new THREE.Texture(im); NET.tv.colorSpace = THREE.SRGBColorSpace; } else NET.tv.image = im; NET.tv.needsUpdate = true; NET.tvAt = performance.now(); }; im.src = m.d; return;
   }
   if (m.k === 'c') {
-    liveCfg.wall = m.wall || null; liveCfg.img = m.img || ''; liveCfg.bcn = m.bcn || null; liveCfg.sky = m.sky || null;   // #434, #438, #861
+    liveCfg.wall = m.wall || null; liveCfg.img = m.img || ''; liveCfg.bcn = m.bcn || null; liveCfg.room = m.room || null; roomWalls(); liveCfg.sky = m.sky || null;   // #434, #438, #861
     const pJson = JSON.stringify(m.portals || null);
     if (pJson !== liveCfg._pJson) { liveCfg._pJson = pJson; liveCfg.portals = m.portals || null; syncPortalFrames(liveCfg.portals); }
     if (liveCfg.sky && liveCfg.sky.on) {
@@ -930,6 +995,7 @@ function wallFx(now, q) {
 const _cq = new THREE.Quaternion();
 function frame() {
   const now = performance.now(), dt = Math.min(0.1, (now - last) / 1000); last = now; T += dt;
+  lobbyTick(now);   // #876
   if (NET.relay && !NET.ws && now >= NET.retryT) netConnect();
   if (NET.ws && NET.ws.readyState === 1 && now - (NET.pingT || 0) > 3000) { NET.pingT = now; NET.ws.send(JSON.stringify({ k: 'ping', c: now })); }
   netStatus(now);
@@ -1047,27 +1113,29 @@ function buildPanel() {
   }
 }
 // #438 AIM opens a choice: AIM (the ring on the centre DJ, as before) or AIM WITH BEACON (DirroBeacon venues only)
-function aimMenu(on) { show('aimMenu', on); if (on) { show('panel', false); show('sms', false); $('mBcn').classList.toggle('off', !bcnStage()); } }
+function aimMenu(on) { show('aimMenu', on); if (on) { show('panel', false); show('sms', false); $('mBcn').classList.toggle('off', !roomPts()); } }   // #876
 $('bAim').onclick = () => aimMenu($('aimMenu').classList.contains('hide'));
 $('mAim').onclick = () => { aimMenu(false); BCN.step = 0; $('hint').textContent = 'Point the ring at the centre DJ, then tap'; show('aim', true); show('hint', true); aimF = null; BCN.fix = null; stage.visible = false; };
-const BCN_HINT = ['', 'Put the ring on the LEFT beacon light, then tap', 'Now on the DJ in the headset (the head), then tap', 'Now the RIGHT beacon light, then tap'];
-$('mBcn').onclick = () => {
-  if (!bcnStage()) { toast('No DirroBeacons at this venue: use AIM'); return; }
-  if (selfie) { toast('Switch to the back camera for the beacons'); return; }
-  aimMenu(false); BCN.step = 1; BCN.dirs = []; BCN.pts = []; $('hint').textContent = BCN_HINT[1]; show('aim', true); show('hint', true);
+let BCN_HINT = [];
+$('mBcn').onclick = () => {   // #876 AIM WITH ROOM (was AIM WITH BEACON)
+  const R0 = roomPts(); if (!R0) { toast("The DJ hasn't scanned this room yet: use AIM"); return; }
+  if (selfie) { toast('Switch to the back camera to aim at the room'); return; }
+  const w = R0.corners ? 'ceiling corner' : 'marked point';
+  BCN_HINT = ['', `Put the ring on the ${w} LEFT of the DJ, then tap`, 'Now on the DJ in the headset (the head), then tap', `Now the ${w} RIGHT of the DJ, then tap`];
+  aimMenu(false); BCN.step = 1; BCN.dirs = []; BCN.pts = []; BCN.head = null; $('hint').textContent = BCN_HINT[1]; show('aim', true); show('hint', true);
 };
 function ringTap() {
   if (HP.picking) { hpPlace(); return; }   // #676
   if (BCN.step) {
-    const Bs = bcnStage(); if (!Bs) { BCN.step = 0; toast('The beacons are gone: use AIM'); return; }
+    if (!roomPts()) { BCN.step = 0; toast('The room scan is gone: use AIM'); return; }
     BCN.dirs.push(V(0, 0, -1).applyQuaternion(camQuat(new THREE.Quaternion())));
-    BCN.pts.push(BCN.step === 1 ? Bs.L : BCN.step === 2 ? djHead() : Bs.R);
+    if (BCN.step === 2) BCN.head = djHead();
     if (BCN.step < 3) { BCN.step++; $('hint').textContent = BCN_HINT[BCN.step]; return; }
     BCN.step = 0;
-    const fix = bcnSolve(BCN.dirs, BCN.pts);
+    const fix = roomSolve(BCN.dirs, BCN.head || djHead());
     if (!fix) { toast('Those taps were all on one spot: try again'); BCN.step = 1; BCN.dirs = []; BCN.pts = []; $('hint').textContent = BCN_HINT[1]; return; }
     BCN.fix = fix; aimF = null; place(); show('aim', false); placedHint();
-    toast(`Placed from the beacons: ${fix.dist.toFixed(1)} m from the stage`); return;
+    toast(`Placed from the room: ${fix.dist.toFixed(1)} m from the stage`); return;
   }
   aim();
 }
@@ -1189,7 +1257,7 @@ $('go').onclick = async () => {
 drawCaption(); drawPromo(); drawScroller(); resize();
 buildBooth().then(() => robotReady).then(() => { window.__dirroReady = true; });
 renderer.setAnimationLoop(frame);
-window.dirro = { netMsg, PSK, portalFrames, syncPortalFrames, domePicIn, phoneSkyMesh, phoneSkyMat, HD, holoCfg, /* #575 */ get wfx() { return wfx; }, wallFx, /* #439 */ BCN, bcnSolve, bcnStage, liveCfg, rec, recStart, recStop, NET, people, setPeople, S, stage, booth, robot, laser, camera, scene, renderer, place, feedPose, live, beat, wall, scroller, set aim(v) { aimF = v; place(); }, get yaw() { return yaw; }, set yaw(v) { yaw = v; }, set pitch(v) { pitch = v; } };
+window.dirro = { roomPts, roomSolve, roomOcc, lobby: () => LOBBY, lobbyList, lobbyJoin, lobbyTick, netMsg, PSK, portalFrames, syncPortalFrames, domePicIn, phoneSkyMesh, phoneSkyMat, HD, holoCfg, /* #575 */ get wfx() { return wfx; }, wallFx, /* #439 */ BCN, bcnSolve, bcnStage, liveCfg, rec, recStart, recStop, NET, people, setPeople, S, stage, booth, robot, laser, camera, scene, renderer, place, feedPose, live, beat, wall, scroller, set aim(v) { aimF = v; place(); }, get yaw() { return yaw; }, set yaw(v) { yaw = v; }, set pitch(v) { pitch = v; } };
 
 // ---------------------------------------------------------------- #524 ⭐ in DirroComics (STAR IN IT)
 // The guest makes a card (photo from this view, comic name, genre, up to two lines of their own), confirms age and the terms,
