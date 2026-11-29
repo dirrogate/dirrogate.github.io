@@ -9631,7 +9631,7 @@ function drawToolsPage() {
     const y0 = head('VOICE LIP-SYNC CAL', 'setup'), ls = engine.lipsync;
     const cal = ls ? ls.cal : null, running = !!(cal && cal.on), hasProf = !!(ls && ls.hasProfile());
     const statusTxt = running
-      ? `STEP ${cal.idx + 1}/${VOICE_CAL_STEPS.length} · ${VOICE_CAL_STEPS[cal.idx].label} — ${cal.msg}`
+      ? `STEP ${cal.idx + 1}/${VOICE_CAL_STEPS.length} · ${VOICE_CAL_STEPS[cal.idx].label}: ${cal.msg}`
       : (cal && cal.msg ? cal.msg : (hasProf ? 'PERSONAL VOICE PROFILE ACTIVE (saved in Quest)' : 'USING DEFAULT MFCC PROFILE (works now; calibrate for max accuracy)'));
     g.fillStyle = running ? '#5ee0ff' : (hasProf ? '#52e088' : '#dfe6f2');
     g.font = '700 18px system-ui'; g.textAlign = 'left';
@@ -9642,16 +9642,17 @@ function drawToolsPage() {
     const prog = running ? clamp(cal.t / cal.dur, 0, 1) : (hasProf ? 1 : 0);
     g.fillStyle = running ? '#38c8ff' : '#2ea865'; g.fillRect(L + 6, py, Math.round(pw * prog), 22);
     g.fillStyle = '#8c96a8'; g.font = '600 13px system-ui';
-    g.fillText(running ? `HOLD SOUND (${(cal.dur - cal.t).toFixed(1)}s left) · MIC LEVEL: ${Math.round(clamp((ls ? ls.rms : 0) * 180, 0, 100))}%` : `PRE-PITCH MFCC ENGINE: ${ls && ls.ready ? (ls.sleeping ? 'SLEEPING (0% CPU)' : 'ACTIVE') : 'TURN MIC ON TO ENABLE'}`, L + 6, py + 42);
+    g.fillText(running ? `${cal.phase === 'wait' ? 'QUIET FIRST, THEN HOLD THE SOUND' : `HOLD SOUND (${Math.max(0, cal.dur - cal.t).toFixed(1)}s left)`} · MIC LEVEL: ${Math.round(clamp((ls ? ls.rms : 0) * 180, 0, 100))}%` : `PRE-PITCH MFCC ENGINE: ${ls && ls.ready ? (ls.sleeping ? 'SLEEPING (0% CPU)' : 'ACTIVE') : 'TURN MIC ON TO ENABLE'}`, L + 6, py + 42);
     const by = py + 62, gap = 10, bw = (R - L - gap) / 2;
     btn(L, by, bw, 76, running ? 'CANCEL CALIBRATION' : 'START 20s CALIBRATION', running, async () => {
       if (!ls) return;
       if (running) { ls.cancelCal(); drawMixScreen(); return; }
       if (!engine.mic) { toast('Turn MIC ON on the mixer first, then tap START', 3000); return; }
-      ls.startCal(ev => {
+      const ok = ls.startCal(ev => {   // #897 startCal is false until the lip-sync worklet has loaded
         if (ev === 'done') toast('Voice MFCC profile saved!', 2400);
         drawMixScreen();
       });
+      if (!ok) toast('Lip-sync engine still loading: try START again in a second', 2600);
       drawMixScreen();
     }, false, 18);
     btn(L + bw + gap, by, bw, 76, 'RESET TO DEFAULT', false, () => {

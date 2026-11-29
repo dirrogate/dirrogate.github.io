@@ -23,7 +23,8 @@ export class LipSyncEngine {
     this.vis = new Float32Array(15);   // 15 Oculus visemes
     this.vis[0] = 1;
     this.centroids = this._loadProfile();
-    this.cal = { on: false, idx: 0, t: 0, dur: 2.2, vecs: [], calN: 0, msg: '' };
+    this.cal = { on: false, idx: 0, t: 0, dur: 2.2, vecs: [], calN: 0, msg: '', phase: 'wait', quietT: 0, goT: 0, fin: false };
+    this.gate = 0.025;
     this._onCalUi = null;
   }
 
@@ -56,7 +57,8 @@ export class LipSyncEngine {
           this.rms = d.rms || 0;
           this.sleeping = !!d.sleeping;
           if (d.vis) for (let i = 0; i < 15; i++) this.vis[i] = d.vis[i] || 0;
-          if (this.cal.on) this.cal.calN = d.calN || 0;
+          if (d.gate != null) this.gate = d.gate;
+          if (this.cal.on && this.cal.phase === 'go') this.cal.calN = d.calN || 0;
         } else if (d.type === 'calResult') {
           this._onCalStepDone(d.idx, d.vec, d.samples);
         }
@@ -83,8 +85,10 @@ export class LipSyncEngine {
   startCal(onUi) {
     if (!this.node) return false;
     this._onCalUi = onUi || null;
-    this.cal = { on: true, idx: 0, t: 0, dur: 2.2, vecs: new Array(8).fill(null), calN: 0, msg: CAL_STEPS[0].hint };
-    this.node.port.postMessage({ type: 'calStart', idx: 0 });
+    // #897 each sound waits for a moment of quiet before it starts listening, so the end of the last sound
+    // (or a cough) is never filed under the next one.
+    this.cal = { on: true, idx: 0, t: 0, dur: 2.2, vecs: new Array(8).fill(null), calN: 0, msg: `Get ready: ${CAL_STEPS[0].hint}`, phase: 'wait', quietT: 0, goT: 0, fin: false };
+    this.node.port.postMessage({ type: 'calAwake', on: true });
     if (this._onCalUi) this._onCalUi();
     return true;
   }
@@ -92,16 +96,30 @@ export class LipSyncEngine {
   cancelCal() {
     if (!this.cal.on) return;
     this.cal.on = false;
-    if (this.node) this.node.port.postMessage({ type: 'calStart', idx: -1 });
+    if (this.node) { this.node.port.postMessage({ type: 'calStart', idx: -1 }); this.node.port.postMessage({ type: 'calAwake', on: false }); }
     if (this._onCalUi) this._onCalUi();
   }
 
   stepCal(dt) {
-    if (!this.cal.on || !this.node) return;
-    // Advance timer only while user is voicing (so you can pause/breathe between sounds!)
-    if (this.rms > 0.025) this.cal.t += dt;
-    if (this.cal.t >= this.cal.dur) {
-      this.cal.t = 0;
+    const c = this.cal;
+    if (!c.on || !this.node) return;
+    if (c.phase === 'wait') {
+      // #897 quiet for 0.35 s first (the worklet's own gate decides what quiet is)
+      c.quietT = this.rms < this.gate ? c.quietT + dt : 0;
+      if (c.quietT >= 0.35) {
+        c.phase = 'go'; c.goT = 0; c.t = 0; c.calN = 0; c.fin = false;
+        c.msg = CAL_STEPS[c.idx].hint;
+        this.node.port.postMessage({ type: 'calStart', idx: c.idx });
+        if (this._onCalUi) this._onCalUi('step');
+      }
+      return;
+    }
+    // #897 the timer is the worklet's own count of voiced frames (16 ms each): it only runs while the sound is held
+    c.goT += dt;
+    c.t = c.calN * 0.016;
+    if (c.goT > 8 && c.calN < 20) c.msg = `Too quiet: move closer to the mic or raise MIC LEVEL. ${CAL_STEPS[c.idx].hint}`;
+    if (c.t >= c.dur && !c.fin) {
+      c.fin = true;
       this.node.port.postMessage({ type: 'calFinish' });
     }
   }
@@ -110,9 +128,8 @@ export class LipSyncEngine {
     if (!this.cal.on || idx !== this.cal.idx) return;
     if (!vec) {
       // Retry current sound if too quiet
-      this.cal.t = 0;
-      this.cal.msg = `Too quiet — ${CAL_STEPS[idx].hint}`;
-      this.node.port.postMessage({ type: 'calStart', idx });
+      this.cal.t = 0; this.cal.phase = 'wait'; this.cal.quietT = 0;
+      this.cal.msg = `Too quiet, again: ${CAL_STEPS[idx].hint}`;
       if (this._onCalUi) this._onCalUi();
       return;
     }
@@ -123,13 +140,13 @@ export class LipSyncEngine {
       this.centroids = this.cal.vecs;
       try { localStorage.setItem(CAL_KEY, JSON.stringify(this.centroids)); } catch {}
       this.node.port.postMessage({ type: 'profile', centroids: this.centroids });
+      this.node.port.postMessage({ type: 'calAwake', on: false });
       this.cal.msg = 'Voice calibrated! (saved)';
       if (this._onCalUi) this._onCalUi('done');
     } else {
       this.cal.idx = next;
-      this.cal.t = 0;
-      this.cal.msg = CAL_STEPS[next].hint;
-      this.node.port.postMessage({ type: 'calStart', idx: next });
+      this.cal.t = 0; this.cal.calN = 0; this.cal.phase = 'wait'; this.cal.quietT = 0;
+      this.cal.msg = `Stop, breathe. Next: ${CAL_STEPS[next].hint}`;
       if (this._onCalUi) this._onCalUi('step');
     }
   }

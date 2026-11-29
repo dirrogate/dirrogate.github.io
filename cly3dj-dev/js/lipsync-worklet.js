@@ -3,6 +3,7 @@
 // every 16 ms (512-pt Hann FFT -> 20-band Mel filterbank -> 12 DCT-II MFCCs) and outputs 15 standard Oculus visemes:
 //   0:sil, 1:PP, 2:FF, 3:TH, 4:DD, 5:kk, 6:CH, 7:SS, 8:nn, 9:RR, 10:aa, 11:E, 12:ih, 13:oh, 14:ou
 // Supports one-time 20 s personal voice MFCC calibration (AA, EE, OO, OH, FFF, SSS, SHH, MMM).
+// #897 (Claude): calibration gate follows the noise floor, onset skipped, so soft fricatives calibrate.
 
 const N = 512;          // FFT window (~10.7 ms @ 48 kHz)
 const HOP = 768;        // ~16 ms update rate @ 48 kHz (~62.5 Hz)
@@ -89,15 +90,22 @@ class VireLipSyncProcessor extends AudioWorkletProcessor {
     this.calActive = -1;        // 0..7 while recording a calibration sound
     this.calAcc = new Float32Array(NMFCC);
     this.calN = 0;
+    this.calSkip = 0;        // #897 first ~0.25 s of each held sound is the onset, not the sound
+    this.floor = 0.004;      // #897 noise floor (fast down, slow up): the calibration gate follows it, so quiet F / S still count
+    this.gate = 0.025;
 
     this.port.onmessage = e => {
       const d = e.data || {};
       if (d.type === 'profile') {
         this.calCentroids = d.centroids ? d.centroids.map(a => new Float32Array(a)) : null;
+      } else if (d.type === 'calAwake') {
+        this.calAwake = !!d.on;   // #897 stay awake through a whole calibration, so the noise floor is measured in the pauses
       } else if (d.type === 'calStart') {
         this.calActive = d.idx;
         this.calAcc.fill(0);
         this.calN = 0;
+        this.calSkip = 0;
+        this.floor = Math.min(this.floor, 0.02);
       } else if (d.type === 'calFinish') {
         const idx = this.calActive;
         this.calActive = -1;
@@ -167,10 +175,17 @@ class VireLipSyncProcessor extends AudioWorkletProcessor {
     }
     const mInv = 1 / Math.max(1e-6, Math.sqrt(mn2));
 
-    // If calibrating a sound and user is speaking clearly, accumulate MFCCs
-    if (this.calActive >= 0 && rms > 0.025) {
-      for (let k = 0; k < NMFCC; k++) this.calAcc[k] += mfcc[k] * mInv;
-      this.calN++;
+    // #897 noise floor + gate: the old fixed 0.025 gate never opened for a soft FFFF, so calibration stuck there.
+    if (rms < this.floor) this.floor = rms; else this.floor += (rms - this.floor) * 0.0005;
+    if (this.floor < 0.0008) this.floor = 0.0008;
+    this.gate = Math.min(0.03, Math.max(0.006, this.floor * 2.2));
+    // If calibrating a sound and the user is voicing it, accumulate MFCCs (after skipping its onset)
+    if (this.calActive >= 0 && rms > this.gate) {
+      if (this.calSkip < 15) this.calSkip++;
+      else {
+        for (let k = 0; k < NMFCC; k++) this.calAcc[k] += mfcc[k] * mInv;
+        this.calN++;
+      }
     }
 
     // Spectral bands for universal fallback & consonant/nasal/plosive cues
@@ -204,7 +219,8 @@ class VireLipSyncProcessor extends AudioWorkletProcessor {
 
     const vis = this.vis;
     vis.fill(0);
-    const sp = Math.max(0, Math.min(1, (rms - 0.014) * 4.2));
+    // #897 speaking amount from the noise-floor gate (was a fixed 0.014, so a soft FF or SS counted as silence)
+    const sp = Math.max(0, Math.min(1, (rms - this.gate) / (this.gate * 4)));
     if (sp < 0.02) {
       vis[0] = 1.0; // sil
     } else if (this.calCentroids) {
@@ -228,7 +244,7 @@ class VireLipSyncProcessor extends AudioWorkletProcessor {
       // Blend in plosive closure & unvoiced ZCR cues for crisp P/B/S/F consonants
       if (this.plosiveT > 0.2) vis[1] = Math.max(vis[1], this.plosiveT * 0.72 * sp);
       if (zcr > 0.22 && pHi > 0.42) vis[7] = Math.max(vis[7], Math.min(1, (zcr - 0.18) * 3.5) * sp);
-      if (nasal > 0.35) vis[1] = Math.max(vis[1], nasal * sp);
+      // #897 no nasal override here: its low-band test also fires on EE and OO (F1 under 480 Hz); the MMMM centroid covers M
     } else {
       // Universal MFCC + spectral fallback (works accurately before calibration!)
       const c1 = mfcc[0] * mInv, c2 = mfcc[1] * mInv;
@@ -248,7 +264,7 @@ class VireLipSyncProcessor extends AudioWorkletProcessor {
       vis[14] = Math.min(1, vOpen * Math.max(0, (pLo - 0.44) * 2.6 + Math.max(0, c1) * 0.35)) * sp;  // ou (OO/W)
     }
 
-    this.port.postMessage({ type: 'vis', rms, vis: Array.from(vis), sleeping: false, calN: this.calN });
+    this.port.postMessage({ type: 'vis', rms, vis: Array.from(vis), sleeping: false, calN: this.calN, gate: this.gate });
   }
 
   process(inputs) {
@@ -266,7 +282,7 @@ class VireLipSyncProcessor extends AudioWorkletProcessor {
     }
     const qRms = Math.sqrt(sum2 / len);
 
-    if (qRms > 0.008 || this.calActive >= 0) {
+    if (qRms * 2.4 > Math.max(0.006, this.gate * 0.8) || this.calActive >= 0 || this.calAwake) {   // #897 wake on the gate (a soft FFFF stayed under the old fixed 0.008)
       this.quietSamples = 0;
       this.sleeping = false;
     } else {
@@ -276,7 +292,7 @@ class VireLipSyncProcessor extends AudioWorkletProcessor {
           this.sleeping = true;
           this.prevRms = 0;
           this.plosiveT = 0;
-          this.port.postMessage({ type: 'vis', rms: 0, vis: [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], sleeping: true, calN: 0 });
+          this.port.postMessage({ type: 'vis', rms: 0, vis: [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], sleeping: true, calN: 0, gate: this.gate });
         }
         return true;   // 0% FFT/MFCC CPU while silent!
       }
