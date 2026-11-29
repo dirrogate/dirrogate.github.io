@@ -278,7 +278,7 @@ export class VJDude {
     if (r.phase === 'count') { if (r.t >= 3) Object.assign(r, { phase: 'rec', t: 0, acc: 1, b0: this.bph, bpm: this.bpm, data: [], P0: null }); return; }
     r.acc += dt;
     if (M && M.headQ && r.acc >= 1 / MOVE_HZ) {
-      r.acc = 0;
+      r.acc = Math.min(0.05, r.acc - 1 / MOVE_HZ);   // #894 keep the 60 Hz average (a reset to 0 gave ~37 Hz at 72 fps)
       if (!r.P0) {
         r.P0 = M.head.clone(); const f = V(0, 0, -1).applyQuaternion(M.headQ);
         r.qi = new THREE.Quaternion().setFromAxisAngle(V(0, 1, 0), -Math.atan2(-f.x, -f.z));
@@ -307,21 +307,33 @@ export class VJDude {
     this.moves.on = true; this._saveMoves(); this.movesNew++;
     this.setStatus(`MOVE ${id} SAVED`); this.opts.onMove && this.opts.onMove(this.movesNew);
   }
-  _movePose(m) {   // the move's frame now, on his beat: { head, q, hands } in world space
-    const L = m.beats, b = (((this.bph - m.b0f) % L) + L) % L, t = b * 60 / m.bpm, d = m.d;
-    let i = Math.min(d.length - 2, Math.max(0, Math.floor(t * m.hz))); while (i > 0 && d[i][0] > t) i--; while (i < d.length - 2 && d[i + 1][0] < t) i++;
+  _moveRaw(m, t) {   // the recorded frame at t seconds (recording frame)
+    const d = m.d, hz = m.hz || MOVE_HZ;
+    let i = Math.min(d.length - 2, Math.max(0, Math.floor(t * hz * d.length / Math.max(1, d[d.length - 1][0] * hz))));
+    while (i > 0 && d[i][0] > t) i--; while (i < d.length - 2 && d[i + 1][0] < t) i++;
     const A = d[i], B = d[i + 1], f = clamp((t - A[0]) / Math.max(1e-3, B[0] - A[0]), 0, 1);
     const lv = o => V(A[o] + (B[o] - A[o]) * f, A[o + 1] + (B[o + 1] - A[o + 1]) * f, A[o + 2] + (B[o + 2] - A[o + 2]) * f);
     const lq = o => new THREE.Quaternion(A[o], A[o + 1], A[o + 2], A[o + 3]).slerp(new THREE.Quaternion(B[o], B[o + 1], B[o + 2], B[o + 3]), f);
+    const ln = o => A[o] + (B[o] - A[o]) * f;
+    return { h: lv(1), hq: lq(4), hands: [0, 1].map(k => { const o = 8 + k * 9; return { p: lv(o), q: lq(o + 3), g: ln(o + 7), t: ln(o + 8) }; }) };
+  }
+  _movePose(m) {   // the move's frame now, on his beat: { head, q, hands } in world space; the loop seam is cross-faded
+    const L = m.beats, b = (((this.bph - m.b0f) % L) + L) % L, sb = 60 / m.bpm, d = m.d;
+    const extra = d[d.length - 1][0] / sb - L, X = Math.min(1, extra - 0.05);
+    let F = this._moveRaw(m, b * sb);
+    if (X > 0.05 && b < X) {   // #894 the first beat after the loop point blends from the frames just past the end
+      const E = this._moveRaw(m, (b + L) * sb), k = ease(b / X);
+      F = { h: E.h.lerp(F.h, k), hq: E.hq.slerp(F.hq, k), hands: F.hands.map((h, i) => ({ p: E.hands[i].p.lerp(h.p, k), q: E.hands[i].q.slerp(h.q, k), g: E.hands[i].g + (h.g - E.hands[i].g) * k, t: E.hands[i].t + (h.t - E.hands[i].t) * k })) };
+    }
     const pq = this.panel.getWorldQuaternion(new THREE.Quaternion()), fw = V(0, 0, 1).applyQuaternion(pq).setY(0).normalize();
     const qY = new THREE.Quaternion().setFromAxisAngle(V(0, 1, 0), Math.atan2(-fw.x, -fw.z)), s = this.obj.scale.x, base = this._headW();
-    const W = v => base.clone().addScaledVector(v.applyQuaternion(qY), s);
-    let ho = lv(1); if (ho.length() > 0.35) ho.setLength(0.35);
-    const head = W(ho), q = qY.clone().multiply(lq(4));
-    const hands = [0, 1].map(k => {
-      const o = 8 + k * 9; let p = W(lv(o)); const off = p.clone().sub(head); if (off.length() > 0.95 * s) p = head.clone().addScaledVector(off.normalize(), 0.95 * s);
-      const hq = qY.clone().multiply(lq(o + 3));
-      return { p, f: V(0, 0, -1).applyQuaternion(hq), s: V(0, -1, 0).applyQuaternion(hq), curl: 0.2 + 0.8 * (A[o + 7] + (B[o + 7] - A[o + 7]) * f), curlIndex: 0.1 + 0.85 * (A[o + 8] + (B[o + 8] - A[o + 8]) * f) };
+    const W = v => base.clone().addScaledVector(v.clone().applyQuaternion(qY), s);
+    const ho = F.h.clone(); if (ho.length() > 0.35) ho.setLength(0.35);
+    const head = W(ho), q = qY.clone().multiply(F.hq);
+    const hands = F.hands.map(h => {
+      let p = W(h.p); const off = p.clone().sub(head); if (off.length() > 0.95 * s) p = head.clone().addScaledVector(off.normalize(), 0.95 * s);
+      const hq = qY.clone().multiply(h.q);
+      return { p, f: V(0, 0, -1).applyQuaternion(hq), s: V(0, -1, 0).applyQuaternion(hq), curl: 0.2 + 0.8 * h.g, curlIndex: 0.1 + 0.85 * h.t };
     });
     return { head, q, hands };
   }
@@ -424,8 +436,10 @@ export class VJDude {
     {
       const bn = Math.floor(this.bph);
       if (bn - this._gest.beat >= (this._gest.len || 8) || bn < this._gest.beat) {
+        // #894 with recorded moves on he only does those: a new random one every 4 bars, cross-faded over a beat
         const mv = this.moves.on ? this.moves.list.filter(m => m.on) : [];
-        if (mv.length && this._gest.kind !== 'move' && Math.random() < 0.5) { const m = mv[Math.floor(Math.random() * mv.length)]; this._gest = { kind: 'move', m, beat: bn, len: m.beats }; }
+        if (mv.length) { const pick2 = mv.length > 1 ? mv.filter(m => m !== this._gest.m) : mv, m = pick2[Math.floor(Math.random() * pick2.length)];
+          this._gest = { kind: 'move', m, pm: this._gest.kind === 'move' ? this._gest.m : null, beat: bn, b0: this.bph, len: 16 }; }
         else { const opts = ['rest', 'left', 'right', 'both'].filter(k => k !== this._gest.kind); this._gest = { kind: opts[Math.floor(Math.random() * opts.length)], beat: bn }; }
       }
       const g = this._gest.kind, up = V(0, 1, 0), fwd = toDude.clone().negate().setY(0).normalize(), back = fwd.clone().negate(), gr = fwd.clone().cross(up).normalize();   // his right, square to the way he faces the desk
@@ -451,11 +465,19 @@ export class VJDude {
       }
     }
     // #893 a recorded move: his whole upper body (head + both hands) when he is free
-    const G = this._gest, mvOn = G.kind === 'move' && G.m && !T && !work && !B && !this.mim.on && this.moves.list.includes(G.m) && G.m.on;
+    if (this._gest.kind === 'move' && (!this.moves.on || !this._gest.m || !this._gest.m.on || !this.moves.list.includes(this._gest.m))) this._gest.len = -1;   // switched off: pick again now
+    const G = this._gest, mvOn = G.kind === 'move' && G.m && !T && !work && !B && !this.mim.on && this.moves.list.includes(G.m) && G.m.on && this.moves.on;
     this._mw += ((mvOn ? 1 : 0) - this._mw) * Math.min(1, dt * 4);
     let MP = null;
     if (this._mw > 0.002 && G.m && G.m.d && G.m.d.length > 2) {
       MP = this._movePose(G.m); const w = ease(clamp(this._mw, 0, 1));
+      const xk = G.pm && G.pm.d && G.pm.d.length > 2 && this.moves.list.includes(G.pm) ? ease(clamp((this.bph - G.b0) / 1.0, 0, 1)) : 1;
+      if (xk < 1) {   // #894 cross-fade from the move before
+        const P = this._movePose(G.pm);
+        MP.head = P.head.lerp(MP.head, xk); MP.q = P.q.slerp(MP.q, xk);
+        MP.hands = MP.hands.map((h, i) => ({ p: P.hands[i].p.clone().lerp(h.p, xk), f: P.hands[i].f.clone().lerp(h.f, xk).normalize(), s: P.hands[i].s.clone().lerp(h.s, xk).normalize(),
+          curl: P.hands[i].curl + (h.curl - P.hands[i].curl) * xk, curlIndex: P.hands[i].curlIndex + (h.curlIndex - P.hands[i].curlIndex) * xk }));
+      }
       hands = hands.map((h, i) => ({ p: h.p.clone().lerp(MP.hands[i].p, w), f: h.f.clone().lerp(MP.hands[i].f, w).normalize(), s: h.s.clone().lerp(MP.hands[i].s, w).normalize(),
         curl: h.curl + (MP.hands[i].curl - h.curl) * w, curlIndex: (h.curlIndex ?? 0.25) + (MP.hands[i].curlIndex - (h.curlIndex ?? 0.25)) * w }));
       MP.w = w;
@@ -575,7 +597,7 @@ export class VJDude {
     if (c === 'mvrec') { this.recMove(); return; }
     if (c === 'mvon') { this.moves.on = !this.moves.on; this._saveMoves(); this.pDirty = true; return; }
     if (c === 'mvdel') { const L = this.moves.list; if (this._delArm && performance.now() - this._delArm < 3000 && L.length) { L.pop(); this._saveMoves(); this._delArm = 0; this.setStatus('LAST MOVE DELETED'); } else { this._delArm = performance.now(); this.setStatus('TAP DEL AGAIN'); } this.pDirty = true; return; }
-    if (c.startsWith('mv:')) { const m = this.moves.list[+c.slice(3)]; if (m) { m.on = !m.on; this._saveMoves(); if (m.on && this.moves.on) this._gest = { kind: 'move', m, beat: Math.floor(this.bph), len: m.beats }; } this.pDirty = true; return; }
+    if (c.startsWith('mv:')) { const m = this.moves.list[+c.slice(3)]; if (m) { m.on = !m.on; this._saveMoves(); } this.pDirty = true; return; }   // #894 on / off only; he picks them himself
     // a control: the DJ wins over his reach for the same one; he backs off, hands up
     if (this.anim && this.anim.kind !== 'back' && this.anim.id === c && !this.anim.fired) this.anim = { kind: 'back', t: 0 };
     const A = this.acts[c]; if (!A) return;
@@ -677,7 +699,7 @@ export class VJDude {
         if (m) this._btn(g, x, MV.chip.y, MV.chip.w, MV.chip.h, String(i + 1), m.on && this.moves.on, 'mv:' + i, this._gest.m === m && this._mw > 0.5 ? '#ffd65a' : undefined);
         else { g.strokeStyle = 'rgba(80,220,255,0.25)'; g.lineWidth = 2; this._rr(g, x, MV.chip.y, MV.chip.w, MV.chip.h, 10); g.stroke(); } }
       g.font = '500 18px system-ui, sans-serif'; g.fillStyle = 'rgba(160,230,255,0.75)';
-      g.fillText(L.length ? `${L.length} MOVE${L.length > 1 ? 'S' : ''} · tap a number = on / off` : 'Record 10 s to the beat', 30, 842);
+      g.fillText(L.length ? `${L.length} MOVE${L.length > 1 ? 'S' : ''} · new one every 4 bars · tap = on / off` : 'Record 10 s to the beat', 30, 842);
       this._btn(g, ...MV.on, this.moves.on ? 'MOVES ON' : 'MOVES OFF', this.moves.on && L.length > 0, 'mvon', '#4be38a');
       this._btn(g, ...MV.del, 'DEL LAST', false, 'mvdel');
     }
