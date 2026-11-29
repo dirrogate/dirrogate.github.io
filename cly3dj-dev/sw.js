@@ -10,7 +10,7 @@
 //    to the saved copies for OFFLINE_HOLD (and refreshes them in the background).
 // Songs and videos are never cached here: streamed songs (/vire-music/, range requests) go straight to the
 // network, and songs imported on the headset live in the app's own storage (OPFS).
-const CACHE = 'vire-app-v347';   // #877 MARK ROOM L / R by laser
+const CACHE = 'vire-app-v348';   // #877 MARK ROOM L / R by laser
 // was: const CACHE = 'vire-app-v346';   // #876 AIM WITH ROOM, room walls on the phones, PUBLIC lobby
 // was: const CACHE = 'vire-app-v345';   // #875 Dirrogram: the dome's pano picture through the phones' WINDOW frames
 // was: const CACHE = 'vire-app-v344';   // #874 Dirrogram: drag DirroDJ / the screen nearer or farther

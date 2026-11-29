@@ -7781,7 +7781,8 @@ function drawCinePage(T) {
   const { g, W, H, P, L, R, btn, head, note } = T;
   const y0 = head('CYBERCINEMATICS', 'setup');
   if (!cine) { note('CyberCinematics runs on the headset / desktop app.', y0 + 14); return; }
-  const S = cine.S, CR = P ? 36 : 33, cc = P ? 1 : 2, cg = 6, cw = (R - L - cg * (cc - 1)) / cc, chh = CR - 3;
+  const S = cine.S, cc = P ? 1 : 2, cg = 6, cw = (R - L - cg * (cc - 1)) / cc;
+  let CR = P ? 36 : 33, chh = CR - 3;   // #878 landscape: rows shrink so the last ones (BLEND NEXT, PANO LIST) stay on the screen
   const cells = [
     { b: 1, label: `BLACK PRO-MIST: ${S.mist.toUpperCase()}`, on: S.mist !== 'off', act: () => { cine.cycleMist(); drawMixScreen(); } },
     { s: 1, label: 'CGI EDGE SOFTEN', v: clamp(S.soften / 1.5, 0, 1), txt: S.soften.toFixed(2) + ' px', set: v => { cine.set('soften', +(v * 1.5).toFixed(2)); } },
@@ -7800,12 +7801,13 @@ function drawCinePage(T) {
     { b: 1, label: cine.panoBlending ? 'BLENDING…' : `BLEND NEXT → (${cine.panoList.length})`, on: cine.panoBlending, act: () => { blendNextPano(); }, dim: !cine.panoList.length },
     { b: 1, label: `PANO LIST (${cine.panoList.length}) ▸`, on: cine.panoList.length > 0, act: () => setTools('panolist') },
   ];
+  if (!P) { CR = Math.min(33, Math.floor((H - y0 - 6) / Math.ceil(cells.length / cc))); chh = CR - 3; }
   cells.forEach((c, i) => {
     const x = L + (i % cc) * (cw + cg), y = y0 + 4 + Math.floor(i / cc) * CR;
     if (c.s) tSlider(g, x, y, cw, chh, c.label, c.v, c.txt, c.set);
     else btn(x, y, cw, chh, c.label, c.on, c.dim ? null : c.act, !!c.dim, P ? 15 : 13);
   });
-  note('Freeze-Frame Handover holds Video A\'s last frame, frees its decoder, then blends live Video B in (max 1 decoder on Quest 3). Add panos in VISUALS > PANO > + PANO LIST.', y0 + 4 + Math.ceil(cells.length / cc) * CR + 10);
+  if (P) note('Freeze-Frame Handover holds Video A\'s last frame, frees its decoder, then blends live Video B in (max 1 decoder on Quest 3). Add panos in VISUALS > PANO > + PANO LIST.', y0 + 4 + Math.ceil(cells.length / cc) * CR + 10);
 }
 function drawPanoListPage(T) {
   const { g, W, H, P, L, R, btn, head, note } = T;
@@ -9554,9 +9556,9 @@ function drawToolsPage() {
       [`LOOK: ${djSet.look === 'lit' ? 'LIT' : 'SCAN'}`, false, nextAvatarLook, djSet.style !== 'real3' && djSet.style !== 'cyber_plate'],   // #820 CYBERDIRRO only; #822 not lit up for SCAN (read as 'LIT on'), the label says the mode
       [engine.lipsync && engine.lipsync.hasProfile() ? 'VOICE CAL ✓' : 'VOICE CAL', !!(engine.lipsync && engine.lipsync.hasProfile()), () => setTools('voicecal'), false],
     ];
-    const cols = P ? 2 : 4, gap = 8, bh = P ? 76 : 86, bw = (R - L - gap * (cols - 1)) / cols;
+    const cols = P ? 2 : 5, gap = 8, bw = (R - L - gap * (cols - 1)) / cols, bh = P ? 76 : Math.min(86, Math.floor((H - y0 - 6) / Math.ceil(items.length / cols)) - gap);   // #878 landscape: 5 across, rows fit the screen (LOOK and VOICE CAL were off the bottom)
     items.forEach(([l, on, a, dim], i) => btn(L + (i % cols) * (bw + gap), y0 + 6 + Math.floor(i / cols) * (bh + gap), bw, bh, l, on, dim ? null : a, dim, P ? 18 : 18));
-    const ny = y0 + 6 + Math.ceil(items.length / cols) * (bh + gap) + 14;
+    const ny = y0 + 6 + Math.ceil(items.length / cols) * (bh + gap) + 14; if (!P && ny > H - 10) return;
     note(P ? 'DIRROGRAM: the audience phones. DIRROTV: venue screens. DIRROVJ LINK: the laptop (code, render, desk). CAM FIT: line HEADSET CAM up. MEDIA SYNC: copy pictures / videos between the Quest and a phone.' : 'DIRROGRAM = audience phones · DIRROTV = venue screens · DIRROVJ LINK = the laptop · MEDIA SYNC = copy media with a phone', ny);
     return;
   }
