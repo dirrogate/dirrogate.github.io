@@ -1567,6 +1567,43 @@ function roomState() {
   }
   return (roomSt = c.length || w.length ? { c: c.slice(0, 8), w: w.slice(0, 12) } : null);
 }
+// #877 MARK ROOM L / R with a laser: while marking, each controller shows a beam; it stops where it meets a scanned wall,
+// ceiling, door or window (green dot = a point can be marked there, red = no scanned surface on that line). The next
+// TRIGGER press (after 0.7 s) marks that point. Needs the room scan (Space Setup); bare hands can't mark.
+const markLas = (() => {
+  const m = new THREE.MeshBasicMaterial({ color: 0x39ff8a, transparent: true, opacity: 0.85, toneMapped: false, depthTest: false });
+  const g = new THREE.Group(), beam = new THREE.Mesh(new THREE.CylinderGeometry(0.002, 0.002, 1, 6), m), dot = new THREE.Mesh(new THREE.SphereGeometry(0.03, 12, 8), m);
+  beam.renderOrder = dot.renderOrder = 999; g.add(beam, dot); g.visible = false; scene.add(g); return { g, beam, dot, m };
+})();
+const _mlO = new THREE.Vector3(), _mlD = new THREE.Vector3(), _mlP = new THREE.Vector3(), _mlE = new THREE.Vector3(), _mlQ = new THREE.Quaternion(), _mlY = new THREE.Vector3(0, 1, 0);
+function markRay(st) {   // world ray -> nearest scanned surface; returns { world, rig } or null
+  st.ray.updateMatrixWorld(); _mlO.setFromMatrixPosition(st.ray.matrixWorld); _mlD.set(0, 0, -1).transformDirection(st.ray.matrixWorld);
+  if (!roomScan || !roomScan.ok) return null;
+  rig.updateMatrixWorld(); const o = rig.worldToLocal(_mlO.clone()), d = _mlD.clone().applyQuaternion(rig.getWorldQuaternion(_mlQ).invert());
+  let best = null, bt = 30;
+  for (const e of roomScan.planes) {
+    const dn = d.dot(e.n); if (Math.abs(dn) < 1e-4) continue;
+    const tt = _mlE.copy(e.o).sub(o).dot(e.n) / dn; if (tt <= 0.2 || tt >= bt) continue;
+    _mlP.copy(o).addScaledVector(d, tt); if (!roomScan.inside(e, _mlP, 0.05)) continue; bt = tt; best = _mlP.clone();
+  }
+  return best ? { rig: best, world: rig.localToWorld(best.clone()), t: bt } : null;
+}
+function markRoomTick() {
+  const want = !!(dirroMark.want && xr && renderer.xr.isPresenting && dirro); markLas.g.visible = false; if (!want) return;
+  const now = performance.now();
+  for (const st of xr.inputs) {
+    if (!st.connected || st.isHand || !st.source || !st.source.gamepad || !st.ray) continue;
+    const hit = markRay(st), end = hit ? hit.world : _mlE.copy(_mlO).addScaledVector(_mlD, 6);
+    const L = _mlP.copy(end).sub(_mlO), len = Math.max(0.05, L.length());
+    markLas.beam.position.copy(_mlO).addScaledVector(L, 0.5); markLas.beam.scale.set(1, len, 1); markLas.beam.quaternion.setFromUnitVectors(_mlY, L.normalize());
+    markLas.dot.position.copy(end); markLas.dot.scale.setScalar(Math.max(1, len / 4)); markLas.m.color.set(hit ? 0x39ff8a : 0xff4040); markLas.g.visible = true;
+    const down = !!(st.source.gamepad.buttons[0] && st.source.gamepad.buttons[0].pressed), was = dirroMark.prev[st.i]; dirroMark.prev[st.i] = down;
+    if (!down || was || now - dirroMark.t0 < 700) continue;
+    if (!hit) { toast(roomScan && roomScan.ok ? 'No scanned wall or ceiling on that line: aim at one' : 'No room scan yet: run Space Setup on the Quest', 2500); xr.buzz && xr.buzz(st, 0.2, 30); continue; }
+    const k = dirroMark.want; dirroMark.want = ''; dirro.setBeacon(k, hit.rig);
+    toast(`Room point ${k === 'L' ? 'LEFT' : 'RIGHT'} marked, ${hit.t.toFixed(1)} m away`, 2200); xr.buzz && xr.buzz(st, 0.6, 60); drawMixScreen(); break;
+  }
+}
 function snapPortal(f) {   // called each frame while the B laser carries a frame (movieprops.js)
   if (!roomScan || !roomScan.ok || settings.roomSnap === false) { f.snapL = ''; f._sp = null; return; }
   const P = f.obj.position, labels = f.door ? ['wall', 'door'] : ['wall', 'window', 'door', 'ceiling'];
@@ -9915,10 +9952,10 @@ function drawToolsPage() {
     // #876 PUBLIC (phones on dirrodj.club/gram with no room join it), then the room points: the scan's ceiling corners are used
     // by AIM WITH ROOM on the phones; MARK ROOM L / R add two points by hand when the scan has none (was MARK BEACON, #438)
     const bcnRow = (x, y, w, h) => {
-      const bw3 = (w - 18) / 4, mk = k => () => { dirroMark.want = k; dirroMark.t0 = performance.now(); dirroMark.prev = {}; toast(`Touch a point the crowd can see on the ${k === 'L' ? 'LEFT' : 'RIGHT'} (a ceiling corner or a light) with the controller tip, pull the trigger`, 4000); drawMixScreen(); };
+      const bw3 = (w - 18) / 4, mk = k => () => { dirroMark.want = k; dirroMark.t0 = performance.now(); dirroMark.prev = {}; toast(`Point the controller at a spot the crowd can see on the ${k === 'L' ? 'LEFT' : 'RIGHT'} (a ceiling corner or a light on a wall) and pull the trigger`, 4000); drawMixScreen(); };
       btn(x, y, bw3, h, d.pub ? 'PUBLIC: ON' : 'PUBLIC: OFF', d.pub, () => { d.setPublic(!d.pub); toast(d.pub ? 'PUBLIC: phones opening dirrodj.club/gram join this room' : 'PUBLIC off: only the QR / link joins', 3000); }, false, 13);
-      btn(x + bw3 + 6, y, bw3, h, dirroMark.want === 'L' ? 'TOUCH LEFT…' : d.bcn.L ? 'ROOM L ✓' : 'MARK ROOM L', !!d.bcn.L || dirroMark.want === 'L', mk('L'), false, 13);
-      btn(x + 2 * (bw3 + 6), y, bw3, h, dirroMark.want === 'R' ? 'TOUCH RIGHT…' : d.bcn.R ? 'ROOM R ✓' : 'MARK ROOM R', !!d.bcn.R || dirroMark.want === 'R', mk('R'), false, 13);
+      btn(x + bw3 + 6, y, bw3, h, dirroMark.want === 'L' ? 'AIM LEFT…' : d.bcn.L ? 'ROOM L ✓' : 'MARK ROOM L', !!d.bcn.L || dirroMark.want === 'L', mk('L'), false, 13);
+      btn(x + 2 * (bw3 + 6), y, bw3, h, dirroMark.want === 'R' ? 'AIM RIGHT…' : d.bcn.R ? 'ROOM R ✓' : 'MARK ROOM R', !!d.bcn.R || dirroMark.want === 'R', mk('R'), false, 13);
       btn(x + 3 * (bw3 + 6), y, bw3, h, 'CLEAR POINTS', false, d.bcn.L || d.bcn.R ? () => { const now = performance.now(); if (now - dirroRoomT < 2500) { dirroRoomT = 0; d.clearBeacons(); } else { dirroRoomT = now; toast('Tap CLEAR POINTS again', 2000); } } : null, !(d.bcn.L || d.bcn.R), 12);
     };
     const wallBtn = (x, y, w, h) => btn(x, y, w, h, 'CYCLOWALL: ' + WALL_LABEL[W8.src], W8.src !== 'follow', () => d.setWall('src', cyc(WALL_SRC, W8.src, 1)), false, 16);
@@ -11578,16 +11615,7 @@ function frameBody() {
   }
   stepWallFx(performance.now());   // #439
   if (dirro) dirro.tick(performance.now());   // #427
-  if (dirroMark.want && xr && renderer.xr.isPresenting) {   // #438 the next trigger press (after 0.7 s) = the beacon, at the controller tip
-    const now = performance.now();
-    for (const st of xr.inputs) {
-      if (!st.connected || st.isHand || !st.source || !st.source.gamepad || !st.tip) continue;
-      const down = !!(st.source.gamepad.buttons[0] && st.source.gamepad.buttons[0].pressed), was = dirroMark.prev[st.i]; dirroMark.prev[st.i] = down;
-      if (!down || was || now - dirroMark.t0 < 700) continue;
-      const k = dirroMark.want; dirroMark.want = ''; dirro.setBeacon(k, rig.worldToLocal(st.tip.clone()));
-      toast(`Beacon ${k === 'L' ? 'LEFT' : 'RIGHT'} marked`, 2000); xr.buzz && xr.buzz(st, 0.6, 60); break;
-    }
-  }
+  markRoomTick();   // #877 MARK ROOM L / R by laser
   if (portals) portals.showLocks = !!(mprops && mprops.placer && mprops.placer.on);   // #626 padlocks only while the B laser is on
   if (portals) { if (!portals.feed) portals.feed = portalFeed; portals.tick(); }
   if (night && night.S.on) night.tick(renderer.xr.isPresenting ? renderer.xr.getFrame() : null, renderer.xr.isPresenting ? renderer.xr.getReferenceSpace() : null, dt, nightMoonDir());   // #612   // #345 #346 (#589 screen feed)
