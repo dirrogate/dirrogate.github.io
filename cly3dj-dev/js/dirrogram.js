@@ -24,7 +24,7 @@ const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 
 // ---------------------------------------------------------------- settings (per phone)
 const KEY = 'dirro.set';
-const DEF = { club: 1, exp: 0, night: 1, dist: 6, robotX: -2.3, robotZ: 0, lift: 0, fov: 64, bpm: 124,
+const DEF = { club: 1, exp: 0, night: 1, dist: 6, robotX: -2.3, robotZ: 0, wallZ: 0, lift: 0, fov: 64, bpm: 124,
   scroll: 'WELCOME TO THE DIRROGRAM  ✦  DIRRODJ LIVE ON VINYL  ✦  TWITCH.TV/DIRROGATE  ✦  FILM IT, SHARE IT  ✦', np: 'DirroDJ · live vinyl set' };
 const S = Object.assign({}, DEF);
 try { Object.assign(S, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) {}
@@ -466,7 +466,7 @@ function clubLight(now, p) {
   p.set('light', { amb: CL.amb, key: CL.key, dir: CL.dir });
 }
 { let d = null;   // press and drag on the picture: turn the placed dancer (sideways), nearer / farther (up / down)
-  canvas.addEventListener('pointerdown', e => { if (HP.placed && !HP.picking) d = [e.clientX, e.clientY]; });
+  canvas.addEventListener('pointerdown', e => { if (HP.placed && !HP.picking && !stagePick(e)) d = [e.clientX, e.clientY]; });
   window.addEventListener('pointerup', () => { d = null; });
   window.addEventListener('pointermove', e => {
     if (!d) return; const dx = e.clientX - d[0], dy = e.clientY - d[1]; d = [e.clientX, e.clientY];
@@ -562,16 +562,42 @@ function bcnSolve(dirs, pts) {
 function place() {
   if (BCN.fix) {   // #438 placed from the beacons: the Quest's own layout
     stage.quaternion.copy(BCN.fix.q); stage.position.copy(BCN.fix.pos);
-    booth.position.set(S.robotX, 0, S.robotZ);
+    booth.position.set(S.robotX, 0, S.robotZ); wall.position.z = WALL.z + (S.wallZ || 0);
     stage.visible = true; stage.updateMatrixWorld(true); aimLaser(); return;
   }
   if (!aimF) return;
   const f = aimF.clone().normalize(), anchor = f.clone().multiplyScalar(S.dist);
   stage.rotation.set(0, Math.atan2(-f.x, -f.z), 0);   // stage +z (toward the audience) points back at this phone
   stage.position.copy(anchor).sub(ANCHOR).add(V(0, S.lift, 0));
-  booth.position.set(S.robotX, 0, S.robotZ);
+  booth.position.set(S.robotX, 0, S.robotZ); wall.position.z = WALL.z + (S.wallZ || 0);
   stage.visible = true; stage.updateMatrixWorld(true); aimLaser();
 }
+// #874 after placing: press DirroDJ (booth) or the screen and drag down = nearer, up = farther. Only those two move
+// (along the stage, toward / away from this phone); the laser stays where the AIM put it. Hit test = each one's box
+// projected on the screen (+24 px); the nearer one wins where they overlap.
+const SD = { k: null, y: 0 };
+function stagePick(e) {
+  if (!stage.visible || !$('aim').classList.contains('hide') || HP.picking) return null;
+  const r = canvas.getBoundingClientRect(), px = e.clientX - r.left, py = e.clientY - r.top;
+  stage.updateMatrixWorld(true); camera.updateMatrixWorld();
+  const box = (grp, xs, ys) => { let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9, ok = false;
+    for (const x of xs) for (const y of ys) { const v = grp.localToWorld(V(x, y, 0)).project(camera); if (v.z < -1 || v.z > 1) continue; ok = true;
+      const sx = (v.x + 1) / 2 * r.width, sy = (1 - v.y) / 2 * r.height; x0 = Math.min(x0, sx); x1 = Math.max(x1, sx); y0 = Math.min(y0, sy); y1 = Math.max(y1, sy); }
+    return ok && px > x0 - 24 && px < x1 + 24 && py > y0 - 24 && py < y1 + 24; };
+  const E = camera.getWorldPosition(V()), hits = [];
+  if (box(booth, [-0.9, 0.9], [0, 2.0])) hits.push(['booth', booth.getWorldPosition(V()).distanceTo(E)]);
+  if (box(wall, [-WALL.w / 2, WALL.w / 2], [-WALL.h / 2, WALL.h / 2])) hits.push(['wall', wall.getWorldPosition(V()).distanceTo(E)]);
+  hits.sort((a, b) => a[1] - b[1]); return hits.length ? hits[0][0] : null;
+}
+canvas.addEventListener('pointerdown', e => { const k = stagePick(e); if (k) { SD.k = k; SD.y = e.clientY; } });
+window.addEventListener('pointerup', () => { if (SD.k) { SD.k = null; save(); } });
+window.addEventListener('pointermove', e => {
+  if (!SD.k) return; const dy = e.clientY - SD.y; SD.y = e.clientY;
+  const g = SD.k === 'booth' ? booth : wall, E = camera.getWorldPosition(V()), me = stage.worldToLocal(E.clone());
+  const dz = dy * g.getWorldPosition(V()).distanceTo(E) * 0.003;   // farther things move faster, so the drag feels the same
+  if (SD.k === 'booth') { S.robotZ = clamp(S.robotZ + dz, -6, me.z - 1.5); booth.position.z = S.robotZ; }
+  else { S.wallZ = clamp((S.wallZ || 0) + dz, -8, me.z - 2.5 - WALL.z); wall.position.z = WALL.z + S.wallZ; }
+});
 
 // ---------------------------------------------------------------- looking around: gyroscope, or mouse drag on a PC
 let ori = null, gyro = false;
@@ -591,7 +617,7 @@ function camQuat(out) {
 }
 {   // desktop drag
   let drag = null;
-  canvas.addEventListener('pointerdown', e => { drag = [e.clientX, e.clientY]; });
+  canvas.addEventListener('pointerdown', e => { drag = stagePick(e) ? null : [e.clientX, e.clientY]; });
   window.addEventListener('pointerup', () => { drag = null; });
   window.addEventListener('pointermove', e => {
     if (!drag || gyro) return;
@@ -957,11 +983,13 @@ const show = (id, on) => { $(id).classList.toggle('hide', !on); if (on && (id ==
 // #438 the boxes over the button bar sit above its real height (it wraps onto two rows on a phone)
 function overBar() { const h = $('bar').offsetHeight || 50; for (const id of ['aimMenu', 'panel', 'sms', 'star', 'ask']) $(id).style.bottom = `calc(env(safe-area-inset-bottom) + ${h + 28}px)`; }
 window.addEventListener('resize', () => overBar());
+const DRAG_HINT = 'Drag DirroDJ or the screen down / up: nearer / farther';
+function placedHint() { const h = $('hint'); h.textContent = DRAG_HINT; show('hint', true); setTimeout(() => { if (h.textContent === DRAG_HINT) show('hint', false); }, 6000); }
 function aim() {
   BCN.fix = null; BCN.step = 0;   // #438 a plain AIM ends a beacon placement
   aimF = V(0, 0, -1).applyQuaternion(camQuat(new THREE.Quaternion()));
   if (selfie) aimF.negate();   // aimed with the front camera: the booth is behind the phone's screen side
-  place(); show('aim', false); show('hint', false); toast('Placed. Tap AIM again to re-centre.');
+  place(); show('aim', false); placedHint();
 }
 const ROWS = [
   ['dist', 'DISTANCE', 1, 25, 0.5, v => v.toFixed(1) + ' m'],
@@ -1013,7 +1041,7 @@ function ringTap() {
     BCN.step = 0;
     const fix = bcnSolve(BCN.dirs, BCN.pts);
     if (!fix) { toast('Those taps were all on one spot: try again'); BCN.step = 1; BCN.dirs = []; BCN.pts = []; $('hint').textContent = BCN_HINT[1]; return; }
-    BCN.fix = fix; aimF = null; place(); show('aim', false); show('hint', false); $('hint').textContent = 'Point the ring at the centre DJ, then tap';
+    BCN.fix = fix; aimF = null; place(); show('aim', false); placedHint();
     toast(`Placed from the beacons: ${fix.dist.toFixed(1)} m from the stage`); return;
   }
   aim();
