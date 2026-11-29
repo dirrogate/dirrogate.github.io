@@ -3543,3 +3543,21 @@ Both BEAT 1 buttons are gone for good (owner: not coming back; deck B's slot is 
 - Considered and declined by the owner: one-tap Dirrogram placement (tap the DJ only, venue from the room scan + GEAR HERE). One bearing can't fix distance or which side of the room the phone is on; a compass would only help outdoors. AIM WITH ROOM (three taps) stays.
 - User manual (DirroVJ_DirroDJ_User_Manual.docx / .pdf): new screenshots for SETUP, DJ TOOLS, PANO and DIRROGRAM; new figures SKYDOME and CYBERCINEMATICS (figures now 1 to 29); rewritten SETUP, DJ TOOLS (DECK MODE, RELEASE TIMING, EARS ONLY), controller shortcuts (X, Y, wrist band, right stick), SHOWTIME!, VISUALS / PANO (SHARP, GRADE, EAC, PANO LIST, FROM> / <TO), SkyDome, GOPRO 2 selfie recorder, CyberCinematics, MOVIE PROPS (SKY TRAFFIC), Twitch chat reply in the headset, Dirrogram (PUBLIC, AIM WITH ROOM, MARK ROOM L / R, drag after placing, sky windows on phones), run-of-show item 8, six glossary rows. Old copies in backups/pre878/.
 - sw.js v348. No Node restart.
+
+## #879 FILED, not built: HOLO DECK overlay for real turntables (owner, 29 Nov)
+- Decision after the 1:1 overlay talk: don't chase a scale-perfect match. The two TURNTABLES (not the mixer) get an optional look that draws them with the same see-through holographic Fresnel shader as HOLOHAND / the holo controllers (makeGhostCtlMat + depth pre-pass, #864), so a real deck under them stays visible.
+- Fit by hand, any deck size or shape: grip with both controllers and pull apart. Hands on the two side edges = width, on the top (back) and front edges = depth; same two-hand stretch already used for flight cases (#43) and the tablet / chalkboard (#341). Saved per deck.
+- Owner: "don't build anything for now, just file it". Mixer stays as it is. Timecode vinyl (DVS) parked as a separate later idea.
+
+## #880 PLANNED, not built: DirroVJdude, an assistant VJ seen on camera (owner, 29 Nov)
+- An avatar that runs a SUNSET / MAIN / AFTER setlist of cues (CYCLOWALL source, dome / SkyDome / PANO LIST, laser, scroller, GoPro cut, CINEMATICS, DirroVJ buses), fired by bar count, clock time or NEXT, and is seen pressing them on a VJ desk in the GOPRO / HEADSET CAM shots. Flow and UI drawn in chat 29 Nov; recommendation: the desk stands on a surface (a real table or a virtual console within his reach), with holo pop-ups above it for the cue being fired, not a free-floating Iron Man screen. Nothing built.
+
+## #881 Right controller A = HEADSET CAM on / off the output (owner, 29 Nov)
+- Owner asked to move the "GoPro to my hand" button: that was A (gamepad button 4, #404), not B. B stays the MOVIE PROPS / portal placement laser (#479).
+- A now toggles HEADSET CAM on the output: on = remembers the current source, sets DirroVJ to SHOWTIME! mode if it was elsewhere, source 'headset'; A again = back to the source it replaced (SHOWTIME! if none). Toast on each. gpSummon kept (test hook only).
+- main.js ctx.onA + hcamBack, xr.js comment. sw.js v349. Module-checked; not tried on the Quest. No Node restart.
+
+## #882 PLANNED, not built: DirroVJdude on air + SAY banter (owner, 29 Nov)
+- When the dude reaches for a cue, the current GoPro cuts to frame him at his desk (background = a still panorama of the club interior); after the press it cuts back to the playlist scene with the change made.
+- SAY: dictation from the DJ goes to the dude's panel; ~2 s later a wide DIRRODJ CAM shot shows GOPRO 1 flying to an over-the-shoulder shot of him typing it; a holographic text field + keyboard pinned on the wall beside his desk lets the DJ fix typos; green tick = sine scroller for 30 s (also the Dirrogram holo scroller), red X = dropped; T-bar cuts back to the auto playlist.
+- Input proposed: hold right GRIP (not on any grabbable) + TRIGGER = talk, release = send; transcription on the DirroVJ laptop (local Whisper on the RTX 4050) from audio the Quest sends over the link; the mic is kept off the master while dictating. Fallback: SAY tablet button with the Quest keyboard's own mic. Nothing built.

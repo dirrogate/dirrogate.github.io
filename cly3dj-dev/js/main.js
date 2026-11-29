@@ -1368,6 +1368,7 @@ function goproReset(id) {   // #404 long press on a GOPRO button: back to its st
 }
 // #404 (owner: GOPRO2 hangs too high to reach) the A button on the right controller brings the GoPro that is the camera to
 // that hand: 15 cm in front of the controller, looking where it points. Grip it from there to place it.
+let hcamBack = null;   // #881 the source HEADSET CAM replaced (right A)
 function gpSummon(st) {
   const gp = gpActive(); if (!gp || !st || !st.grip) return false;
   st.grip.updateMatrixWorld(); const q = st.grip.getWorldQuaternion(new THREE.Quaternion()), p = st.grip.getWorldPosition(new THREE.Vector3());
@@ -12010,6 +12011,13 @@ const xr = CAMERA_ROLE ? null : setupXR({   // #161: the phone has no hands or c
       });
     }
     return hit;
+  },
+  // #881 A on the right controller: HEADSET CAM on the output / off again (back to the camera it replaced). Was the #404 GoPro summon.
+  onA: () => {
+    const S = streamer; if (!S) return false;
+    if (S.source === 'headset') { const back = hcamBack && hcamBack !== 'headset' ? hcamBack : 'show'; hcamBack = null; S.setSource(back); toast('HEADSET CAM off: back to ' + (back === 'show' ? 'SHOWTIME!' : back.toUpperCase()), 1600); }
+    else { hcamBack = S.source; if (S.stu.on && S.stu.mode !== 'show') S.setStudio('mode', 'show'); S.setSource('headset'); toast('HEADSET CAM on the output (A again = back)', 1600); }
+    drawMixScreen(); return true;
   },
   // #815 left controller Y: the DJ avatar winks its left eye with a slight left smile
   onLeftY: () => { if (avatar && typeof avatar.wink === 'function') { avatar.wink(); return true; } return false; },

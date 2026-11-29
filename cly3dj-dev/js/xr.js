@@ -979,7 +979,7 @@ export function setupXR(ctx) {
       if (st.isHand) crateTouchWalk(st);   // #350
       deckFeel(st, dt);
 
-      // #404 A on the right controller (gamepad button 4): ctx.onA (brings the camera GoPro to that hand)
+      // #881 A on the right controller (gamepad button 4): ctx.onA = HEADSET CAM on / off the output (was the #404 GoPro summon)
       { const g4 = !st.isHand && st.source && st.source.handedness === 'right' && st.source.gamepad && st.source.gamepad.buttons[4];
         const down = !!(g4 && g4.pressed); if (down && !st.aWas && ctx.onA && ctx.onA(st)) buzz(st, 0.5, 40); st.aWas = down; }
       // #815 Y on the left controller (gamepad button 5): ctx.onLeftY (avatar wink)
