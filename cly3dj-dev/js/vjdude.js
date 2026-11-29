@@ -36,6 +36,8 @@ const TBAR = { x0: 760, x1: 1350, y: 590 };
 const TRANSPORT = ['auto', 'fire', 'skip', 'back', 'cuts', 'newmix'], TR = { x0: 676, y: 148, w: 108, h: 56, g: 7 };
 const ROW = { x0: 30, y0: 200, w: 620, h: 52, n: 7 };
 // #893 MOVE REC: the DJ records 10 s of head + both controllers, the dude plays it back as one of his moves, on his beat
+const DEF_S = 0.9;   // #896 his default size: 90 %
+const BLEND_S = 1.5;   // #896 idle <-> move and move <-> move blends, seconds
 const MOVE_S = 10, MOVE_HZ = 60, MOVE_MAX = 12, MOVE_KEY = 'vire.vjMoves';   // #895 12 kept (two rows of chips)
 const MOVE_DEF = new URL('../vjdude/moves_default.json', import.meta.url).href;   // #895 the built-in set: the owner's 6 recorded moves
 const MV = { rec: [30, 704, 280, 56], chip: { x0: 30, y: 766, w: 42, h: 44, g: 5, rg: 4 }, on: [1176, 704, 190, 56], del: [1176, 770, 190, 48] };
@@ -145,7 +147,7 @@ export class VJDude {
   setOn(v, save = true) { this.obj.visible = !!v; if (save) this.save(); }
   restore() {
     let s = null; try { s = JSON.parse(localStorage.getItem(STORE)); } catch {}
-    if (s && s.p) { this.obj.position.fromArray(s.p); this.obj.rotation.set(0, s.yaw || 0, 0); this.obj.scale.setScalar(clamp(s.s || 1, 0.5, 2)); this.obj.visible = s.on !== false; }
+    if (s && s.p) { this.obj.position.fromArray(s.p); this.obj.rotation.set(0, s.yaw || 0, 0); this.obj.scale.setScalar(clamp(s.s || DEF_S, 0.5, 2)); if (!s.s9 && Math.abs((s.s || 1) - 1) < 1e-3) this.obj.scale.setScalar(DEF_S); this.obj.visible = s.on !== false; }   // #896 an untouched 100 % becomes 90 % once
     else this.reset(false);
     if (s && s.bpms) for (const k of SECTIONS) { const [lo, hi] = BPM_LIM[k]; if (s.bpms[k]) this.bpms[k] = clamp(Math.round(+s.bpms[k]), lo, hi); }
     else if (s && s.bpm) { this.bpms.sundowner = this.bpms.night = clamp(Math.round(+s.bpm), 60, 200); }
@@ -153,10 +155,10 @@ export class VJDude {
     this._rebuild(this.pos);
   }
   reset(save = true) {
-    const h = this.home(); this.obj.position.copy(h.p); this.obj.rotation.set(0, h.yaw || 0, 0); this.obj.scale.setScalar(1); this.obj.visible = true;
+    const h = this.home(); this.obj.position.copy(h.p); this.obj.rotation.set(0, h.yaw || 0, 0); this.obj.scale.setScalar(DEF_S); this.obj.visible = true;
     if (save) this.save();
   }
-  save() { try { localStorage.setItem(STORE, JSON.stringify({ p: this.obj.position.toArray(), yaw: this.obj.rotation.y, s: this.obj.scale.x, on: this.obj.visible, v: 2, bpms: this.bpms, seed: this.seed, pos: Math.round(this.pos * 10) / 10, auto: this.auto, cuts: this.cuts })); } catch {} }
+  save() { try { localStorage.setItem(STORE, JSON.stringify({ p: this.obj.position.toArray(), yaw: this.obj.rotation.y, s: this.obj.scale.x, s9: 1, on: this.obj.visible, v: 2, bpms: this.bpms, seed: this.seed, pos: Math.round(this.pos * 10) / 10, auto: this.auto, cuts: this.cuts })); } catch {} }
   // ---------------------------------------------------------------- prop interface (xr.js ctx.props)
   hit(P) {
     if (!this.obj.visible || this.mim.on) return false;   // mimicking: the DJ's grips near him are his, not a carry
@@ -452,7 +454,7 @@ export class VJDude {
         // random move; with none on he just idles. The built-in speed-bag rolls are gone.
         const mv = this.moves.on ? this.moves.list.filter(m => m.on) : [];
         if (mv.length && this._gest.kind !== 'move') { const pick2 = mv.length > 1 ? mv.filter(m => m !== this._lastMove) : mv, m = pick2[Math.floor(Math.random() * pick2.length)];
-          this._lastMove = m; this._gest = { kind: 'move', m, beat: bn, b0: this.bph, len: 16 }; }
+          this._gest = { kind: 'move', m, pm: this._mw > 0.02 ? this._lastMove : null, ts: performance.now() / 1000, beat: bn, b0: this.bph, len: 16 }; this._lastMove = m; }
         else this._gest = { kind: 'rest', beat: bn, len: mv.length ? 4 * (2 + Math.floor(Math.random() * 3)) : 8 };
       }
       const g = this._gest.kind, up = V(0, 1, 0), fwd = toDude.clone().negate().setY(0).normalize(), back = fwd.clone().negate(), gr = fwd.clone().cross(up).normalize();   // his right, square to the way he faces the desk
@@ -480,12 +482,12 @@ export class VJDude {
     // #893 a recorded move: his whole upper body (head + both hands) when he is free
     if (this._gest.kind === 'move' && (!this.moves.on || !this._gest.m || !this._gest.m.on || !this.moves.list.includes(this._gest.m))) this._gest.len = -1;   // switched off: pick again now
     const G = this._gest, mvOn = G.kind === 'move' && G.m && !T && !work && !B && !this.mim.on && this.moves.list.includes(G.m) && G.m.on && this.moves.on;
-    this._mw += ((mvOn ? 1 : 0) - this._mw) * Math.min(1, dt * 2.2);   // #895 ~1 s blend in / out
+    this._mw = clamp(this._mw + (mvOn ? 1 : -1) * dt / BLEND_S, 0, 1);   // #896 1.5 s blend in / out (eased)
     let MP = null;
     const MM = G.kind === 'move' ? G.m : this._lastMove;   // #895 keeps playing while it blends out into the idle
     if (this._mw > 0.002 && MM && MM.d && MM.d.length > 2 && this.moves.list.includes(MM)) {
       MP = this._movePose(MM); const w = ease(clamp(this._mw, 0, 1));
-      const xk = G.pm && G.pm.d && G.pm.d.length > 2 && this.moves.list.includes(G.pm) ? ease(clamp((this.bph - G.b0) / 1.0, 0, 1)) : 1;
+      const xk = G.pm && G.pm.d && G.pm.d.length > 2 && this.moves.list.includes(G.pm) ? ease(clamp((performance.now() / 1000 - (G.ts || 0)) / BLEND_S, 0, 1)) : 1;
       if (xk < 1) {   // #894 cross-fade from the move before
         const P = this._movePose(G.pm);
         MP.head = P.head.lerp(MP.head, xk); MP.q = P.q.slerp(MP.q, xk);

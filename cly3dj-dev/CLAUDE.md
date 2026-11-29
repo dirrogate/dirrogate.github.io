@@ -3650,3 +3650,8 @@ Both BEAT 1 buttons are gone for good (owner: not coming back; deck B's slot is 
 - Up to 12 moves now (two rows of 6 chips on the desk). New recordings are added (oldest dropped past 12) and saved on the headset at once.
 - Start page, next to Load settings file: Load DirroVJdude moves… (a dirrovjdude_moves_….json from SAVE MOVES): its moves replace the set, all switched on (vjdude.setMoves).
 - sw.js v361. Backups backups/pre895/. PC pane: fresh storage loads the 6 built-in moves; 60 s: move1, rest, move3, rest, move6, rest, move1, rest, move2 (moves 16 beats, rests 8 or 12), hand steps at most 6 cm a frame. Not tried on the Quest.
+
+## #896 DirroVJdude: 1.5 s blends, 90 % default size (owner, 29 Nov)
+- Blends: idle <-> move now a straight 1.5 s ramp (eased), and move -> move (only if a new move starts while the last one is still fading) cross-fades over 1.5 s too (BLEND_S).
+- Size: default 90 % (DEF_S). A saved size still at the old untouched 100 % becomes 90 % once (flag s9 in vire.vjdude); any size the DJ set by hand stays. Size by hand as before: grip his body or the desk's rim to carry him, then grip with the other hand and pull apart / push together (uniform 50 to 200 %, saved on letting go). Not the flight case's per-side sizing: he scales as a whole.
+- sw.js v362. PC pane: blend 0 -> 1 in ~1.5 s both ways, hand steps at most 5.6 cm a frame, scale 0.9. Not tried on the Quest.
