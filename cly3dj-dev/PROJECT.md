@@ -1,6 +1,6 @@
 # DirroDJ (formerly Cly3DJ): project overview
 
-Updated 28 Nov 2026 (decision log up to #871 in `ViRe_Custom/CLAUDE.md`; #530–#537, #606, #787–#809, #837–#871 were added by Gemini_NEON sessions). Written so a new Claude session (for example on Claude cloud) can pick the project up from here: read this file, then the newest entries at the bottom of `CLAUDE.md`.
+Updated 29 Nov 2026 (decision log up to #878 in `ViRe_Custom/CLAUDE.md`; #530–#537, #606, #787–#809, #837–#871 were added by Gemini_NEON sessions). Written so a new Claude session (for example on Claude cloud) can pick the project up from here: read this file, then the newest entries at the bottom of `CLAUDE.md`.
 
 DirroDJ (renamed from Cly3DJ on 25 Oct 2026, #463; the dev folder keeps the name `cly3dj-dev`, code and storage keys stay `vire`) is a two-deck vinyl DJ setup for the Meta Quest 3, running in the browser (WebXR). It keeps the old-school vinyl workflow and adds modern help, but never a flat-out auto sync. It started from Vinyl Reality Lite as a visual reference; it is our own app, built with three.js, and copies nothing from Vinyl Reality.
 
@@ -168,6 +168,19 @@ A Samsung M33 (S22 / S24 planned) films the DJ with the virtual gear composited 
 
 - A live comic strip drawn by DirroVJ as a bus source (1950s / 60s newsprint, CyberGrunge meets Steampunk). Details and owner decisions: project doc `dirrocomics-plan.md`; user steps: section 8 of `DirroVJ_DirroDJ_User_Manual.docx`.
 - Built: page with peeks, five inking styles, captions / balloons / SFX, black and white ANAGLYPH with depth (SBS, RGB+D, painted depth maps, MediaPipe PEOPLE, LIVE PEOPLE), GRAB QUEST / WEBCAM / RGB-D, issues (.dirrocomic), MP4, PDF STRIP, Instagram REEL 9:16 and CAROUSEL 4:5 (posted by hand), STAR IN IT (Dirrogram card, YES / NO per line, hash-chained consent log on the relay, WITHDRAW), terms text on the Dirrogram, AI storyboard (Gemini free tier or Claude API, 8 to 12 panels), the owner's DirroComics mark.
+
+## Status (29 Nov)
+
+- #873: video imports that Chrome refused to read (NotReadableError) no longer wipe the library copy; import writes to a .part file and retries; Edge reads the same files.
+- Gemini: on-Quest lip-sync worklet with SETUP > VOICE CAL (15 visemes from your own voice), DOME SHARP (contrast-adaptive sharpening of the dome).
+- #874 to #877, Dirrogram:
+  - drag DirroDJ or the screen nearer / farther after placing;
+  - the dome panorama (still or video, as a small picture) shows through WINDOW portal frames on the phones, no sky elsewhere;
+  - AIM WITH ROOM replaces AIM WITH BEACON: three taps (ceiling corner left of the DJ, the DJ, ceiling corner right), using the Quest's room scan sent in the config; real walls then hide virtual things;
+  - PUBLIC on the DIRROGRAM page lists the room on the relay, so plain dirrodj.club/gram joins it with no code (/live, SigHub lobby, 45 s expiry);
+  - MARK ROOM L / R by laser pointer + trigger when the scan has no ceiling corners.
+- #878: SETUP and CINEMATICS pages fitted to the landscape tablet; user manual brought up to date (new screenshots, SkyDome, CyberCinematics, GoPro 2 selfie recorder, controller shortcuts, Dirrogram room aiming and PUBLIC). Owner declined the one-tap / compass placement idea.
+- Owner to do: `npx wrangler deploy` in cloudflare-relay (PUBLIC lobby), upload the whole dirroclub_website folder, push the cly3dj-dev commits in GitHub Desktop. Release to cly3dj waits for the owner's go.
 
 ## Status (25 Nov)
 
