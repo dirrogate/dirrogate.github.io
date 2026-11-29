@@ -5,7 +5,7 @@ import { RoomEnvironment } from '../vendor/three/RoomEnvironment.js';
 import { parseLibrary, addUnsorted, emptyLibrary, attachSideBFiles } from './library.js';   // gemini_neon 2026-11-19: added attachSideBFiles
 import { readID3 } from './id3.js';
 import { AudioEngine, PITCH_RANGE } from './audio.js';
-import { CAL_STEPS as VOICE_CAL_STEPS } from './lipsync.js';   // Gemini_NEON #852 MFCC 15-viseme voice calibration
+import { CAL_STEPS as VOICE_CAL_STEPS, CAL_VIS, VIS_NAMES, mouthOfVis } from './lipsync.js';   // Gemini_NEON #852 MFCC 15-viseme voice calibration
 import { REC, REC7, dimsOf, timeToRadius, radiusToTime, Screen, fitText, drawRecordSide, recordMaterial, setRecordSide, grooveAnisoMap } from './textures.js';
 import { setupXR } from './xr.js';
 import { setGloveWipe } from './ctlhands.js';   // #846 synchronized 1.5s HOLOHAND <-> GHOST GLOVE wipe
@@ -9556,6 +9556,51 @@ function drawAcidPage(T) {
   }
 }
 
+// #899 VOICE CAL lips: a flat drawing of what the avatar's mouth does (values from mouthOfVis, eased per draw).
+const voiceMouth = { t: 0, live: { jaw: 0, fun: 0, puck: 0, str: 0, sm: 0, cl: 0, pr: 0, rl: 0 } };
+function drawMouth(g, cx, cy, s, m, ghost) {
+  const VK = 0.58, n = (x, cap) => clamp(x / (cap * VK), 0, 1);
+  const jaw = n(m.jaw, 0.75), fun = n(m.fun, 0.88), puck = n(m.puck, 0.85), str = n(m.str, 0.78), sm = n(m.sm, 0.48);
+  const cls = n(m.cl, 0.82), pr = n(m.pr, 0.82), rl = n(m.rl, 0.72);
+  const hw = s * clamp(1 + str * 0.42 + sm * 0.18 - puck * 0.48 - fun * 0.22, 0.42, 1.5);
+  const op = s * (0.95 * jaw + 0.2 * str + 0.1 * fun) * (1 - cls * 0.85) * (1 - pr * 0.55);   // EE / OO part the lips a little even with the jaw nearly shut
+  const cY = cy - sm * s * 0.22 + puck * s * 0.02, rnd = 0.5 + fun * 0.35 + puck * 0.25;
+  const tu = s * 0.24 * (1 + puck * 0.7 + fun * 0.3) * (1 - pr * 0.35), tl = s * 0.32 * (1 + puck * 0.6) * (1 - rl * 0.65) * (1 - pr * 0.3);
+  const iu = cy - op * 0.42, il = cy + op * 0.58, cxl = cx - hw, cxr = cx + hw;
+  const inner = () => { g.moveTo(cxl, cY); g.bezierCurveTo(cx - hw * rnd, iu, cx + hw * rnd, iu, cxr, cY); g.bezierCurveTo(cx + hw * rnd, il, cx - hw * rnd, il, cxl, cY); };
+  const upperOuter = () => {   // cupid's bow
+    const t = iu - tu, b = s * 0.07 * (1 - puck * 0.5);
+    g.moveTo(cxl, cY); g.bezierCurveTo(cx - hw * 0.7, t + b * 0.4, cx - hw * 0.25, t - b, cx - hw * 0.1, t - b * 0.6);
+    g.quadraticCurveTo(cx, t + b * 0.6, cx + hw * 0.1, t - b * 0.6); g.bezierCurveTo(cx + hw * 0.25, t - b, cx + hw * 0.7, t + b * 0.4, cxr, cY);
+  };
+  if (ghost) {
+    g.save(); g.setLineDash([6, 5]); g.lineWidth = 2; g.strokeStyle = 'rgba(94,224,255,0.75)';
+    g.beginPath(); upperOuter(); g.bezierCurveTo(cx + hw * 0.6, il + tl, cx - hw * 0.6, il + tl, cxl, cY); g.stroke();
+    g.beginPath(); inner(); g.stroke(); g.restore(); return;
+  }
+  // opening: mouth inside, teeth, tongue
+  if (op > 0.6 || rl > 0.25) {
+    g.save(); g.beginPath(); inner(); g.clip();
+    g.fillStyle = '#2a070b'; g.fillRect(cxl, iu - 2, hw * 2, op + 4);
+    if (jaw > 0.35) { g.fillStyle = '#b4424c'; g.beginPath(); g.ellipse(cx, il + s * 0.06, hw * 0.55, s * 0.2 * jaw, 0, Math.PI, 0); g.fill(); }
+    const tH = s * 0.2, tw = hw * 0.78;
+    g.fillStyle = '#f1ece1'; g.fillRect(cx - tw, iu - 2, tw * 2, tH + 2);
+    g.strokeStyle = 'rgba(120,110,100,0.55)'; g.lineWidth = 1;
+    for (let i = -3; i <= 3; i++) { const x = cx + i * tw / 3.6; g.beginPath(); g.moveTo(x, iu); g.lineTo(x, iu + tH * (Math.abs(i) < 2 ? 1 : 0.85)); g.stroke(); }
+    if (jaw > 0.12) { g.fillStyle = '#e6e0d3'; g.fillRect(cx - tw * 0.86, il - s * 0.13, tw * 1.72, s * 0.15); }
+    g.restore();
+  }
+  // lips
+  const gr = g.createLinearGradient(0, iu - tu * 1.6, 0, il + tl * 1.2); gr.addColorStop(0, '#9c4650'); gr.addColorStop(0.45, '#c9666e'); gr.addColorStop(1, '#a84e58');
+  g.fillStyle = gr; g.strokeStyle = '#5a1f27'; g.lineWidth = 2;
+  g.beginPath(); upperOuter(); g.bezierCurveTo(cx + hw * rnd, iu, cx - hw * rnd, iu, cxl, cY); g.fill(); g.stroke();
+  g.beginPath(); g.moveTo(cxl, cY); g.bezierCurveTo(cx - hw * rnd, il, cx + hw * rnd, il, cxr, cY);
+  g.bezierCurveTo(cx + hw * 0.6, il + tl, cx - hw * 0.6, il + tl, cxl, cY); g.fill(); g.stroke();
+  if (rl > 0.25 && op < s * 0.15) {   // F / V: the top teeth rest on the tucked lower lip
+    const tw = hw * 0.6; g.fillStyle = '#f1ece1'; g.fillRect(cx - tw, cy - 1, tw * 2, s * 0.09 * rl); g.strokeStyle = 'rgba(120,110,100,0.5)'; g.strokeRect(cx - tw, cy - 1, tw * 2, s * 0.09 * rl);
+  }
+  g.fillStyle = 'rgba(255,255,255,0.18)'; g.beginPath(); g.ellipse(cx, il + tl * 0.45, hw * 0.35, tl * 0.18, 0, 0, Math.PI * 2); g.fill();   // gloss
+}
 function drawToolsPage() {
   const { g, canvas: c } = scr(); const W = c.lw || c.width, H = c.lh || c.height, P = portrait();
   g.setTransform(1, 0, 0, 1, 0, 0);
@@ -9627,41 +9672,65 @@ function drawToolsPage() {
   const page = toolsPage;
   if (page === 'acid') { drawAcidPage({ g, W, H, P, L, R, btn, head, note }); return; }   // Gemini_acid: Roland TB-303
   if (page === 'props') { drawPropsPage({ g, W, H, P, L, R, btn, head, note }); return; }   // #478
-  if (page === 'voicecal') {   // Gemini_NEON #852 20 s personal MFCC voice calibration
+  if (page === 'voicecal') {   // Gemini_NEON #852 20 s personal MFCC voice calibration; #899 lips you can watch, ✓ NEXT / REDO per sound
     const y0 = head('VOICE LIP-SYNC CAL', 'setup'), ls = engine.lipsync;
     const cal = ls ? ls.cal : null, running = !!(cal && cal.on), hasProf = !!(ls && ls.hasProfile());
+    const ph = running ? cal.phase : '', step = running ? VOICE_CAL_STEPS[cal.idx] : null;
+    const CW = P ? R - L : Math.round((R - L) * 0.56), MX = P ? L : L + CW + 10, MY = P ? y0 + 330 : y0, MW = P ? R - L : R - MX, MH = P ? 300 : H - y0 - 8;
     const statusTxt = running
-      ? `STEP ${cal.idx + 1}/${VOICE_CAL_STEPS.length} · ${VOICE_CAL_STEPS[cal.idx].label}: ${cal.msg}`
-      : (cal && cal.msg ? cal.msg : (hasProf ? 'PERSONAL VOICE PROFILE ACTIVE (saved in Quest)' : 'USING DEFAULT MFCC PROFILE (works now; calibrate for max accuracy)'));
-    g.fillStyle = running ? '#5ee0ff' : (hasProf ? '#52e088' : '#dfe6f2');
-    g.font = '700 18px system-ui'; g.textAlign = 'left';
-    wrapText(g, statusTxt, L + 6, y0 + 26, R - L - 12, 24, 2);
-    // Progress bar (step fill during calibration) + live mic level meter
-    const py = y0 + 72, pw = R - L - 12;
-    g.fillStyle = '#182233'; g.fillRect(L + 6, py, pw, 22);
-    const prog = running ? clamp(cal.t / cal.dur, 0, 1) : (hasProf ? 1 : 0);
-    g.fillStyle = running ? '#38c8ff' : '#2ea865'; g.fillRect(L + 6, py, Math.round(pw * prog), 22);
+      ? `${cal.idx + 1}/${VOICE_CAL_STEPS.length} ${step.label}: ${cal.msg}`
+      : (cal && cal.msg ? cal.msg : (hasProf ? 'Personal voice profile active (saved on this headset). Talk to check the lips.' : 'Default profile (works now). Calibrate for your own voice.'));
+    g.fillStyle = ph === 'review' ? '#52e088' : running ? '#5ee0ff' : (hasProf ? '#52e088' : '#dfe6f2');
+    g.font = '700 17px system-ui'; g.textAlign = 'left';
+    wrapText(g, statusTxt, L + 4, y0 + 20, CW - 8, 22, 3);
+    const py = y0 + 68;
+    g.fillStyle = '#182233'; g.fillRect(L + 4, py, CW - 8, 18);
+    const prog = running ? (ph === 'review' ? 1 : clamp(cal.t / cal.dur, 0, 1)) : (hasProf ? 1 : 0);
+    g.fillStyle = ph === 'review' || !running ? '#2ea865' : '#38c8ff'; g.fillRect(L + 4, py, Math.round((CW - 8) * prog), 18);
     g.fillStyle = '#8c96a8'; g.font = '600 13px system-ui';
-    g.fillText(running ? `${cal.phase === 'wait' ? 'QUIET FIRST, THEN HOLD THE SOUND' : `HOLD SOUND (${Math.max(0, cal.dur - cal.t).toFixed(1)}s left)`} · MIC LEVEL: ${Math.round(clamp((ls ? ls.rms : 0) * 180, 0, 100))}%` : `PRE-PITCH MFCC ENGINE: ${ls && ls.ready ? (ls.sleeping ? 'SLEEPING (0% CPU)' : 'ACTIVE') : 'TURN MIC ON TO ENABLE'}`, L + 6, py + 42);
-    const by = py + 62, gap = 10, bw = (R - L - gap) / 2;
-    btn(L, by, bw, 76, running ? 'CANCEL CALIBRATION' : 'START 20s CALIBRATION', running, async () => {
-      if (!ls) return;
-      if (running) { ls.cancelCal(); drawMixScreen(); return; }
-      if (!engine.mic) { toast('Turn MIC ON on the mixer first, then tap START', 3000); return; }
-      const ok = ls.startCal(ev => {   // #897 startCal is false until the lip-sync worklet has loaded
-        if (ev === 'done') toast('Voice MFCC profile saved!', 2400);
+    const lvl = `MIC ${Math.round(clamp((ls ? ls.rms : 0) * 180, 0, 100))}%`;
+    g.fillText(!ls || !ls.ready ? 'TURN MIC ON (mixer) TO USE THIS' : ph === 'wait' ? `QUIET FIRST, THEN HOLD IT · ${lvl}` : ph === 'go' ? `HOLD IT (${Math.max(0, cal.dur - cal.t).toFixed(1)} s left) · ${lvl}` : lvl, L + 4, py + 36);
+    const by = py + 50, bh = 56, gap = 8;
+    if (running) {
+      const bw = (CW - 2 * gap) / 3;
+      btn(L, by, bw, bh, cal.idx + 1 >= VOICE_CAL_STEPS.length ? '✓ SAVE' : '✓ NEXT', ph === 'review', ph === 'review' ? () => { ls.next(); drawMixScreen(); } : null, ph !== 'review', 18);
+      btn(L + bw + gap, by, bw, bh, 'REDO', false, ph !== 'wait' ? () => { ls.redo(); drawMixScreen(); } : null, ph === 'wait', 17);
+      btn(L + 2 * (bw + gap), by, bw, bh, 'CANCEL', false, () => { ls.cancelCal(); drawMixScreen(); }, false, 15);
+    } else {
+      const bw = (CW - gap) / 2;
+      btn(L, by, bw, bh, 'START CALIBRATION', false, () => {
+        if (!ls) return;
+        if (!engine.mic) { toast('Turn MIC ON on the mixer first, then tap START', 3000); return; }
+        const ok = ls.startCal(ev => {   // #897 startCal is false until the lip-sync worklet has loaded
+          if (ev === 'done') toast('Voice profile saved', 2400);
+          drawMixScreen();
+        });
+        if (!ok) toast('Lip-sync engine still loading: try START again in a second', 2600);
         drawMixScreen();
-      });
-      if (!ok) toast('Lip-sync engine still loading: try START again in a second', 2600);
-      drawMixScreen();
-    }, false, 18);
-    btn(L + bw + gap, by, bw, 76, 'RESET TO DEFAULT', false, () => {
-      if (!ls) return;
-      ls.cancelCal(); ls.clearProfile();
-      toast('Voice calibration cleared (using default MFCC)', 2000);
-      drawMixScreen();
-    }, !hasProf && !running, 18);
-    note('Hold each of the 8 sounds (~2s each) in your normal speaking voice. Listens BEFORE mixer pitch-shift and auto-sleeps at 0% CPU when you are silent.', by + 98);
+      }, false, 16);
+      btn(L + bw + gap, by, bw, bh, 'RESET TO DEFAULT', false, () => {
+        if (!ls) return;
+        ls.cancelCal(); ls.clearProfile();
+        toast('Voice calibration cleared (using the default)', 2000);
+        drawMixScreen();
+      }, !hasProf, 15);
+    }
+    g.fillStyle = '#8c96a8'; g.font = '500 14px system-ui'; g.textAlign = 'left';
+    wrapText(g, running ? `Make the mouth in the dashed outline: ${step.hint}. Watch YOUR LIPS: if they look wrong, REDO.` : 'Hold each of 8 sounds about 2 s in your normal voice. After each one, check the lips and tap ✓ NEXT or REDO.', L + 4, by + bh + 22, CW - 8, 19, P ? 4 : 3);
+    // the lips
+    g.fillStyle = '#0d1422'; g.fillRect(MX, MY, MW, MH);
+    const v = ls && ls.ready ? ls.vis : null, now = performance.now(), live = voiceMouth.live, k = Math.min(1, (now - (voiceMouth.t || now)) / 1000 * 14);
+    voiceMouth.t = now;
+    const tm = v ? mouthOfVis(v) : null;
+    for (const key in live) live[key] += ((tm ? tm[key] : 0) - live[key]) * k;
+    const cx = MX + MW / 2, cy = MY + MH * 0.5, s = Math.min(MW * 0.34, MH * 0.36);
+    drawMouth(g, cx, cy, s, live, false);
+    if (running) { const one = new Array(15).fill(0); one[CAL_VIS[cal.idx]] = 0.6; drawMouth(g, cx, cy, s, mouthOfVis(one), true); }   // target over the live lips
+    g.textAlign = 'center'; g.font = '700 13px system-ui'; g.fillStyle = '#5ee0ff';
+    g.fillText(running ? `TARGET (dashed): ${step.label}` : 'YOUR LIPS', cx, MY + 20);
+    let best = 0, bi = 0; if (v) for (let i = 1; i < 15; i++) if (v[i] > best) { best = v[i]; bi = i; }
+    g.fillStyle = best > 0.08 ? '#eef2f8' : '#56627a'; g.font = '800 18px system-ui';
+    g.fillText(best > 0.08 ? `HEARD: ${VIS_NAMES[bi]}` : 'HEARD: (quiet)', cx, MY + MH - 14);
     return;
   }
   if (page === 'cine') { drawCinePage({ g, W, H, P, L, R, btn, head, note }); return; }   // CyberCinematics
@@ -11814,7 +11883,8 @@ function frameBody() {
   }
   if (fx) fx.preRender(dt);   // #379 FLOAT goes on here (every camera below sees it) and comes off after the frame; WATER uniforms
   stepDirroMorph(dt);
-  if (engine.lipsync && engine.lipsync.cal.on) { engine.lipsync.stepCal(dt); if ((Math.floor(t / 90) !== Math.floor((t - dt * 1000) / 90)) && toolsPage === 'voicecal') drawMixScreen(); }
+  if (engine.lipsync && engine.lipsync.cal.on) engine.lipsync.stepCal(dt);
+  if (engine.lipsync && toolsPage === 'voicecal' && Math.floor(t / 66) !== Math.floor((t - dt * 1000) / 66)) drawMixScreen();   // #899 the lips move ~15 fps while the page is open
   if ((ledMode === 'cam' || (streamer && streamer.wantsCam) || (gopro && gopro.aiming) || (gopro2 && gopro2.on) || (goproRec && goproRec.on)) && djcam) stepDjCam(dt);   // #826 GOPRO 2 out = its selfie screen keeps filming (it froze 3 s after release: only 'aiming' ran the camera)   // #220 (#331 also while the stream shows AVACAM)
   stepArmSleeves();   // #347
   if (streamer) streamer.tick();   // #331

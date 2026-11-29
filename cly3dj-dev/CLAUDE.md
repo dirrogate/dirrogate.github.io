@@ -3668,3 +3668,9 @@ Both BEAT 1 buttons are gone for good (owner: not coming back; deck B's slot is 
 - lipsync-worklet.js: speaking amount = sqrt((rms - gate) x 2.2), clamped 0..1: a normal vowel ~0.55, shouting ~0.8, a soft F ~0.1.
 - director.js (15-viseme path): overall gain VK 0.78 -> 0.58, jaw cap 0.92 -> 0.75. A normal AAAH now opens the jaw to ~0.29 (before #897 ~0.38, after #897 ~0.72).
 - Not seen on the Quest. sw.js v364. No Node restart. Backup backups/pre898/.
+
+## #899 VOICE CAL: lips you can watch, ✓ NEXT / REDO per sound (owner, 30 Nov: "draw a pair of lips and teeth so I can visually see what's happening and then a tick to move to next")
+- SETUP > VOICE CAL page redone: left = status, progress, buttons, help; right (portrait: below) = a drawn mouth: lips with a cupid's bow, upper and lower teeth, tongue, dark inside; F / V shows the top teeth on the tucked lower lip. It follows the same 15-viseme mapping as the avatar (lipsync.js mouthOfVis, a copy of director.js's #898 numbers: keep them equal), shown as a share of the avatar's own maximum, eased ~14/s, redrawn ~15 fps while the page is open. During calibration the sound's target shape is drawn over it as a dashed cyan outline. 'HEARD: ...' = the strongest viseme now.
+- Calibration no longer moves on by itself: after each sound it waits ('Got EEEE. Tap ✓ NEXT, or REDO'). ✓ NEXT (✓ SAVE on the 8th) moves on; REDO records that sound again (also while recording); CANCEL. After saving, the page stays and the lips follow the new profile, so you can talk and check.
+- lipsync.js: CAL_VIS, VIS_NAMES, mouthOfVis exported; phase 'review', redo(), next(). main.js: drawMouth(), voiceMouth.
+- PC pane: page drawn landscape and portrait with test visemes (AA, EE, OO, OH, F, M): shapes read right. Not tried with a real voice or on the Quest. sw.js v365. No Node restart. Backup backups/pre899/.

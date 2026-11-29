@@ -14,6 +14,22 @@ export const CAL_STEPS = [
   { id: 'PP',  label: 'MMMM', hint: 'Hold "MMMM" (lips closed hum)' },
 ];
 
+// #899 viseme index each calibration sound trains, and the 15-viseme -> mouth mapping used by director.js (kept equal; it
+// draws the VOICE CAL page's lips). Values are what the avatar gets (VK 0.58 applied).
+export const CAL_VIS = [10, 11, 14, 13, 2, 7, 6, 1];
+export const VIS_NAMES = ['', 'M B P', 'F V', 'TH', 'D T', 'K G', 'SH CH', 'S Z', 'N L', 'R', 'AA', 'EE', 'IH', 'OH', 'OO'];
+export function mouthOfVis(v) {
+  const cl = (x, a, b) => Math.max(a, Math.min(b, x)), VK = 0.58;
+  const pp = v[1] || 0, ff = v[2] || 0, ch = v[6] || 0, ss = v[7] || 0, nn = v[8] || 0;
+  const aa = v[10] || 0, ee = v[11] || 0, ih = v[12] || 0, oh = v[13] || 0, ou = v[14] || 0;
+  return {
+    jaw: cl((aa * 0.92 + oh * 0.68 + ee * 0.34 + ih * 0.38 + ou * 0.28 + ch * 0.22 + nn * 0.20) * (1 - pp * 0.85), 0, 0.75) * VK,
+    fun: cl(ou * 0.75 + oh * 0.62 + ch * 0.72, 0, 0.88) * VK, puck: cl(ou * 0.82 + oh * 0.32 + ch * 0.30, 0, 0.85) * VK,
+    str: cl(ee * 0.72 + ss * 0.45 + ih * 0.34 + ff * 0.22 + aa * 0.14, 0, 0.78) * VK, sm: cl(ee * 0.42 + ss * 0.16, 0, 0.48) * VK,
+    cl: cl(pp * 0.75 + ss * 0.24 + ff * 0.18, 0, 0.82) * VK, pr: cl(pp * 0.78 + ff * 0.38, 0, 0.82) * VK, rl: cl(ff * 0.68 + pp * 0.22, 0, 0.72) * VK,
+  };
+}
+
 export class LipSyncEngine {
   constructor() {
     this.node = null;
@@ -103,6 +119,7 @@ export class LipSyncEngine {
   stepCal(dt) {
     const c = this.cal;
     if (!c.on || !this.node) return;
+    if (c.phase === 'review') return;
     if (c.phase === 'wait') {
       // #897 quiet for 0.35 s first (the worklet's own gate decides what quiet is)
       c.quietT = this.rms < this.gate ? c.quietT + dt : 0;
@@ -134,6 +151,23 @@ export class LipSyncEngine {
       return;
     }
     this.cal.vecs[idx] = vec;
+    // #899 owner: a tick to move on. Each sound waits in 'review' (watch the lips, then ✓ NEXT or REDO).
+    this.cal.phase = 'review';
+    this.cal.msg = idx + 1 >= CAL_STEPS.length ? 'All 8 recorded. Tap ✓ SAVE, or REDO this one' : `Got ${CAL_STEPS[idx].label}. Tap ✓ NEXT, or REDO`;
+    if (this._onCalUi) this._onCalUi('review');
+  }
+
+  redo() {   // #899 record the current sound again
+    const c = this.cal; if (!c.on || c.phase === 'wait') return;
+    if (this.node && c.phase === 'go') this.node.port.postMessage({ type: 'calStart', idx: -1 });
+    c.vecs[c.idx] = null; c.phase = 'wait'; c.quietT = 0; c.t = 0; c.calN = 0;
+    c.msg = `Again: ${CAL_STEPS[c.idx].hint}`;
+    if (this._onCalUi) this._onCalUi('step');
+  }
+
+  next() {   // #899 ✓ NEXT / ✓ SAVE
+    const c = this.cal; if (!c.on || c.phase !== 'review') return;
+    const idx = c.idx;
     const next = idx + 1;
     if (next >= CAL_STEPS.length) {
       this.cal.on = false;
@@ -141,7 +175,7 @@ export class LipSyncEngine {
       try { localStorage.setItem(CAL_KEY, JSON.stringify(this.centroids)); } catch {}
       this.node.port.postMessage({ type: 'profile', centroids: this.centroids });
       this.node.port.postMessage({ type: 'calAwake', on: false });
-      this.cal.msg = 'Voice calibrated! (saved)';
+      this.cal.msg = 'Voice calibrated and saved. Talk to check the lips';
       if (this._onCalUi) this._onCalUi('done');
     } else {
       this.cal.idx = next;
