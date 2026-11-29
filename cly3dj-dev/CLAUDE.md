@@ -3662,3 +3662,9 @@ Both BEAT 1 buttons are gone for good (owner: not coming back; deck B's slot is 
 - lipsync.js: each step waits for 0.35 s of quiet ('Stop, breathe. Next: ...'), then listens; its timer is the worklet's own count of voiced frames (16 ms each); after 8 s with almost nothing heard it says to move closer or raise MIC LEVEL.
 - main.js VOICE CAL page: 'QUIET FIRST, THEN HOLD THE SOUND' while waiting; toast if the engine is still loading. Em dash removed from the step line.
 - Node sim (noise floor 0.001 raw, F at 0.005): old = stuck on FFFF; new = all 8 steps in 29.5 s, saved; AA, EE, OO, SS classified right on the synthetic voice. Not tried with a real voice or on the Quest. sw.js v363. No Node restart. Backup backups/pre897/.
+
+## #898 Mouth visemes smaller (owner, 30 Nov: "if the mouth visemes are too exaggerated then reduce them as needed")
+- They were: #897's speaking amount reached full at about 5x the noise floor, i.e. a normal speaking level, so every vowel opened the mouth near its maximum (jaw up to 0.92 x 0.78 = 0.72).
+- lipsync-worklet.js: speaking amount = sqrt((rms - gate) x 2.2), clamped 0..1: a normal vowel ~0.55, shouting ~0.8, a soft F ~0.1.
+- director.js (15-viseme path): overall gain VK 0.78 -> 0.58, jaw cap 0.92 -> 0.75. A normal AAAH now opens the jaw to ~0.29 (before #897 ~0.38, after #897 ~0.72).
+- Not seen on the Quest. sw.js v364. No Node restart. Backup backups/pre898/.

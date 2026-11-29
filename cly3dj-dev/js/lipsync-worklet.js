@@ -220,7 +220,8 @@ class VireLipSyncProcessor extends AudioWorkletProcessor {
     const vis = this.vis;
     vis.fill(0);
     // #897 speaking amount from the noise-floor gate (was a fixed 0.014, so a soft FF or SS counted as silence)
-    const sp = Math.max(0, Math.min(1, (rms - this.gate) / (this.gate * 4)));
+    // #898 softer curve (the #897 one hit full mouth at a normal speaking level): soft F / S still move a little, shouting opens it most
+    const sp = Math.max(0, Math.min(1, Math.sqrt(Math.max(0, rms - this.gate) * 2.2)));
     if (sp < 0.02) {
       vis[0] = 1.0; // sil
     } else if (this.calCentroids) {

@@ -454,11 +454,11 @@ if (uHeadWipe > 0.001) {
     if (vis && vis.v15 && this.morphs && (this.morphs.jawOpen || this.morphs.mouthFunnel)) {
       // Gemini_NEON #852 On-Quest MFCC 15-Oculus-Viseme -> 11 ARKit mouth morphs + brow with fast attack / co-articulation release
       // v15: [0:sil, 1:PP, 2:FF, 3:TH, 4:DD, 5:kk, 6:CH, 7:SS, 8:nn, 9:RR, 10:aa, 11:E, 12:ih, 13:oh, 14:ou]
-      const v = vis.v15, VK = 0.78;
+      const v = vis.v15, VK = 0.58;   // #898 owner: visemes too big, ~25 % less (was 0.78)
       const pp = v[1] || 0, ff = v[2] || 0, ch = v[6] || 0, ss = v[7] || 0, nn = v[8] || 0;
       const aa = v[10] || 0, ee = v[11] || 0, ih = v[12] || 0, oh = v[13] || 0, ou = v[14] || 0;
       const sp = clamp((vis.rms - 0.014) * 4.2, 0, 1);
-      const tJaw   = clamp((aa * 0.92 + oh * 0.68 + ee * 0.34 + ih * 0.38 + ou * 0.28 + ch * 0.22 + nn * 0.20) * (1 - pp * 0.85), 0, 0.92);
+      const tJaw   = clamp((aa * 0.92 + oh * 0.68 + ee * 0.34 + ih * 0.38 + ou * 0.28 + ch * 0.22 + nn * 0.20) * (1 - pp * 0.85), 0, 0.75);   // #898 jaw cap 0.92 -> 0.75
       const tFun   = clamp(ou * 0.75 + oh * 0.62 + ch * 0.72, 0, 0.88);
       const tPuck  = clamp(ou * 0.82 + oh * 0.32 + ch * 0.30, 0, 0.85);
       const tStr   = clamp(ee * 0.72 + ss * 0.45 + ih * 0.34 + ff * 0.22 + aa * 0.14, 0, 0.78);
