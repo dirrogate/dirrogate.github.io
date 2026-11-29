@@ -3612,3 +3612,9 @@ Both BEAT 1 buttons are gone for good (owner: not coming back; deck B's slot is 
 - MIMIC: hold both grips + both triggers 1.0 s, within 0.6 m of him; ends past 1.5 m.
 - Panel keyboard: number row, ? on the A row, , . ! on the Z row (rows 38 px).
 - main.js: VJDude opts camPos / djHead. sw.js v354. Backups backups/pre888/. PC pane: per-part loop, LATE clamp 145, keyboard drawn. Not tried on the Quest.
+
+## #889 DirroVJdude: one desk face (reads right for him), he bobs to the BPM (owner, 29 Nov)
+- Owner: keep one face, the one that reads correctly for him. The #888 back face is gone. The panel is one double-sided plane with its picture mirrored on it, so it reads the right way from his side (behind the desk) and in reverse from the DJ / audience side, like a real hologram. His fingers, the DJ's pokes (either side) and the hand choice follow the mirrored layout. The cut shot stays on the audience side (shows his face; the desk reads in reverse there).
+- Bobbing (there was none: only a slow idle sway): his own beat clock at the part's master BPM, pulled half way onto each kick the beat detector finds (main.js opts.kicks = beat.count; beat.want is on while he is out). On each beat his head dips 2.2 cm and nods 0.07 rad, his resting hands dip 1.2 cm; SUNDOWNER x0.8, NIGHT x1.1, LATE NIGHT x1.4, x0.4 while mimicking.
+- PREVIEW: his program changes go through the same actions as the tablet (DUDE_ACTS), and his camera cuts go through the DJ CAM, so both show on the tablet PREVIEW and on air. T-BAR only moves with DirroVJ linked.
+- sw.js v355. Backups backups/pre889/. PC pane: renders from both sides (reads right from his side only), beat clock advancing. Not tried on the Quest.

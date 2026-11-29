@@ -86,7 +86,7 @@ export class VJDude {
     this.onSend = null; this.onDrop = null;
     // the mix
     this.bpms = { sundowner: 124, night: 124, late: 140 }; this.seed = 1; this.pos = 0;   // pos = seconds into the 2-hour mix
-    this._side = 1; this._djSide = 1; this.auto = true; this.cuts = true; this.scroll = 0;
+    this._side = -1; this._djSide = 1; this.bph = 0; this._kick = 0;   // #889 _side -1: the canvas is mirrored on the panel, his side reads it this.auto = true; this.cuts = true; this.scroll = 0;
     this.anim = null;   // his reach { cue, id, kind, t, lead, v0, v1, fired } or a back-off { kind: 'back', t }
     this.djDrag = null; this.flash = new Map();
     this.cut = null;    // { until } while the camera should be on him
@@ -100,12 +100,12 @@ export class VJDude {
     const c = this.pc = document.createElement('canvas'); c.width = PANEL.cw; c.height = PANEL.ch;
     this.pg = c.getContext('2d');
     this.ptex = new THREE.CanvasTexture(c); this.ptex.colorSpace = THREE.SRGBColorSpace; this.ptex.anisotropy = 4;
-    // #888 two faces, each reading the right way: the front for the DJ / audience, the back for whoever is behind it
-    const m = new THREE.MeshBasicMaterial({ map: this.ptex, transparent: true, depthWrite: false, side: THREE.FrontSide, toneMapped: false });
+    // #889 one face, reading the right way for HIM (he stands on its -z side); from the DJ / audience side it reads in reverse
+    this.ptex.wrapS = THREE.RepeatWrapping; this.ptex.repeat.x = -1; this.ptex.offset.x = 1;
+    const m = new THREE.MeshBasicMaterial({ map: this.ptex, transparent: true, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
     const geo = new THREE.PlaneGeometry(PANEL.w, PANEL.h);
     this.panel = new THREE.Mesh(geo, m);
     this.panel.position.copy(PANEL.p); this.panel.rotation.y = PANEL.yaw; this.panel.renderOrder = 6; this.panel.name = 'vjdudePanel';
-    this.panelBack = new THREE.Mesh(geo, m); this.panelBack.rotation.y = Math.PI; this.panelBack.renderOrder = 6; this.panel.add(this.panelBack);
     this.obj.add(this.panel);
     this.pDirty = true;
   }
@@ -292,9 +292,8 @@ export class VJDude {
     this.panel.updateMatrixWorld();
     const c = this.panel.getWorldPosition(V()), n = V(0, 0, 1).applyQuaternion(this.panel.getWorldQuaternion(new THREE.Quaternion()));
     const side = p => (p && p.clone().sub(c).dot(n) < 0 ? -1 : 1);
-    let dj = null, cam = null; try { dj = this.opts.djHead ? this.opts.djHead() : null; cam = this.opts.camPos ? this.opts.camPos() : null; } catch {}
-    const ds = side(dj), cs = cam ? side(cam) : ds;
-    if (cs !== this._side) { this._side = cs; this.pDirty = true; }
+    let dj = null; try { dj = this.opts.djHead ? this.opts.djHead() : null; } catch {}
+    const ds = side(dj);
     if (ds !== this._djSide) {   // the draft card goes to the DJ's face
       this._djSide = ds; this.card.rotation.y = ds < 0 ? Math.PI : 0;
       this.card.position.set((PANEL.w / 2 + DRAFT.w / 2 + 0.03) * ds, -0.05, 0.03 * ds);
@@ -321,6 +320,12 @@ export class VJDude {
   _pose(dt, M) {
     const R = this.robot; if (!R.ready) return;
     const t = performance.now() / 1000, o = this.obj;
+    // #889 he bobs to the master BPM; a detected kick pulls his phase onto the music
+    this.bph += dt * this.bpm / 60;
+    let kc = 0; try { kc = this.opts.kicks ? this.opts.kicks() : 0; } catch {}
+    if (kc !== this._kick) { this._kick = kc; const f = this.bph - Math.round(this.bph); this.bph -= f * 0.5; }
+    const ph = ((this.bph % 1) + 1) % 1, amp = (this.secNow === 'late' ? 1.4 : this.secNow === 'night' ? 1.1 : 0.8) * (this.mim.on ? 0.4 : 1);
+    const dip = Math.pow(0.5 + 0.5 * Math.cos(2 * Math.PI * ph), 2);   // 1 on the beat
     const pq = this.panel.getWorldQuaternion(new THREE.Quaternion());
     const toDude = V(0, 0, -1).applyQuaternion(pq);
     const right = V(1, 0, 0).applyQuaternion(o.getWorldQuaternion(new THREE.Quaternion()));
@@ -337,14 +342,14 @@ export class VJDude {
       lift = press ? (slide ? 0.004 : 0.035 - 0.03 * Math.sin(Math.PI * clamp(after / 0.14, 0, 1))) : 0.035 + 0.04 * (1 - reach);
       if (after > (slide ? 0.7 : 0.14)) { const back = clamp((after - (slide ? 0.7 : 0.14)) / 0.45, 0, 1); work = [target[0] + (restPx[0] - target[0]) * back, target[1] + (restPx[1] - target[1]) * back]; lift = 0.035 + 0.04 * back; }
     }
-    const head = this._headW();
+    const head = this._headW().add(V(0, -0.022 * amp * dip, 0));
     const F = toDude.clone().negate().add(V(0, -0.45, 0)).normalize();
     const hand = (px, i, lf) => {
       const tip = this._panelPt(this._vx(px[0]), px[1], lf);
       return { p: tip.addScaledVector(F, -0.10), f: F.clone(), s: right.clone().multiplyScalar(i ? 1 : -1), curl: 0.55, curlIndex: 0.25 };
     };
     let hands = [hand([this._vx(PANEL.cw * 0.70), KB.y0 + 70], 0, 0.06), hand([this._vx(PANEL.cw * 0.30), KB.y0 + 70], 1, 0.06)];   // rest: _vx here and in hand() cancel, so the arms never cross
-    hands.forEach((h, i) => h.p.y += 0.006 * Math.sin(t * 1.3 + i));
+    hands.forEach((h, i) => h.p.y += 0.006 * Math.sin(t * 1.3 + i) - 0.012 * amp * dip);
     if (work) { const hi = this._vx(work[0]) < PANEL.cw / 2 ? 1 : 0; hands[hi] = hand(work, hi, lift); hands[hi].curlIndex = 0.05; }
     let look = work ? this._panelPt(this._vx(work[0]), work[1], 0) : this.panel.localToWorld(V(0, 0.02, 0)), headBack = 0;
     if (B) {   // the DJ beat him to it: hands up and back, in line with both sides of his head, then down again
@@ -372,7 +377,7 @@ export class VJDude {
       hands = mh; look = look.clone().lerp(M.head, k);
     }
     const d = look.clone().sub(head).normalize();
-    const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.asin(clamp(d.y, -1, 1)) + 0.03 * Math.sin(t * 2.1) + headBack, Math.atan2(-d.x, -d.z), 0, 'YXZ'));
+    const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.asin(clamp(d.y, -1, 1)) - 0.07 * amp * dip + 0.015 * Math.sin(t * 2.1) + headBack, Math.atan2(-d.x, -d.z), 0, 'YXZ'));
     try { R.update({ head: { p: head, q }, hands, mic: T ? 0.3 : B && B.t < 1 ? 0.5 : 0, dt }); } catch (e) { if (!this._warned) { this._warned = true; console.warn(e); } }
   }
   // the camera shot of him while he works (world): in front of his panel, a little to the side, aimed between his head
@@ -381,7 +386,7 @@ export class VJDude {
     if (!this.cutOn) return null;
     this.panel.updateMatrixWorld();
     const pq = this.panel.getWorldQuaternion(new THREE.Quaternion()), c = this.panel.getWorldPosition(V());
-    const nrm = V(0, 0, this._side).applyQuaternion(pq), side = V(this._side, 0, 0).applyQuaternion(pq), s = this.obj.scale.x;   // #888 on the side the GoPro is on
+    const nrm = V(0, 0, 1).applyQuaternion(pq), side = V(1, 0, 0).applyQuaternion(pq), s = this.obj.scale.x;
     const t = performance.now() / 1000, drift = 0.03 * Math.sin(t * 0.37);
     const p = c.clone().addScaledVector(nrm, 1.25 * s).addScaledVector(side, (0.42 + drift) * s).add(V(0, 0.2 * s, 0));
     const aim = c.clone().lerp(this._headW(), 0.4);
@@ -408,7 +413,7 @@ export class VJDude {
         }
       }
       const l = this.panel.worldToLocal(t.p.clone());
-      if (this._djSide < 0) { l.x = -l.x; l.z = -l.z; }   // #888 poking the back face: its own mirror-image layout
+      l.x = -l.x; if (this._djSide < 0) l.z = -l.z;   // #889 the canvas is mirrored on the panel; poking from his side counts too
       const px = (l.x / PANEL.w + 0.5) * PANEL.cw, py = (0.5 - l.y / PANEL.h) * PANEL.ch;
       const inside = px > 0 && px < PANEL.cw && py > 0 && py < PANEL.ch;
       if (this.djDrag && this.djDrag.st === key) {

@@ -1424,8 +1424,7 @@ const DUDE_ACTS = {
     fire: v => { const l = streamer && streamer.stuLink; v = Math.max(0, Math.min(1, +v || 0)); if (deskRemote.st) deskRemote.st.x = v; if (l) l.ctl({ k: 'qdesk', act: 'xf', v: Math.round(v * 100) / 100 }); }, fmt: v => (v < 0.5 ? 'A' : 'B') },
 };
 const vjdude = CAMERA_ROLE ? null : new VJDude(rig, () => ({ p: mixer.position.clone().add(new THREE.Vector3(-1.05, 0, 0.75).applyAxisAngle(new THREE.Vector3(0, 1, 0), mixer.rotation.y)).setY(0), yaw: mixer.rotation.y }), { edit: () => sayOpen(), acts: DUDE_ACTS,
-  // #888 which face of his desk to read: the on-air GoPro's side, else the DJ's
-  camPos: () => { const g = gpActive(); return g && streamer && streamer.source !== 'headset' ? g.cam.getWorldPosition(new THREE.Vector3()) : null; },
+  kicks: () => (beat ? beat.count : 0),   // #889 he bobs on the master BPM, phase pulled onto the kicks
   djHead: () => (renderer.xr.isPresenting ? renderer.xr.getCamera() : camera).getWorldPosition(new THREE.Vector3()) });
 // #887 the club panorama behind him in the camera cut (camera only): a still in VISUALS > PANO named "cabinpano", else the spaceship
 const cabinSky = CAMERA_ROLE ? null : (() => { const m = new THREE.Mesh(new THREE.SphereGeometry(14, 48, 24), new THREE.MeshBasicMaterial({ side: THREE.BackSide, depthWrite: false, toneMapped: false })); m.scale.x = -1; m.visible = false; m.renderOrder = -900; m.name = 'cabinSky'; rig.add(m); return m; })();
@@ -11723,7 +11722,7 @@ function frameBody() {
   stepRealWorld(dt);   // #411 depth occlusion on / off, room planes for the laser
   if (facetWall || laser) {   // #345; #346 BEAT: bass onsets on the master, read only while the wall is on with BEAT (#406 or the laser on AUTO)
     if (!beat) beat = new Beat(engine);
-    beat.want = !!((facetWall && facetWall.on && facetWall.beat) || (laser && laser.on && laser.auto) || (dirro && dirro.on) || isFxMode(ledMode) || (portals && portals.holo.beat && portals.holoN > 0));   // #598 HOLO glitches on the beat   // #427 the phones follow the beat; #439 the wall visuals
+    beat.want = !!((facetWall && facetWall.on && facetWall.beat) || (laser && laser.on && laser.auto) || (dirro && dirro.on) || isFxMode(ledMode) || (portals && portals.holo.beat && portals.holoN > 0) || (vjdude && vjdude.obj.visible));   // #598 HOLO glitches on the beat   // #427 the phones follow the beat; #439 the wall visuals
     const bp = beat.tick(dt);
     if (portals) portals.beat = bp || 0;   // #598
     wallCamTick();   // #732
