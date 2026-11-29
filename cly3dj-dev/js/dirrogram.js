@@ -522,8 +522,10 @@ async function buildBooth() {
   try { await loadMixerParts('models/mixer_parts.glb'); } catch (e) { console.warn('mixer parts', e); }
   try { const m = makeMixer(); gear.add(m); } catch (e) { console.warn('mixer', e); const m = new THREE.Mesh(new THREE.BoxGeometry(MIX.W, MIX.H, MIX.D), caseMat); m.position.y = MIX.H / 2; gear.add(m); }
 }
-const robot = new RobotAvatar2(robotRoot);
-const robotReady = robot.load(ROBOT_GLB).catch(e => { console.warn('robot', e); toast('DIRRODJ did not load'); });
+// #884 owner: no robot DJ or booth on the phones any more (the real DJ and gear are in the GoPro / headset shots). The groups stay, empty and hidden, so old code paths still find them.
+booth.visible = false;
+const robot = { ready: false, update() {}, root: robotRoot };
+const robotReady = Promise.resolve();
 
 // the laser: right under the LED wall, aimed at the audience (re-aimed at this phone on AIM)
 const laser = new Laser(stage, () => ({ p: V(0, WALL.y - WALL.h / 2 - 0.25, WALL.z + 0.1), yaw: Math.PI, pitch: 0 }));
@@ -647,7 +649,6 @@ function stagePick(e) {
       const sx = (v.x + 1) / 2 * r.width, sy = (1 - v.y) / 2 * r.height; x0 = Math.min(x0, sx); x1 = Math.max(x1, sx); y0 = Math.min(y0, sy); y1 = Math.max(y1, sy); }
     return ok && px > x0 - 24 && px < x1 + 24 && py > y0 - 24 && py < y1 + 24; };
   const E = camera.getWorldPosition(V()), hits = [];
-  if (box(booth, [-0.9, 0.9], [0, 2.0])) hits.push(['booth', booth.getWorldPosition(V()).distanceTo(E)]);
   if (box(wall, [-WALL.w / 2, WALL.w / 2], [-WALL.h / 2, WALL.h / 2])) hits.push(['wall', wall.getWorldPosition(V()).distanceTo(E)]);
   hits.sort((a, b) => a[1] - b[1]); return hits.length ? hits[0][0] : null;
 }
@@ -1085,8 +1086,6 @@ function aim() {
 const ROWS = [
   ['dist', 'DISTANCE', 1, 25, 0.5, v => v.toFixed(1) + ' m'],
   ['lift', 'STAGE HEIGHT', -2, 2, 0.1, v => (v >= 0 ? '+' : '') + v.toFixed(1) + ' m'],
-  ['robotX', 'DIRRODJ LEFT / RIGHT', -5, 5, 0.25, v => v.toFixed(2) + ' m'],
-  ['robotZ', 'DIRRODJ BACK / FRONT', -2, 2, 0.25, v => v.toFixed(2) + ' m'],
   ['fov', 'CAMERA ANGLE', 40, 100, 1, v => v.toFixed(0) + '°'],
   ['bpm', 'BPM', 60, 180, 1, v => v.toFixed(0)],
   ['exp', 'EXPOSURE', -2, 1, 0.25, v => (v > 0 ? '+' : '') + v.toFixed(2) + ' EV'],   // #449
@@ -1255,7 +1254,7 @@ $('go').onclick = async () => {
 
 // ---------------------------------------------------------------- start
 drawCaption(); drawPromo(); drawScroller(); resize();
-buildBooth().then(() => robotReady).then(() => { window.__dirroReady = true; });
+window.__dirroReady = true;   // #884 no booth to build
 renderer.setAnimationLoop(frame);
 window.dirro = { roomPts, roomSolve, roomOcc, lobby: () => LOBBY, lobbyList, lobbyJoin, lobbyTick, netMsg, PSK, portalFrames, syncPortalFrames, domePicIn, phoneSkyMesh, phoneSkyMat, HD, holoCfg, /* #575 */ get wfx() { return wfx; }, wallFx, /* #439 */ BCN, bcnSolve, bcnStage, liveCfg, rec, recStart, recStop, NET, people, setPeople, S, stage, booth, robot, laser, camera, scene, renderer, place, feedPose, live, beat, wall, scroller, set aim(v) { aimF = v; place(); }, get yaw() { return yaw; }, set yaw(v) { yaw = v; }, set pitch(v) { pitch = v; } };
 

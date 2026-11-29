@@ -114,8 +114,15 @@ export function setupXR(ctx) {
       if (ctx.crateMicSelect(st.isHand ? st.pinchPt : st.tip)) { buzz(st, 0.4, 20); return; }
       if (!st.isHand) { const hl = ctlTipLocal(st); if (hl) { st.grip.updateMatrixWorld(); st.grip.localToWorld(st.tip.copy(hl)); } }   // #283 / #284 grab from the touch point now, not last frame's
       if (!st.isHand && !st.direct && grabStart(st, st.tip, btn)) st.btn = btn;   // #422 (owner) the #416 grab restored: one fixed touch point
+      // #884 SAY: the right GRIP pressed in empty air (nothing grabbed) starts the hold timer
+      if (btn === 'grip' && !st.isHand && !st.direct && st.source && st.source.handedness === 'right' && ctx.sayOpen) st.sayT0 = performance.now();
     };
-    const up = btn => { if (st.held) st.held[btn] = false; if (!st.isHand && (!st.direct || st.btn === btn)) release(st); };
+    const up = btn => {
+      if (st.held) st.held[btn] = false;
+      // #884 held at least HOLD time with nothing grabbed: open the dude's draft here, inside the squeezeend event (a user gesture)
+      if (btn === 'grip' && st.sayT0) { const ok = !st.direct && performance.now() - st.sayT0 >= 500; st.sayT0 = 0; if (ctx.sayArm) ctx.sayArm(false); if (ok && ctx.sayOpen) ctx.sayOpen(); }
+      if (!st.isHand && (!st.direct || st.btn === btn)) release(st);
+    };
     ray.addEventListener('selectstart', () => down('trigger')); ray.addEventListener('selectend', () => up('trigger'));
     ray.addEventListener('squeezestart', () => down('grip')); ray.addEventListener('squeezeend', () => up('grip'));
     return st;
@@ -979,6 +986,7 @@ export function setupXR(ctx) {
       if (st.isHand) crateTouchWalk(st);   // #350
       deckFeel(st, dt);
 
+      if (st.sayT0) { if (st.direct) st.sayT0 = 0; else if (ctx.sayArm) ctx.sayArm(performance.now() - st.sayT0 >= 500); }   // #884 'let go to talk' on the dude's panel
       // #881 A on the right controller (gamepad button 4): ctx.onA = HEADSET CAM on / off the output (was the #404 GoPro summon)
       { const g4 = !st.isHand && st.source && st.source.handedness === 'right' && st.source.gamepad && st.source.gamepad.buttons[4];
         const down = !!(g4 && g4.pressed); if (down && !st.aWas && ctx.onA && ctx.onA(st)) buzz(st, 0.5, 40); st.aWas = down; }

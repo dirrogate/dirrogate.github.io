@@ -46,6 +46,7 @@ import { loadDeckTemplate, makeGlbDeck, GLB_CREDIT, applyGSAA } from './deck-glb
 import { instanceDecks, HIDE_LAYER } from './deck-inst.js';
 import { MovieProps, holoLibrary, SURF_SLOTS, PLATE_BUILTIN, COLORS, PRESETS, NEON_FONTS, FOG_COLORS, MATTES, GRAFF_BUILTIN, DECAL_GROUND, DECAL_WALL, GRAFF_TINTS, removeFile } from './movieprops.js';   // #478 VJ TOOLS > MOVIE PROPS
 import { FX, USER_LAYER } from './fx.js';
+import { VJDude } from './vjdude.js';   // #884 DirroVJdude (stage 1: SAY)
 import { makeRgbdGrab } from './rgbdgrab.js';   // #520 GRAB RGB-D for DirroComics (asked from the VJ desk)   // #379 VISUALS > FX: FLOAT and WATER
 import * as store from './storage.js';
 import * as loopDb from './loopbank.js';   // #470 loop slots and banks in private storage
@@ -1397,6 +1398,10 @@ const _gpM = new THREE.Matrix4(), _gpS = new THREE.Vector3();
 // panel moves over to the chalkboard, so it stays where it was; the panel then starts from its own spot.
 try { const raw = localStorage.getItem('vire.chatPanel'), o = raw && JSON.parse(raw); if (o && o.board && !localStorage.getItem('vire.chalkboard')) { localStorage.setItem('vire.chalkboard', raw); localStorage.removeItem('vire.chatPanel'); } } catch {}
 const chalkboard = CAMERA_ROLE ? null : new WhiteBoard(rig, () => ({ p: new THREE.Vector3(mixer.position.x + 0.75, deckGroups[0].position.y + DECK.H + 0.38, mixer.position.z + 0.05), yaw: -0.94 }), { key: 'vire.chalkboard', boardOnly: true, name: 'chalkboard' });
+// #884 DirroVJdude: ROBOT v2 + his holographic panel, a prop (grip carries, two-hand grip sizes). Spawns on the DJ's LEFT
+// (facing the gear with the crossfader nearest; the record crate is on the right).
+const vjdude = CAMERA_ROLE ? null : new VJDude(rig, () => ({ p: mixer.position.clone().add(new THREE.Vector3(-1.05, 0, 0.75).applyAxisAngle(new THREE.Vector3(0, 1, 0), mixer.rotation.y)).setY(0), yaw: mixer.rotation.y }), { edit: () => sayOpen() });
+if (vjdude) { vjdude.restore(); vjdude.onSend = t => vjSaySend(t); vjdude.onDrop = () => toast('Message dropped', 1400); }
 const boardTools = chalkboard ? makeBoardTools(chalkboard, rig) : null;   // #395 three magnetic markers and the duster
 const chatPanel = CAMERA_ROLE ? null : new ChatPanel(rig, () => ({ p: new THREE.Vector3(mixer.position.x - 0.75, deckGroups[0].position.y + DECK.H + 0.38, mixer.position.z + 0.05), yaw: 0.94 }));
 let chatDrawPend = false, chatPanelTapT = 0, chalkWipeT = 0;
@@ -7104,8 +7109,10 @@ sysKbInput.id = 'tabletText';
 sysKbInput.style.cssText = 'position:fixed;left:50%;top:52px;transform:translateX(-50%);width:min(460px,76vw);padding:8px 12px;font:500 15px system-ui,sans-serif;border-radius:8px;border:1px solid #4aa8f0;background:#141925;color:#e6e9ec;z-index:50;opacity:0;pointer-events:none';
 document.body.appendChild(sysKbInput);
 sysKbInput.addEventListener('focus', () => { sysKbInput.style.opacity = 1; sysKbInput.style.pointerEvents = 'auto'; });
-sysKbInput.addEventListener('blur', () => { sysKbInput.style.opacity = 0; sysKbInput.style.pointerEvents = 'none'; sysKbPending = false; });
+sysKbInput.addEventListener('blur', () => { sysKbInput.style.opacity = 0; sysKbInput.style.pointerEvents = 'none'; sysKbPending = false; if (sysKbTarget === 'say') sayMicBack(); });
+sysKbInput.addEventListener('focus', () => { if (sysKbTarget === 'say') sayMicOff(); });   // #884 dictation never reaches the master
 sysKbInput.addEventListener('input', () => {
+  if (sysKbTarget === 'say') { if (vjdude) vjdude.setDraft([...sysKbInput.value].slice(0, 120).join('')); return; }   // #884 the draft card
   if (sysKbTarget === 'chat') {
     chatDraft = [...sysKbInput.value].slice(0, 240).join('');
     if (chatPanel && chatPanel.on && chat) chatPanel.draw(chat, chatRedraw, chatDraft);
@@ -7119,7 +7126,8 @@ sysKbInput.addEventListener('keydown', e => {
   e.stopPropagation();
   if (e.key === 'Enter') {
     sysKbInput.blur();
-    if (sysKbTarget === 'chat') {
+    if (sysKbTarget === 'say') { /* #884 the green tick on the draft card sends it */ }
+    else if (sysKbTarget === 'chat') {
       chatDraft = [...sysKbInput.value].slice(0, 240).join('').trim();
       if (chatPanel && chatPanel.on && chat) chatPanel.draw(chat, chatRedraw, chatDraft);
     } else if (toolsPage === 'kbd') kbdKey('ENTER');
@@ -7127,7 +7135,8 @@ sysKbInput.addEventListener('keydown', e => {
   if (e.key === 'Escape') sysKbInput.blur();
 });
 function openSysKb() {
-  if (sysKbTarget === 'chat') { sysKbInput.maxLength = 240; sysKbInput.value = chatDraft || ''; }
+  if (sysKbTarget === 'say') { sysKbInput.maxLength = 120; sysKbInput.value = vjdude ? vjdude.draft : ''; }
+  else if (sysKbTarget === 'chat') { sysKbInput.maxLength = 240; sysKbInput.value = chatDraft || ''; }
   else { sysKbInput.maxLength = kbd.max || 200; sysKbInput.value = kbd.text || ''; }
   try { sysKbInput.focus({ preventScroll: true }); sysKbInput.setSelectionRange(sysKbInput.value.length, sysKbInput.value.length); } catch (e) {}
   return document.activeElement === sysKbInput;
@@ -7136,6 +7145,38 @@ function sysKbTap(target) {   // the button: try now (works with a trigger tap);
   if (target) sysKbTarget = target;
   if (openSysKb()) { sysKbPending = false; return; }
   sysKbPending = true; toast('Pull the trigger or pinch anywhere to open the headset keyboard', 3500);
+}
+// #884 SAY: the dude's draft. Opened by holding the right GRIP in empty air and letting go (xr.js), or by tapping the draft text.
+// While the field is open the DJ's MIC is taken off the master, so the dictation never reaches the PA or the stream.
+let sayMic = null;
+let vjdudeTapT = 0;
+function vjdudeTap() {
+  if (!vjdude) return; const now = performance.now();
+  if (now - vjdudeTapT < 700) { vjdudeTapT = 0; vjdude.reset(); toast('DirroVJdude back at his start spot', 1500); drawMixScreen(); return; }
+  vjdudeTapT = now; vjdude.setOn(!vjdude.on); drawMixScreen();
+}
+function sayMicOff() { if (sayMic == null) { sayMic = micOn; if (micOn) engine.setMicOn(false); } if (vjdude) vjdude.setDictating(true); }
+function sayMicBack() { if (sayMic != null) { if (sayMic && micOn) engine.setMicOn(true); sayMic = null; } if (vjdude) vjdude.setDictating(false); }
+function sayOpen() {
+  if (!vjdude) return false;
+  if (!vjdude.on) vjdude.setOn(true);
+  vjdude.setDraft(vjdude.draft); sysKbTap('say'); return true;
+}
+let sayRun = null;   // { prev: { on, text }, until }
+function vjSaySend(raw) {
+  const t = cleanText(raw, 120); if (!t.trim()) { toast('Nothing the scroller can show', 1500); return; }
+  vjdude.setStatus('TYPING');
+  vjdude.type(t).then(() => {
+    if (!sayRun) sayRun = { prev: { on: scroller.on, text: scroller.text } };
+    sayRun.until = performance.now() + 30000; sayRun.text = t;
+    scroller.start(t); vjdude.setStatus('ON THE SCROLLER'); toast('DirroVJdude: on the scroller for 30 s', 1500);
+  });
+}
+function stepSay() {   // after 30 s the scroller goes back to what it was showing
+  if (!sayRun || performance.now() < sayRun.until) return;
+  const r = sayRun; sayRun = null;
+  if (scroller.text === r.text) { if (r.prev.on && r.prev.text) scroller.start(r.prev.text); else scroller.stop(); }
+  if (vjdude) vjdude.setStatus('');
 }
 function kbdKey(k) {
   const n = [...kbd.text].length;
@@ -9555,6 +9596,7 @@ function drawToolsPage() {
       [`BEANIE: ${(djSet.style === 'real3' || djSet.style === 'cyber_plate') && !((djSet.beanieCol || 0) % CLOTHES_SHADES.length) ? 'SCAN NAVY' : CLOTHES_SHADES[(djSet.beanieCol || 0) % CLOTHES_SHADES.length].label}`, (djSet.beanieCol || 0) > 0, nextBeanieCol, false],
       [`TSHIRT: ${CLOTHES_SHADES[(djSet.shirtCol || 0) % CLOTHES_SHADES.length].label}`, (djSet.shirtCol || 0) > 0, nextShirtCol, false],
       [`LOOK: ${djSet.look === 'lit' ? 'LIT' : 'SCAN'}`, false, nextAvatarLook, djSet.style !== 'real3' && djSet.style !== 'cyber_plate'],   // #820 CYBERDIRRO only; #822 not lit up for SCAN (read as 'LIT on'), the label says the mode
+      [vjdude && vjdude.on ? 'VJDUDE: ON' : 'VJDUDE: OFF', !!(vjdude && vjdude.on), vjdudeTap, !vjdude],   // #884 tap = on / off, double tap = back to his start spot
       [engine.lipsync && engine.lipsync.hasProfile() ? 'VOICE CAL ✓' : 'VOICE CAL', !!(engine.lipsync && engine.lipsync.hasProfile()), () => setTools('voicecal'), false],
     ];
     const cols = P ? 2 : 5, gap = 8, bw = (R - L - gap * (cols - 1)) / cols, bh = P ? 76 : Math.min(86, Math.floor((H - y0 - 6) / Math.ceil(items.length / cols)) - gap);   // #878 landscape: 5 across, rows fit the screen (LOOK and VOICE CAL were off the bottom)
@@ -11577,6 +11619,8 @@ function frameBody() {
     if (boardTools) boardTools.tick(dt, [chalkboard, ...milkLabels()], xr);
     if (chalkboard.on) chalkboard.tickBoard();
   }
+  stepSay();
+  if (vjdude) vjdude.tick(dt, xr && xr.tips && renderer.xr.isPresenting ? xr.tips() : [], renderer.xr.isPresenting);   // #884
   for (const lb of milkLabels()) lb.tick();   // #394 label ink: upload / save
   stepPlJump(dt);   // #394 playlist records jumping into a milk crate
   stepScrDir();    // #198 portrait menu
@@ -11974,7 +12018,7 @@ const xr = CAMERA_ROLE ? null : setupXR({   // #161: the phone has no hands or c
   renderer, scene, crateRig, crate, mixer, decks, MOVABLE, saveLayout, mixVal, heldPitch, sleeveMap, crateState,
   stage, cases, resizeCase, deckGroups, clampStack, settleStack, gearLocked, gearLockMsg, snapYaw: isDeckKey, mixFeel: () => MIXFEEL, targetLightOn: () => !!settings.targetLight,   // #605   // #378
   REC, DECK, CRATE, ARM,
-  castRay, interactive, pointerDown, pointerMove, pointerUp, tabletGrab, tabletHold, tabletRelease, tabletScale, saveTablet, scrDir: () => scrDir, gopro, get props() { return [gopro, gopro2, eyewear, laser, ...(boardTools ? boardTools.props() : []), chatPanel, chalkboard, ...(portals ? portals.active() : []), facetWall, ...(fx ? fx.props() : []), ...(mprops ? mprops.props() : [])].filter(Boolean); },   // #806 + eyewear; #379 + FLOAT balls, WATER   // #337 #340 #345 #346 (every portal frame that is out)
+  castRay, interactive, pointerDown, pointerMove, pointerUp, tabletGrab, tabletHold, tabletRelease, tabletScale, saveTablet, scrDir: () => scrDir, gopro, get props() { return [gopro, gopro2, eyewear, laser, ...(boardTools ? boardTools.props() : []), chatPanel, chalkboard, vjdude, ...(portals ? portals.active() : []), facetWall, ...(fx ? fx.props() : []), ...(mprops ? mprops.props() : [])].filter(Boolean); },   // #806 + eyewear; #379 + FLOAT balls, WATER   // #337 #340 #345 #346 (every portal frame that is out)
   setMix, pressControl, setPitch, setPower, pitchFromLocalZ, sliderFromLocal, setLastTouched: i => { lastTouched = i; },
   trayScreen: () => (acidTray.open ? pvScreen : null), trayPress, trayDrag, trayRelease,   // #619
   reelAt: acidReelAt, reelTurn: acidReelTurn, reelEnd: () => acidNudge(0), cassGrab, cassRelease,   // #621
@@ -12012,6 +12056,9 @@ const xr = CAMERA_ROLE ? null : setupXR({   // #161: the phone has no hands or c
     }
     return hit;
   },
+  // #884 SAY: right GRIP held in empty air (no grab) and let go = open the dude's draft (inside the squeezeend event: a user gesture)
+  sayArm: on => { if (vjdude) vjdude.setArm(!!on); },
+  sayOpen: () => sayOpen(),
   // #881 A on the right controller: HEADSET CAM on the output / off again (back to the camera it replaced). Was the #404 GoPro summon.
   onA: () => {
     const S = streamer; if (!S) return false;
@@ -12697,3 +12744,5 @@ if (CAMERA_ROLE) {
 window.vire._dl = { domeLightOn, domeLightTick, envLight, night, get key() { return domeLitKey; } };   // #611 / #612 test hook
 window.vire._rec = masterRec;   // #637 test hook
 window.vire._gprec = goproRec;   // #828 test hook
+
+if (window.vire) window.vire._vjdude = { vjdude, sayOpen, vjSaySend, stepSay };   // #884 test hook

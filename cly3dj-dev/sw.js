@@ -10,7 +10,8 @@
 //    to the saved copies for OFFLINE_HOLD (and refreshes them in the background).
 // Songs and videos are never cached here: streamed songs (/vire-music/, range requests) go straight to the
 // network, and songs imported on the headset live in the app's own storage (OPFS).
-const CACHE = 'vire-app-v349';   // #877 MARK ROOM L / R by laser
+const CACHE = 'vire-app-v350';   // #884 DirroVJdude stage 1 (SAY), Dirrogram without the booth
+// was: const CACHE = 'vire-app-v349';   // #877 MARK ROOM L / R by laser
 // was: const CACHE = 'vire-app-v346';   // #876 AIM WITH ROOM, room walls on the phones, PUBLIC lobby
 // was: const CACHE = 'vire-app-v345';   // #875 Dirrogram: the dome's pano picture through the phones' WINDOW frames
 // was: const CACHE = 'vire-app-v344';   // #874 Dirrogram: drag DirroDJ / the screen nearer or farther
@@ -113,7 +114,7 @@ const NET_WAIT = 2500, OFFLINE_HOLD = 30000;
 const APP = [
   'index.html', 'spectator.html', 'dirrovj.html', 'vjdesk.html', 'venue.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png',
   ...['artfetch', 'acid-worklet', 'acid-tapes', 'loopbank', 'inklabel', 'whiteboard', 'audio', 'beat', 'bump-worker', 'camtest', 'chat', 'deck-glb', 'deck-inst', 'deck-worklet', 'decode-worker', 'director', 'env', 'fakelight', 'fixedcam', 'fixlook',
-    'facetwall', 'flightcase', 'fx', 'dirro-host', 'dirrogram', 'wallfx', 'wallfx-worker', 'gopro', 'goprorec', 'cinematics', 'eyewear', 'laser', 'realdepth', 'holofx', 'progrec', 'progrec-worker', 'reccopy', 'camfit', 'id3', 'layout', 'ledwall', 'library', 'lookmatch', 'main', 'medialib', 'merge', 'mic-worklet', 'models', 'movieprops', 'neon', 'net-link',
+    'facetwall', 'flightcase', 'fx', 'dirro-host', 'dirrogram', 'wallfx', 'wallfx-worker', 'gopro', 'goprorec', 'cinematics', 'eyewear', 'vjdude', 'laser', 'realdepth', 'holofx', 'progrec', 'progrec-worker', 'reccopy', 'camfit', 'id3', 'layout', 'ledwall', 'library', 'lookmatch', 'main', 'medialib', 'merge', 'mic-worklet', 'models', 'movieprops', 'neon', 'net-link',
     'keycol', 'lipsync', 'lipsync-worklet', 'neonenv', 'pcampack', 'perfcap', 'sleeves', 'phonelib', 'portal', 'robot', 'robot2', 'skybox', 'skydome', 'traffic', 'spectator-client', 'spectator-host', 'spectator', 'storage', 'stream', 'studio', 'vjdesk', 'dancer', 'dancerdesk', 'holodesk', 'holoplayer', 'comics', 'cxfiles', 'storyboard', 'mooncase', 'drostemaker', 'rgbdgrab', 'recmaster', 'rec-worklet', 'textures', 'tools', 'venue', 'videovinyl', 'vset', 'xr'].map(n => `js/${n}.js`),
   ...['flight_case_kit', 'flight_case_kit_ktx', 'milk_crate', 'milk_crate_ktx', 'mixer_parts', 'neon_sign_glass', 'neon_sign_glass_ktx',
     'record_crate', 'record_crate_ktx', 'turntable', 'avatar/robot', 'avatar/avatar_robot', 'avatar/avatar_robot_v2', 'avatar/dirro_real3', 'avatar/dirro_real3_webp', 'avatar/cyberdirro_plate', 'avatar/ghost_glove_left', 'avatar/ghost_glove_right', 'avatar/cly3dj_beanie'].map(n => `models/${n}.glb`),
