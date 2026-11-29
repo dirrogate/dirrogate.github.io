@@ -1423,7 +1423,10 @@ const DUDE_ACTS = {
   tbar: { label: 'T-BAR', kind: 'tbar', min: 0, max: 1, ready: () => !!(streamer && streamer.stuLink), get: () => (deskRemote.st && deskRemote.st.x) || 0,
     fire: v => { const l = streamer && streamer.stuLink; v = Math.max(0, Math.min(1, +v || 0)); if (deskRemote.st) deskRemote.st.x = v; if (l) l.ctl({ k: 'qdesk', act: 'xf', v: Math.round(v * 100) / 100 }); }, fmt: v => (v < 0.5 ? 'A' : 'B') },
 };
-const vjdude = CAMERA_ROLE ? null : new VJDude(rig, () => ({ p: mixer.position.clone().add(new THREE.Vector3(-1.05, 0, 0.75).applyAxisAngle(new THREE.Vector3(0, 1, 0), mixer.rotation.y)).setY(0), yaw: mixer.rotation.y }), { edit: () => sayOpen(), acts: DUDE_ACTS });
+const vjdude = CAMERA_ROLE ? null : new VJDude(rig, () => ({ p: mixer.position.clone().add(new THREE.Vector3(-1.05, 0, 0.75).applyAxisAngle(new THREE.Vector3(0, 1, 0), mixer.rotation.y)).setY(0), yaw: mixer.rotation.y }), { edit: () => sayOpen(), acts: DUDE_ACTS,
+  // #888 which face of his desk to read: the on-air GoPro's side, else the DJ's
+  camPos: () => { const g = gpActive(); return g && streamer && streamer.source !== 'headset' ? g.cam.getWorldPosition(new THREE.Vector3()) : null; },
+  djHead: () => (renderer.xr.isPresenting ? renderer.xr.getCamera() : camera).getWorldPosition(new THREE.Vector3()) });
 // #887 the club panorama behind him in the camera cut (camera only): a still in VISUALS > PANO named "cabinpano", else the spaceship
 const cabinSky = CAMERA_ROLE ? null : (() => { const m = new THREE.Mesh(new THREE.SphereGeometry(14, 48, 24), new THREE.MeshBasicMaterial({ side: THREE.BackSide, depthWrite: false, toneMapped: false })); m.scale.x = -1; m.visible = false; m.renderOrder = -900; m.name = 'cabinSky'; rig.add(m); return m; })();
 let cabinSkyLoaded = false;

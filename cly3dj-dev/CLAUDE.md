@@ -3603,3 +3603,12 @@ Both BEAT 1 buttons are gone for good (owner: not coming back; deck B's slot is 
 - Holo scroller now 0.5 m in front of the mixer (was 1.2).
 - Tested in the PC pane: mix at 124 / 118 / 132 BPM (3720 / 3540 / 3960 bars, ~160 cues), loop and position, cut moves the DJ CAM to his shot, rendered cut picture (panel readable, dude behind, spaceship panorama), back-off pose (hands at head height either side), mimic on with synthetic controllers. NOT tried on the Quest (the mimic feel, cut timing on the stream).
 - sw.js v353. No Node restart. Backups backups/pre887/.
+
+## #888 DirroVJdude: a 2-hour playlist per part, LATE NIGHT = peak, two-faced desk, mimic 1 s / 0.6 m, number row (owner, 29 Nov)
+- vjdude.js: SUNDOWNER, NIGHT and LATE NIGHT are each a 2-hour playlist of their own (6 h in all); a part loops back to its own start after 2:00:00 and never runs on into the next; the section tabs switch parts. Cues kept in seconds (each part's bars at its own BPM). Saved v:2 { bpms, seed, pos (s) }; old saves (one bpm, pos in bars) carry over.
+- Per-part master BPM: SUNDOWNER 124, NIGHT 124 (60..200), LATE NIGHT 140, held to 135..145. The - / + BPM buttons change the part you are in.
+- LATE NIGHT is the peak: opens CYCLOWALL on, LASER on, no mist, EV +0.25, GOPRO 2; changes every 8 / 16 bars, laser on 85 %, lots of GoPro / HEADSET / T-bar cuts. NIGHT is the build (laser 55 %, mist 1/4 or off, 16 / 32 bars).
+- Two-faced desk: a back face (same picture, turned round) so it reads the right way from behind. The face that counts = the on-air GoPro's side (not HEADSET CAM), else the DJ's head. His fingers go to the control where that face shows it, his cut shot moves to that side, the DJ's pokes on the back face work, the draft card turns to the DJ's face.
+- MIMIC: hold both grips + both triggers 1.0 s, within 0.6 m of him; ends past 1.5 m.
+- Panel keyboard: number row, ? on the A row, , . ! on the Z row (rows 38 px).
+- main.js: VJDude opts camPos / djHead. sw.js v354. Backups backups/pre888/. PC pane: per-part loop, LATE clamp 145, keyboard drawn. Not tried on the Quest.

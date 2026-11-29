@@ -21,11 +21,12 @@ const STORE = 'vire.vjdude';
 // panel, in dude space (the dude stands at the origin facing -z; his right hand is +x). Front (+z local) = DJ / audience
 const PANEL = { w: 0.86, h: 0.56, p: V(0.40, 1.30, -0.32), yaw: 2.36, cw: 1400, ch: 912 };
 const DRAFT = { w: 0.36, h: 0.22, cw: 640, ch: 390 };
-const KB_ROWS = ['QWERTYUIOP', 'ASDFGHJKL', 'ZXCVBNM'];
-const KB = { y0: 712, rh: 46, x0: 330, kw: 74 };
+const KB_ROWS = ['1234567890', 'QWERTYUIOP', 'ASDFGHJKL?', "ZXCVBNM,.!"];   // #888 number row, ? and !
+const KB = { y0: 704, rh: 38, x0: 330, kw: 74 };
 const CPS = 11;
 const HOLD_MS = 1000;   // #885
-const MIX_S = 7200;     // the mix: 2 hours, then it loops
+const SEC_S = 7200;     // #888 each part (SUNDOWNER, NIGHT, LATE NIGHT) is its own 2-hour playlist that loops on itself
+const MIX_S = SEC_S * 3;
 const SECTIONS = ['sundowner', 'night', 'late'], SEC_NAME = { sundowner: 'SUNDOWNER', night: 'NIGHT', late: 'LATE NIGHT' };
 const REACH_S = 1.0;
 const PADS = ['cyclo', 'dome', 'laser', 'mist', 'pano', 'gopro1', 'gopro2', 'headset'];
@@ -35,37 +36,39 @@ const TBAR = { x0: 760, x1: 1350, y: 590 };
 const TRANSPORT = ['auto', 'fire', 'skip', 'back', 'cuts', 'newmix'], TR = { x0: 676, y: 148, w: 108, h: 56, g: 7 };
 const ROW = { x0: 30, y0: 200, w: 620, h: 52, n: 7 };
 const BPM_BTN = { minus: [30, 92, 54, 52], plus: [234, 92, 54, 52] };
-const MIMIC_HOLD = 0.6;
+const MIMIC_HOLD = 1.0, MIMIC_NEAR = 0.6, MIMIC_FAR = 1.5;   // #888 a whole second, within 0.6 m (cramped cabins)
 
 const rng = seed => () => { seed |= 0; seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 const pick = (r, list) => { let tot = 0; for (const [, w] of list) tot += w; let x = r() * tot; for (const [v, w] of list) { if ((x -= w) <= 0) return v; } return list[0][0]; };
-// his 2-hour mix: cues on bars at the master BPM. Each section opens with its look, then changes on the phrase
-// (every 16 or 32 bars), never the same action twice in a row
-function buildMix(bpm, seed) {
-  const r = rng(seed), bars = Math.round(MIX_S * bpm / 240), third = Math.round(bars / 3), cues = [];
-  const add = (bar, a, v) => cues.push({ bar, a, v });
+// his playlists: three 2-hour parts, each at its own BPM (SUNDOWNER and NIGHT default 124, LATE NIGHT = the peak,
+// 135..145, default 140). Cues are kept in seconds; each section opens with its look, then changes on the phrase
+// (16 / 32 bars, LATE NIGHT 8 / 16), never the same action twice in a row
+const BPM_LIM = { sundowner: [60, 200], night: [60, 200], late: [135, 145] };
+function buildMix(bpms, seed) {
+  const r = rng(seed), cues = [];
   const turn = () => Math.round(r() * 359), ev = (a, b) => Math.round((a + r() * (b - a)) * 4) / 4;
-  const sec = (from, to, open, steps, menu) => {
-    open.forEach(([a, v], i) => add(from + i * 2, a, v));
-    let bar = from + open.length * 2 + 16, last = '';
-    while (bar < to - 4) {
+  const sec = (k, open, steps, menu) => {
+    const i = SECTIONS.indexOf(k), barS = 240 / bpms[k], from = i * SEC_S, to = from + SEC_S;
+    open.forEach(([a, v], n) => cues.push({ t: from + n * 2 * barS, a, v }));
+    let t = from + (open.length * 2 + 16) * barS, last = '';
+    while (t < to - 4 * barS) {
       let a = pick(r, menu); if (a === last) a = pick(r, menu); last = a;
       const v = a === 'turn' ? turn() : a === 'ev' ? ev(...(steps.ev || [-1, 0])) : a === 'mist' ? pick(r, steps.mist) : a === 'tbar' ? (r() < 0.5 ? 0 : 1)
         : a === 'laser' ? r() < (steps.laserOn ?? 0.5) : a === 'cyclo' ? r() < (steps.cycloOn ?? 0.5) : undefined;
-      add(bar, a, v); bar += pick(r, steps.gap);
+      cues.push({ t, a, v }); t += pick(r, steps.gap) * barS;
     }
   };
-  sec(0, third, [['dome', true], ['cyclo', false], ['laser', false], ['mist', '1/4'], ['ev', 0], ['gopro1']],
+  sec('sundowner', [['dome', true], ['cyclo', false], ['laser', false], ['mist', '1/4'], ['ev', 0], ['gopro1']],
     { gap: [[32, 3], [16, 1]], mist: [['1/4', 3], ['1/2', 1]], ev: [-1, 0] },
     [['pano', 3], ['turn', 3], ['gopro1', 2], ['gopro2', 2], ['ev', 1], ['mist', 1], ['tbar', 1]]);
-  sec(third, third * 2, [['cyclo', true], ['laser', true], ['mist', 'off'], ['ev', 0], ['gopro2']],
-    { gap: [[16, 3], [32, 1]], mist: [['off', 3], ['1/4', 1]], ev: [-0.5, 0.5], laserOn: 0.75, cycloOn: 0.8 },
-    [['gopro1', 3], ['gopro2', 3], ['headset', 1], ['laser', 2], ['cyclo', 1], ['tbar', 2], ['pano', 1], ['turn', 1]]);
-  sec(third * 2, bars, [['laser', false], ['mist', '1/2'], ['ev', -1.5], ['cyclo', false], ['gopro1']],
-    { gap: [[32, 3], [16, 1]], mist: [['1/2', 2], ['full', 2], ['1/4', 1]], ev: [-2, -0.75], laserOn: 0.25, cycloOn: 0.35 },
-    [['pano', 2], ['turn', 3], ['mist', 2], ['gopro1', 2], ['gopro2', 2], ['ev', 1], ['cyclo', 1], ['laser', 1]]);
-  cues.sort((a, b) => a.bar - b.bar);
-  return { bars, third, cues };
+  sec('night', [['cyclo', true], ['laser', false], ['mist', '1/4'], ['ev', 0], ['gopro2']],
+    { gap: [[16, 3], [32, 1]], mist: [['1/4', 2], ['off', 2]], ev: [-0.5, 0.25], laserOn: 0.55, cycloOn: 0.8 },
+    [['gopro1', 3], ['gopro2', 3], ['headset', 1], ['laser', 2], ['cyclo', 1], ['tbar', 2], ['pano', 1], ['turn', 2]]);
+  sec('late', [['cyclo', true], ['laser', true], ['mist', 'off'], ['ev', 0.25], ['gopro2']],   // the peak: lasers, fast cuts, bright
+    { gap: [[16, 3], [8, 2]], mist: [['off', 3], ['1/4', 1]], ev: [0, 0.5], laserOn: 0.85, cycloOn: 0.9 },
+    [['gopro1', 3], ['gopro2', 3], ['headset', 2], ['tbar', 3], ['laser', 2], ['pano', 2], ['turn', 2], ['cyclo', 1], ['ev', 1]]);
+  cues.sort((a, b) => a.t - b.t);
+  return { cues };
 }
 
 export class VJDude {
@@ -82,7 +85,8 @@ export class VJDude {
     this.hover = null; this.phover = null; this.armed = new Map(); this.sayArm = false;
     this.onSend = null; this.onDrop = null;
     // the mix
-    this.bpm = 124; this.seed = 1; this.pos = 0; this.auto = true; this.cuts = true; this.scroll = 0;
+    this.bpms = { sundowner: 124, night: 124, late: 140 }; this.seed = 1; this.pos = 0;   // pos = seconds into the 2-hour mix
+    this._side = 1; this._djSide = 1; this.auto = true; this.cuts = true; this.scroll = 0;
     this.anim = null;   // his reach { cue, id, kind, t, lead, v0, v1, fired } or a back-off { kind: 'back', t }
     this.djDrag = null; this.flash = new Map();
     this.cut = null;    // { until } while the camera should be on him
@@ -96,9 +100,12 @@ export class VJDude {
     const c = this.pc = document.createElement('canvas'); c.width = PANEL.cw; c.height = PANEL.ch;
     this.pg = c.getContext('2d');
     this.ptex = new THREE.CanvasTexture(c); this.ptex.colorSpace = THREE.SRGBColorSpace; this.ptex.anisotropy = 4;
-    const m = new THREE.MeshBasicMaterial({ map: this.ptex, transparent: true, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
-    this.panel = new THREE.Mesh(new THREE.PlaneGeometry(PANEL.w, PANEL.h), m);
+    // #888 two faces, each reading the right way: the front for the DJ / audience, the back for whoever is behind it
+    const m = new THREE.MeshBasicMaterial({ map: this.ptex, transparent: true, depthWrite: false, side: THREE.FrontSide, toneMapped: false });
+    const geo = new THREE.PlaneGeometry(PANEL.w, PANEL.h);
+    this.panel = new THREE.Mesh(geo, m);
     this.panel.position.copy(PANEL.p); this.panel.rotation.y = PANEL.yaw; this.panel.renderOrder = 6; this.panel.name = 'vjdudePanel';
+    this.panelBack = new THREE.Mesh(geo, m); this.panelBack.rotation.y = Math.PI; this.panelBack.renderOrder = 6; this.panel.add(this.panelBack);
     this.obj.add(this.panel);
     this.pDirty = true;
   }
@@ -135,14 +142,16 @@ export class VJDude {
     let s = null; try { s = JSON.parse(localStorage.getItem(STORE)); } catch {}
     if (s && s.p) { this.obj.position.fromArray(s.p); this.obj.rotation.set(0, s.yaw || 0, 0); this.obj.scale.setScalar(clamp(s.s || 1, 0.5, 2)); this.obj.visible = s.on !== false; }
     else this.reset(false);
-    if (s) { this.bpm = clamp(Math.round(+s.bpm || 124), 60, 200); this.seed = (s.seed | 0) || 1; this.pos = Math.max(0, +s.pos || 0); this.auto = s.auto !== false; this.cuts = s.cuts !== false; }
-    this._rebuild(this.pos * 240 / this.bpm);
+    if (s && s.bpms) for (const k of SECTIONS) { const [lo, hi] = BPM_LIM[k]; if (s.bpms[k]) this.bpms[k] = clamp(Math.round(+s.bpms[k]), lo, hi); }
+    else if (s && s.bpm) { this.bpms.sundowner = this.bpms.night = clamp(Math.round(+s.bpm), 60, 200); }
+    if (s) { this.seed = (s.seed | 0) || 1; this.pos = s.v === 2 ? Math.max(0, +s.pos || 0) : Math.max(0, +s.pos || 0) * 240 / ((s.bpm | 0) || 124); this.auto = s.auto !== false; this.cuts = s.cuts !== false; }
+    this._rebuild(this.pos);
   }
   reset(save = true) {
     const h = this.home(); this.obj.position.copy(h.p); this.obj.rotation.set(0, h.yaw || 0, 0); this.obj.scale.setScalar(1); this.obj.visible = true;
     if (save) this.save();
   }
-  save() { try { localStorage.setItem(STORE, JSON.stringify({ p: this.obj.position.toArray(), yaw: this.obj.rotation.y, s: this.obj.scale.x, on: this.obj.visible, bpm: this.bpm, seed: this.seed, pos: Math.round(this.pos * 100) / 100, auto: this.auto, cuts: this.cuts })); } catch {} }
+  save() { try { localStorage.setItem(STORE, JSON.stringify({ p: this.obj.position.toArray(), yaw: this.obj.rotation.y, s: this.obj.scale.x, on: this.obj.visible, v: 2, bpms: this.bpms, seed: this.seed, pos: Math.round(this.pos * 10) / 10, auto: this.auto, cuts: this.cuts })); } catch {} }
   // ---------------------------------------------------------------- prop interface (xr.js ctx.props)
   hit(P) {
     if (!this.obj.visible || this.mim.on) return false;   // mimicking: the DJ's grips near him are his, not a carry
@@ -173,37 +182,37 @@ export class VJDude {
   setArm(on) { if (on !== this.sayArm) { this.sayArm = on; this.pDirty = true; } }
   type(text) { return new Promise(res => { this.typing = { text: [...text], n: 0, t: 0, done: res }; this.shown = ''; this.pDirty = true; this._cutFor(1.2); }); }
   // ---------------------------------------------------------------- the mix
-  _rebuild(keepSec) {   // a new mix (new seed or BPM), keeping the place in time
-    this.mix = buildMix(this.bpm, this.seed);
-    this.pos = ((keepSec || 0) * this.bpm / 240) % this.mix.bars;
-    this.idx = this.mix.cues.findIndex(c => c.bar >= this.pos); if (this.idx < 0) this.idx = this.mix.cues.length;
-    this.anim = this.anim && this.anim.kind === 'back' ? this.anim : null; this.pDirty = true;
+  _rebuild(keepT) {   // a new mix (new seed or BPM), keeping the place in time
+    this.mix = buildMix(this.bpms, this.seed);
+    this.jumpTo(((keepT || 0) % MIX_S + MIX_S) % MIX_S);
   }
-  get secNow() { const t = this.mix.third; return this.pos < t ? 'sundowner' : this.pos < 2 * t ? 'night' : 'late'; }
+  get secNow() { return SECTIONS[clamp(Math.floor(this.pos / SEC_S), 0, 2)]; }
+  get bpm() { return this.bpms[this.secNow]; }   // the master BPM now (its section's)
   get next() { return this.mix.cues[this.idx] || null; }
-  setBpm(b) { const sec = this.pos * 240 / this.bpm; this.bpm = clamp(Math.round(b), 60, 200); this._rebuild(sec); this.save(); }
-  newMix() { const sec = this.pos * 240 / this.bpm; this.seed = (this.seed * 7919 + 13) % 100000 || 1; this._rebuild(sec); this.save(); }
-  jumpTo(bar) { this.pos = clamp(bar, 0, this.mix.bars - 0.01); this.idx = this.mix.cues.findIndex(c => c.bar >= this.pos); if (this.idx < 0) this.idx = this.mix.cues.length; if (this.anim && this.anim.kind !== 'back') this.anim = null; this.pDirty = true; }
-  setSection(k) { const i = SECTIONS.indexOf(k); if (i >= 0) { this.jumpTo(i * this.mix.third); this.save(); } }
+  _barS() { return 240 / this.bpm; }
+  setBpm(b) { const k = this.secNow, [lo, hi] = BPM_LIM[k]; this.bpms[k] = clamp(Math.round(b), lo, hi); this._rebuild(this.pos); this.save(); }
+  newMix() { this.seed = (this.seed * 7919 + 13) % 100000 || 1; this._rebuild(this.pos); this.save(); }
+  jumpTo(t) { this.pos = clamp(t, 0, MIX_S - 0.01); this.idx = this.mix.cues.findIndex(c => c.t >= this.pos); if (this.idx < 0) this.idx = this.mix.cues.length; if (this.anim && this.anim.kind !== 'back') this.anim = null; this.pDirty = true; }
+  setSection(k) { const i = SECTIONS.indexOf(k); if (i >= 0) { this.jumpTo(i * SEC_S); this.save(); } }
   setAuto(v) { this.auto = !!v; this.save(); this.pDirty = true; }
-  fireNow() { const c = this.next; if (!c || (this.anim && this.anim.kind !== 'back')) return; this.idx++; this.pos = Math.max(this.pos, c.bar); this._startReach(c, 0.45); }
-  skip() { const c = this.next; if (c) { this.idx++; this.pos = Math.max(this.pos, c.bar); this.pDirty = true; } }
-  back() { const i = Math.max(0, this.idx - 1), c = this.mix.cues[i]; if (c) this.jumpTo(c.bar - (REACH_S + 0.3) * this.bpm / 240); }
+  fireNow() { const c = this.next; if (!c || (this.anim && this.anim.kind !== 'back')) return; this.idx++; this.pos = Math.max(this.pos, c.t); this._startReach(c, 0.45); }
+  skip() { const c = this.next; if (c) { this.idx++; this.pos = Math.max(this.pos, c.t); this.pDirty = true; } }
+  back() { const i = Math.max(0, this.idx - 1), c = this.mix.cues[i]; if (c) this.jumpTo(c.t - REACH_S - 0.3); }
   cueLabel(c) {
     const A = this.acts[c.a]; if (!A) return c.a.toUpperCase();
     return A.label + (c.v === undefined ? '' : ' ' + (A.fmt ? A.fmt(c.v) : (c.v === true ? 'ON' : c.v === false ? 'OFF' : String(c.v).toUpperCase())));
   }
-  clock(bar) { const s = Math.floor(bar * 240 / this.bpm); return `${Math.floor(s / 3600)}:${String(Math.floor(s / 60) % 60).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`; }
+  clock(t) { const s = Math.floor(t); return `${Math.floor(s / 3600)}:${String(Math.floor(s / 60) % 60).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`; }
   _stepEngine(dt) {
     if (!this.auto || !this.mix) return;
-    const bps = this.bpm / 240;
-    this.pos += dt * bps;
-    if (this.pos >= this.mix.bars) { this.pos -= this.mix.bars; this.idx = 0; }   // the end of the 2 hours: back to the start
+    this.pos += dt;
+    const s0 = Math.floor((this.pos - dt) / SEC_S) * SEC_S;   // the end of a part's 2 hours: back to that part's start
+    if (this.pos >= s0 + SEC_S) this.jumpTo(this.pos - SEC_S);
     if (this.mim.on || this.typing) {   // busy: cues that come due meanwhile are let go (no catch-up burst afterwards)
-      while (this.next && this.next.bar < this.pos) this.idx++;
+      while (this.next && this.next.t < this.pos) this.idx++;
     } else if (!this.anim) {
       const c = this.next;
-      if (c && this.pos >= c.bar - REACH_S * bps) { this.idx++; this._startReach(c, Math.max(0.3, (c.bar - this.pos) / bps)); }
+      if (c && this.pos >= c.t - REACH_S) { this.idx++; this._startReach(c, Math.max(0.3, c.t - this.pos)); }
     }
     this._saveT = (this._saveT || 0) + dt; if (this._saveT > 5) { this._saveT = 0; this.save(); }
     this.pDirty = true;
@@ -260,6 +269,7 @@ export class VJDude {
     this._stepEngine(dt);
     this._stepAnim(dt);
     for (const [k, t] of this.flash) { if (t - dt <= 0) this.flash.delete(k); else this.flash.set(k, t - dt); this.pDirty = true; }
+    this._sides();
     this._pokes(tips || []);
     this._pose(dt, mimic);
     const now = performance.now();   // the panel canvas is big: redraw at most ~12 times a second (Quest upload cost)
@@ -278,18 +288,31 @@ export class VJDude {
     if (T.n >= total) { T.end = (T.end || 0) + dt; if (T.end > 0.45) { this.typing = null; this._cutFor(1.0); T.done && T.done(); } }
   }
   _headW() { return this.obj.localToWorld(V(0, 1.58, 0)); }
+  _sides() {   // #888 which face the camera on air (else the DJ) sees, and which face the DJ pokes
+    this.panel.updateMatrixWorld();
+    const c = this.panel.getWorldPosition(V()), n = V(0, 0, 1).applyQuaternion(this.panel.getWorldQuaternion(new THREE.Quaternion()));
+    const side = p => (p && p.clone().sub(c).dot(n) < 0 ? -1 : 1);
+    let dj = null, cam = null; try { dj = this.opts.djHead ? this.opts.djHead() : null; cam = this.opts.camPos ? this.opts.camPos() : null; } catch {}
+    const ds = side(dj), cs = cam ? side(cam) : ds;
+    if (cs !== this._side) { this._side = cs; this.pDirty = true; }
+    if (ds !== this._djSide) {   // the draft card goes to the DJ's face
+      this._djSide = ds; this.card.rotation.y = ds < 0 ? Math.PI : 0;
+      this.card.position.set((PANEL.w / 2 + DRAFT.w / 2 + 0.03) * ds, -0.05, 0.03 * ds);
+    }
+  }
+  _vx(px) { return this._side < 0 ? PANEL.cw - px : px; }   // his finger goes where the viewer sees the control
   _stepMimic(dt, M) {
     const m = this.mim, both = M && M.hands[0] && M.hands[1] && M.hands[0].grip && M.hands[0].trig && M.hands[1].grip && M.hands[1].trig;
     const head = this._headW(), near = M ? Math.hypot(M.head.x - head.x, M.head.z - head.z) : 99;
-    if (both && !m.latch) { m.held += dt; if (m.held >= MIMIC_HOLD && (m.on || near < 1.6)) { m.on = !m.on; m.latch = true; m.held = 0; if (m.on && this.anim && this.anim.kind !== 'back') this.anim = null; this.pDirty = true; } }
+    if (both && !m.latch) { m.held += dt; if (m.held >= MIMIC_HOLD && (m.on || near < MIMIC_NEAR)) { m.on = !m.on; m.latch = true; m.held = 0; if (m.on && this.anim && this.anim.kind !== 'back') this.anim = null; this.pDirty = true; } }
     if (!both) { m.held = 0; m.latch = false; }
-    if (m.on && (!M || near > 2.2)) { m.on = false; this.pDirty = true; }
+    if (m.on && (!M || near > MIMIC_FAR)) { m.on = false; this.pDirty = true; }
     m.k = clamp(m.k + (m.on ? dt * 4 : -dt * 3), 0, 1);
   }
   _keyPx(ch) {
     const u = String(ch || ' ').toUpperCase();
     for (let r = 0; r < KB_ROWS.length; r++) { const i = KB_ROWS[r].indexOf(u); if (i >= 0) return [KB.x0 + r * 28 + i * KB.kw + KB.kw / 2, KB.y0 + r * KB.rh + KB.rh / 2]; }
-    return [PANEL.cw / 2, KB.y0 + 3 * KB.rh + 16];
+    return [PANEL.cw / 2, KB.y0 + KB_ROWS.length * KB.rh + 16];
   }
   _panelPt(px, py, lift = 0) {
     const x = (px / PANEL.cw - 0.5) * PANEL.w, y = (0.5 - py / PANEL.ch) * PANEL.h;
@@ -317,13 +340,13 @@ export class VJDude {
     const head = this._headW();
     const F = toDude.clone().negate().add(V(0, -0.45, 0)).normalize();
     const hand = (px, i, lf) => {
-      const tip = this._panelPt(px[0], px[1], lf);
+      const tip = this._panelPt(this._vx(px[0]), px[1], lf);
       return { p: tip.addScaledVector(F, -0.10), f: F.clone(), s: right.clone().multiplyScalar(i ? 1 : -1), curl: 0.55, curlIndex: 0.25 };
     };
-    let hands = [hand([PANEL.cw * 0.70, KB.y0 + 70], 0, 0.06), hand([PANEL.cw * 0.30, KB.y0 + 70], 1, 0.06)];
+    let hands = [hand([this._vx(PANEL.cw * 0.70), KB.y0 + 70], 0, 0.06), hand([this._vx(PANEL.cw * 0.30), KB.y0 + 70], 1, 0.06)];   // rest: _vx here and in hand() cancel, so the arms never cross
     hands.forEach((h, i) => h.p.y += 0.006 * Math.sin(t * 1.3 + i));
-    if (work) { const hi = work[0] < PANEL.cw / 2 ? 1 : 0; hands[hi] = hand(work, hi, lift); hands[hi].curlIndex = 0.05; }
-    let look = work ? this._panelPt(work[0], work[1], 0) : this.panel.localToWorld(V(0, 0.02, 0)), headBack = 0;
+    if (work) { const hi = this._vx(work[0]) < PANEL.cw / 2 ? 1 : 0; hands[hi] = hand(work, hi, lift); hands[hi].curlIndex = 0.05; }
+    let look = work ? this._panelPt(this._vx(work[0]), work[1], 0) : this.panel.localToWorld(V(0, 0.02, 0)), headBack = 0;
     if (B) {   // the DJ beat him to it: hands up and back, in line with both sides of his head, then down again
       const k = B.t < 0.22 ? ease(B.t / 0.22) : B.t < 1.05 ? 1 : 1 - ease(clamp((B.t - 1.05) / 0.55, 0, 1));
       const up = V(0, 1, 0), wob = 0.012 * Math.sin(t * 19) * (B.t < 1.05 ? 1 : 0);
@@ -358,7 +381,7 @@ export class VJDude {
     if (!this.cutOn) return null;
     this.panel.updateMatrixWorld();
     const pq = this.panel.getWorldQuaternion(new THREE.Quaternion()), c = this.panel.getWorldPosition(V());
-    const nrm = V(0, 0, 1).applyQuaternion(pq), side = V(1, 0, 0).applyQuaternion(pq), s = this.obj.scale.x;
+    const nrm = V(0, 0, this._side).applyQuaternion(pq), side = V(this._side, 0, 0).applyQuaternion(pq), s = this.obj.scale.x;   // #888 on the side the GoPro is on
     const t = performance.now() / 1000, drift = 0.03 * Math.sin(t * 0.37);
     const p = c.clone().addScaledVector(nrm, 1.25 * s).addScaledVector(side, (0.42 + drift) * s).add(V(0, 0.2 * s, 0));
     const aim = c.clone().lerp(this._headW(), 0.4);
@@ -385,6 +408,7 @@ export class VJDude {
         }
       }
       const l = this.panel.worldToLocal(t.p.clone());
+      if (this._djSide < 0) { l.x = -l.x; l.z = -l.z; }   // #888 poking the back face: its own mirror-image layout
       const px = (l.x / PANEL.w + 0.5) * PANEL.cw, py = (0.5 - l.y / PANEL.h) * PANEL.ch;
       const inside = px > 0 && px < PANEL.cw && py > 0 && py < PANEL.ch;
       if (this.djDrag && this.djDrag.st === key) {
@@ -421,7 +445,7 @@ export class VJDude {
   _djPress(c, px, st) {
     if (c.startsWith('sec:')) { this.setSection(c.slice(4)); return; }
     if (c.startsWith('bpm:')) { this.setBpm(this.bpm + (c === 'bpm:plus' ? 1 : -1)); return; }
-    if (c.startsWith('row:')) { const i = this.scroll + +c.slice(4), q = this.mix.cues[i]; if (q) this.jumpTo(q.bar - (REACH_S + 0.3) * this.bpm / 240); return; }
+    if (c.startsWith('row:')) { const i = this.scroll + +c.slice(4), q = this.mix.cues[i]; if (q) this.jumpTo(q.t - REACH_S - 0.3); return; }
     if (c === 'up') { this.scroll = Math.max(0, this.scroll - 6); this._manualScroll = performance.now(); this.pDirty = true; return; }
     if (c === 'down') { this.scroll = Math.min(Math.max(0, this.mix.cues.length - ROW.n), this.scroll + 6); this._manualScroll = performance.now(); this.pDirty = true; return; }
     if (c === 'auto') { this.setAuto(!this.auto); return; }
@@ -470,9 +494,9 @@ export class VJDude {
     this._btn(g, ...BPM_BTN.minus, '−', false, 'bpm:minus'); this._btn(g, ...BPM_BTN.plus, '+', false, 'bpm:plus');
     g.font = '700 30px system-ui, sans-serif'; g.fillStyle = '#eafcff'; g.textAlign = 'center'; g.fillText(`${this.bpm} BPM`, 161, 118); g.textAlign = 'left';
     g.font = '600 26px system-ui, sans-serif'; g.fillStyle = '#9fe8ff';
-    g.fillText(`${this.clock(this.pos)} / ${this.clock(mx.bars)} · BAR ${Math.floor(this.pos) + 1}`, 304, 118);
+    g.fillText(`${this.clock(this.pos % SEC_S)} / 2:00:00 · BAR ${Math.floor((this.pos % SEC_S) / this._barS()) + 1}`, 304, 118);
     const c = this.next, A = this.anim && this.anim.kind !== 'back' ? this.anim : null;
-    const left = c ? Math.max(0, c.bar - this.pos) : 0;
+    const left = c ? Math.max(0, c.t - this.pos) / this._barS() : 0;
     g.font = '600 24px system-ui, sans-serif'; g.fillStyle = A && !A.fired ? '#ffd65a' : 'rgba(200,240,255,0.85)';
     g.fillText(A && !A.fired ? 'NOW: ' + this.cueLabel(A.cue) : c ? 'NEXT: ' + this.cueLabel(c) + (this.auto ? `  IN ${left < 1 ? left.toFixed(1) : Math.ceil(left)} BARS` : '') : 'END OF THE MIX: LOOPING TO THE START', 30, 168);
     // the mix list (follows the playhead unless the DJ just scrolled)
@@ -484,7 +508,7 @@ export class VJDude {
       g.fillStyle = isNext ? 'rgba(255,214,90,0.22)' : 'rgba(0,0,0,0.25)'; this._rr(g, ROW.x0, y + 3, ROW.w, ROW.h - 6, 8); g.fill();
       if (isNext || hv) { g.strokeStyle = hv ? '#fff' : 'rgba(255,214,90,0.9)'; g.lineWidth = 2; this._rr(g, ROW.x0, y + 3, ROW.w, ROW.h - 6, 8); g.stroke(); }
       g.font = '600 21px system-ui, sans-serif'; g.fillStyle = done ? 'rgba(160,200,210,0.45)' : 'rgba(160,230,255,0.85)';
-      g.fillText(this.clock(cues[i].bar), ROW.x0 + 14, y + ROW.h / 2);
+      g.fillText(this.clock(cues[i].t % SEC_S), ROW.x0 + 14, y + ROW.h / 2);
       g.fillStyle = done ? 'rgba(200,230,240,0.45)' : '#eafcff'; g.font = '600 25px system-ui, sans-serif';
       g.fillText(this.cueLabel(cues[i]), ROW.x0 + 130, y + ROW.h / 2);
     }
@@ -532,7 +556,7 @@ export class VJDude {
     }
     g.textAlign = 'left';
     const sp = T && T.keyT > 0 && T.key === ' ';
-    g.fillStyle = sp ? 'rgba(127,233,255,0.95)' : 'rgba(80,220,255,0.14)'; this._rr(g, W / 2 - 220, KB.y0 + 3 * KB.rh + 2, 440, 30, 7); g.fill();
+    g.fillStyle = sp ? 'rgba(127,233,255,0.95)' : 'rgba(80,220,255,0.14)'; this._rr(g, W / 2 - 220, KB.y0 + KB_ROWS.length * KB.rh + 2, 440, 30, 7); g.fill();
     this.ptex.needsUpdate = true;
   }
   _drawDraft() {
