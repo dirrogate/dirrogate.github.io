@@ -12550,6 +12550,11 @@ async function settingsFileLoad(f) {
     show();
   });
 }
+{ const b = document.getElementById('bMovesLoad'), fi = document.getElementById('fMovesLoad');   // #895 Load DirroVJdude moves…
+  if (b && fi) { b.onclick = () => fi.click(); fi.onchange = async () => {
+    const f = fi.files && fi.files[0]; fi.value = ''; if (!f || !vjdude) return;
+    try { const j = JSON.parse(await f.text()); const n = vjdude.setMoves(j && j.list, false); toast(n ? `DirroVJdude: ${n} moves loaded (all on)` : 'No DirroVJdude moves in that file', 3500); }
+    catch (e) { toast('Could not read that file: ' + e.message, 3500); } }; } }
 { const b = document.getElementById('bSetSave'), l = document.getElementById('bSetLoad'), fi = document.getElementById('fSetLoad');
   if (b) b.onclick = settingsFileSave; if (l && fi) { l.onclick = () => fi.click(); fi.onchange = () => { if (fi.files[0]) settingsFileLoad(fi.files[0]); fi.value = ''; }; } }
 async function showPersist() {
