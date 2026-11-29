@@ -120,7 +120,7 @@ export function setupXR(ctx) {
     const up = btn => {
       if (st.held) st.held[btn] = false;
       // #884 held at least HOLD time with nothing grabbed: open the dude's draft here, inside the squeezeend event (a user gesture)
-      if (btn === 'grip' && st.sayT0) { const ok = !st.direct && performance.now() - st.sayT0 >= 500; st.sayT0 = 0; if (ctx.sayArm) ctx.sayArm(false); if (ok && ctx.sayOpen) ctx.sayOpen(); }
+      if (btn === 'grip' && st.sayT0) { const ok = !st.direct && performance.now() - st.sayT0 >= 1000; st.sayT0 = 0; if (ctx.sayArm) ctx.sayArm(false); if (ok && ctx.sayOpen) ctx.sayOpen(); }
       if (!st.isHand && (!st.direct || st.btn === btn)) release(st);
     };
     ray.addEventListener('selectstart', () => down('trigger')); ray.addEventListener('selectend', () => up('trigger'));
@@ -986,7 +986,7 @@ export function setupXR(ctx) {
       if (st.isHand) crateTouchWalk(st);   // #350
       deckFeel(st, dt);
 
-      if (st.sayT0) { if (st.direct) st.sayT0 = 0; else if (ctx.sayArm) ctx.sayArm(performance.now() - st.sayT0 >= 500); }   // #884 'let go to talk' on the dude's panel
+      if (st.sayT0) { if (st.direct) st.sayT0 = 0; else if (ctx.sayArm) ctx.sayArm(performance.now() - st.sayT0 >= 1000); }   // #884 'let go to talk' on the dude's panel
       // #881 A on the right controller (gamepad button 4): ctx.onA = HEADSET CAM on / off the output (was the #404 GoPro summon)
       { const g4 = !st.isHand && st.source && st.source.handedness === 'right' && st.source.gamepad && st.source.gamepad.buttons[4];
         const down = !!(g4 && g4.pressed); if (down && !st.aWas && ctx.onA && ctx.onA(st)) buzz(st, 0.5, 40); st.aWas = down; }

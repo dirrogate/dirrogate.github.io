@@ -16,7 +16,7 @@ const DRAFT = { w: 0.36, h: 0.22, cw: 640, ch: 390 };   // the DJ's own card, be
 const KB_ROWS = ['QWERTYUIOP', 'ASDFGHJKL', 'ZXCVBNM'];
 const KB = { y0: 520, rh: 52, x0: 112, kw: 80 };   // keyboard strip on the panel canvas (px)
 const CPS = 11;   // typing speed, characters a second
-const HOLD_MS = 500;
+const HOLD_MS = 1000;   // #885 a whole second, so a stray grip press never opens SAY
 
 export class VJDude {
   constructor(rig, home, opts = {}) {
