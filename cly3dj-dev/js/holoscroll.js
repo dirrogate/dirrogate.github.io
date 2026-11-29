@@ -4,7 +4,7 @@
 // (park GOPRO2 in front of the cabin to frame it).
 import * as THREE from 'three';
 
-const SCR = { w: 3.4, h: 0.3, y: 1.15, out: 1.2 };   // out = metres in front of the mixer, on the audience side
+const SCR = { w: 3.4, h: 0.3, y: 1.15, out: 0.5 };   // out = metres in front of the mixer, on the audience side
 
 export class HoloScroller {
   constructor(rig, home) {

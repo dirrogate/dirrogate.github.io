@@ -1423,8 +1423,49 @@ const DUDE_ACTS = {
   tbar: { label: 'T-BAR', kind: 'tbar', min: 0, max: 1, ready: () => !!(streamer && streamer.stuLink), get: () => (deskRemote.st && deskRemote.st.x) || 0,
     fire: v => { const l = streamer && streamer.stuLink; v = Math.max(0, Math.min(1, +v || 0)); if (deskRemote.st) deskRemote.st.x = v; if (l) l.ctl({ k: 'qdesk', act: 'xf', v: Math.round(v * 100) / 100 }); }, fmt: v => (v < 0.5 ? 'A' : 'B') },
 };
-function dudeBpm() { const h = eyewearHudInfo(); return h && h.bpm > 0 ? h.bpm : 0; }
-const vjdude = CAMERA_ROLE ? null : new VJDude(rig, () => ({ p: mixer.position.clone().add(new THREE.Vector3(-1.05, 0, 0.75).applyAxisAngle(new THREE.Vector3(0, 1, 0), mixer.rotation.y)).setY(0), yaw: mixer.rotation.y }), { edit: () => sayOpen(), acts: DUDE_ACTS, bpm: dudeBpm });
+const vjdude = CAMERA_ROLE ? null : new VJDude(rig, () => ({ p: mixer.position.clone().add(new THREE.Vector3(-1.05, 0, 0.75).applyAxisAngle(new THREE.Vector3(0, 1, 0), mixer.rotation.y)).setY(0), yaw: mixer.rotation.y }), { edit: () => sayOpen(), acts: DUDE_ACTS });
+// #887 the club panorama behind him in the camera cut (camera only): a still in VISUALS > PANO named "cabinpano", else the spaceship
+const cabinSky = CAMERA_ROLE ? null : (() => { const m = new THREE.Mesh(new THREE.SphereGeometry(14, 48, 24), new THREE.MeshBasicMaterial({ side: THREE.BackSide, depthWrite: false, toneMapped: false })); m.scale.x = -1; m.visible = false; m.renderOrder = -900; m.name = 'cabinSky'; rig.add(m); return m; })();
+let cabinSkyLoaded = false;
+async function cabinSkyLoad() {
+  cabinSkyLoaded = true;
+  const use = t => { t.colorSpace = THREE.SRGBColorSpace; cabinSky.material.map = t; cabinSky.material.needsUpdate = true; };
+  try {
+    const it = (await media.list('Pano')).find(i => /cabinpano/i.test(i.name) && !media.isVideoName(i.name));
+    if (it) { const b = await createImageBitmap(await media.getFile('Pano', it.name), { imageOrientation: 'flipY' }); const t = new THREE.Texture(b); t.flipY = false; t.needsUpdate = true; use(t); return; }
+  } catch {}
+  new THREE.TextureLoader().load('img/sky_factory.jpg', use);
+}
+// #887 MIMIC: the DJ's controllers (world), for the dude to mirror; grip / trigger count only with nothing grabbed
+const _mmQ = new THREE.Quaternion();
+function dudeMimic() {
+  if (!vjdude || !vjdude.on || !xr || !renderer.xr.isPresenting) return null;
+  const hands = [null, null];
+  for (const st of xr.inputs) {
+    const s = st.source; if (!s || st.isHand || !s.gamepad || !st.grip) continue;
+    const i = s.handedness === 'left' ? 0 : s.handedness === 'right' ? 1 : -1; if (i < 0) continue;
+    const b = s.gamepad.buttons, free = !st.direct;
+    st.grip.updateMatrixWorld();
+    hands[i] = { p: new THREE.Vector3().setFromMatrixPosition(st.grip.matrixWorld), q: _mmQ.clone().setFromRotationMatrix(st.grip.matrixWorld),
+      grip: free && b[1] && b[1].pressed ? Math.max(0.01, b[1].value || 1) : 0, trig: free && b[0] && b[0].pressed ? Math.max(0.01, b[0].value || 1) : 0 };
+  }
+  const cam = renderer.xr.getCamera(); return { head: new THREE.Vector3().setFromMatrixPosition(cam.matrixWorld), hands };
+}
+function cabinSkyPrep(undo, hide) {   // in the camera's own render while the dude's cut is on: hide the dome and the room, show the panorama round him
+  if (!cabinSky || !vjdude || !vjdude.cutOn || !gpActive()) return false;
+  if (!cabinSkyLoaded) cabinSkyLoad();
+  if (!cabinSky.material.map) return false;
+  const c = vjdude.cutPose(); if (!c) return false;
+  cabinSky.position.copy(rig.worldToLocal(c.center.clone())); cabinSky.visible = true;
+  hide(skybox.group); hide(room);
+  return true;
+}
+function dudeCutToDjcam(c) {   // the GoPro that is the camera cuts to the shot of him (the GoPro prop itself stays where it is)
+  rig.updateMatrixWorld(); _gpM.copy(rig.matrixWorld).invert().multiply(new THREE.Matrix4().compose(c.p, c.q, new THREE.Vector3(1, 1, 1)));
+  _gpM.decompose(djcam.cam.position, djcam.cam.quaternion, _gpS);
+  if (djcam.cam.fov !== c.fov) { djcam.cam.fov = c.fov; djcam.cam.updateProjectionMatrix(); }
+  djcam.cam.updateMatrixWorld(true);
+}
 const holoScr = CAMERA_ROLE ? null : new HoloScroller(rig, () => ({ p: mixer.position, yaw: mixer.rotation.y }));   // #886
 if (vjdude) { vjdude.restore(); vjdude.onSend = t => vjSaySend(t); vjdude.onDrop = () => toast('Message dropped', 1400); }
 const boardTools = chalkboard ? makeBoardTools(chalkboard, rig) : null;   // #395 three magnetic markers and the duster
@@ -2174,6 +2215,7 @@ streamer = CAMERA_ROLE ? null : new Streamer({
     hide(room); blankProgramWall(undo);
     if (spect && spect.helpers) spect.helpers.forEach(hide);   // #385 the blue camera outline and the calibration panel are for the headset, never in the picture
     if (O.backdrop !== 'dome') hide(skybox.group);
+    const cab = cabinSkyPrep(undo, hide);   // #887 the dude's cut: the club panorama behind him
     propHides(hide, O, true);
     const robotGhost = djSet.style === 'robot' && xr && (xr.getCtlLook() === 'ghostglove' || xr.getCtlLook() === 'holohand');
     const keepFloatingHands = (!!(AVATAR_STYLES[djSet.style] && AVATAR_STYLES[djSet.style].noBody) || robotGhost) && xr;
@@ -2182,7 +2224,7 @@ streamer = CAMERA_ROLE ? null : new Streamer({
     if (xr) for (const st of xr.inputs) { hide(st.hand); if (!keepGripCtl) hide(st.grip); hide(st.tipDot); hide(st.hitDot); hide(st.occS); hide(st.occC); hide(st.ray); if (st.ctlHand && !keepFloatingHands) hide(st.ctlHand.root); }
     if (xr && xr.glove && !(keepFloatingHands && xr.getCtlLook() === 'glove')) hide(xr.glove.root);
     const bg = scene.background; scene.background = null;
-    return () => { for (const o of undo) o.visible = true; scene.background = bg; };
+    return () => { for (const o of undo) o.visible = true; scene.background = bg; if (cab) cabinSky.visible = false; };
   },
   mrPrep: () => {   // #372 HEADSET CAM: you are the robot and the real room is the picture, so the robot is out of this render only; the OBJECTS toggles decide the rest (and keep their values)
     const undo = [], hide = o => { if (o && o.visible) { o.visible = false; undo.push(o); } };
@@ -11645,7 +11687,7 @@ function frameBody() {
     if (chalkboard.on) chalkboard.tickBoard();
   }
   stepSay();
-  if (vjdude) vjdude.tick(dt, xr && xr.tips && renderer.xr.isPresenting ? xr.tips() : [], renderer.xr.isPresenting);   // #884
+  if (vjdude) vjdude.tick(dt, xr && xr.tips && renderer.xr.isPresenting ? xr.tips() : [], renderer.xr.isPresenting, dudeMimic());   // #884 #887 mimic
   if (vjdude && vjdude.on && streamer && streamer.stuLink && performance.now() - deskRemote.watchT > 2500) { deskRemote.watchT = performance.now(); streamer.stuLink.ctl({ k: 'qdesk', act: 'watch' }); }   // #886 keep the desk's T-bar coming for his panel
   if (holoScr) holoScr.tick(dt, scroller, beat ? beat.pulse || 0 : 0);   // #886
   for (const lb of milkLabels()) lb.tick();   // #394 label ink: upload / save
@@ -11696,7 +11738,7 @@ function frameBody() {
   if (domeBoot) { domeBoot = false; if (dome.on && !CAMERA_ROLE) setDome(true); }   // #346 a dome left on last time: load its sky once everything is up
   if (skySpin.speed > 0 && skybox.group.visible) { skySpin.ang = (skySpin.ang + skySpin.speed * DEG * dt) % (2 * Math.PI); applySkyTurn(); }   // #379 PANO SPIN
   if (cine) {
-    let activeBpm = 122;
+    let activeBpm = vjdude ? vjdude.bpm : 122;   // #887 nothing playing: the dude's master BPM
     try {
       const playing = decks.find(d => d.track && engine.state.decks[d.i] && engine.state.decks[d.i].needle && Math.abs(engine.state.decks[d.i].rate) > 0.2);
       if (playing) activeBpm = bpmOf(playing.track) * Math.abs(engine.state.decks[playing.i].rate || 1) || 122;
@@ -11827,7 +11869,8 @@ function djPrep() {   // what the camera must not see: XR hand / controller mode
   if (gopro2 && gopro2.on && ledMode === 'cam' && facetWall && facetWall.obj) hide(facetWall.obj);
   const bg = scene.background, roomV = room.visible;
   if (!bg && !skybox.group.visible) { scene.background = BG; room.visible = true; }   // passthrough: studio floor + dark backdrop for the camera
-  return () => { for (const o of undo) o.visible = true; scene.background = bg; room.visible = roomV; };
+  const cab = cabinSkyPrep(undo, hide);   // #887
+  return () => { for (const o of undo) o.visible = true; scene.background = bg; room.visible = roomV; if (cab) cabinSky.visible = false; };
 }
 // #822 (owner: panos don't light the avatar, dark in SCAN and LIT). three.js ignores a material's envMapIntensity while it uses
 // scene.environment (it takes scene.environmentIntensity: 0.6 in passthrough, so the cam's avatar got 60 % of the pano light),
@@ -11891,7 +11934,8 @@ function stepDjCam(dt) {
   if (eyewear) eyewear.sync(avatar, pose, !!(avatar && avatar.root.visible), dt, eyewearHudInfo());
   if (avatar && avatar.setVrTemples) avatar.setVrTemples(!!(eyewear && eyewear.style === 'vr' && eyewear.worn), dt);   // #810 arms under the beanie
   const dj = rig.worldToLocal(pose.head.p.clone()); djLastRig = dj.clone();   // #731
-  const gcam = gpActive(); if (gcam) goproToDjcam(gcam); else djcam.aimAt(gear, dj);   // #337 the GoPro, when it is out, is the camera
+  const gcam = gpActive(), dcut = gcam && vjdude ? vjdude.cutPose() : null;   // #887 the dude's cut wins while he works
+  if (dcut) dudeCutToDjcam(dcut); else if (gcam) goproToDjcam(gcam); else djcam.aimAt(gear, dj);   // #337 the GoPro, when it is out, is the camera
   const gp2Live = !!(gopro2 && gopro2.on);
   const gp2Rec = !!(goproRec && goproRec.on);
   if (gp2Rec && !gp2Live) goproRec.stop();   // auto-stop recording if GOPRO 2 is hidden/switched away
@@ -12768,4 +12812,4 @@ window.vire._dl = { domeLightOn, domeLightTick, envLight, night, get key() { ret
 window.vire._rec = masterRec;   // #637 test hook
 window.vire._gprec = goproRec;   // #828 test hook
 
-if (window.vire) window.vire._vjdude = { vjdude, sayOpen, vjSaySend, stepSay, holoScr, scroller, acts: DUDE_ACTS };   // #884 test hook
+if (window.vire) window.vire._vjdude = { vjdude, sayOpen, vjSaySend, stepSay, holoScr, scroller, acts: DUDE_ACTS, cabinSky, djcam: () => djcam };   // #884 test hook

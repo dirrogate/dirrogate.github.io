@@ -110,12 +110,13 @@ export function setupXR(ctx) {
     const down = btn => {
       st.held = st.held || {}; st.held[btn] = true;   // #291 button state as the events see it (the gamepad snapshot can lag a frame)
       if (ctx.mprops && ctx.mprops.placer.active(st)) return;   // #479 the right controller is the placement laser: its trigger / grip are read there
+      if (btn === 'trigger' && st.sayT0) { st.sayT0 = 0; if (ctx.sayArm) ctx.sayArm(false); }   // #887 grip + trigger = the dude's MIMIC gesture, never SAY
       if (btn === 'trigger' && ctx.calTap && ctx.calTap()) { buzz(st, 0.3, 15); return; }   // #829 RELEASE TIMING calibration: trigger taps with the clicks
       if (ctx.crateMicSelect(st.isHand ? st.pinchPt : st.tip)) { buzz(st, 0.4, 20); return; }
       if (!st.isHand) { const hl = ctlTipLocal(st); if (hl) { st.grip.updateMatrixWorld(); st.grip.localToWorld(st.tip.copy(hl)); } }   // #283 / #284 grab from the touch point now, not last frame's
       if (!st.isHand && !st.direct && grabStart(st, st.tip, btn)) st.btn = btn;   // #422 (owner) the #416 grab restored: one fixed touch point
       // #884 SAY: the right GRIP pressed in empty air (nothing grabbed) starts the hold timer
-      if (btn === 'grip' && !st.isHand && !st.direct && st.source && st.source.handedness === 'right' && ctx.sayOpen) st.sayT0 = performance.now();
+      if (btn === 'grip' && !st.isHand && !st.direct && st.source && st.source.handedness === 'right' && ctx.sayOpen && !(st.held && st.held.trigger)) st.sayT0 = performance.now();
     };
     const up = btn => {
       if (st.held) st.held[btn] = false;

@@ -1,19 +1,23 @@
 // DirroVJdude: the ROBOT v2 avatar standing behind a see-through holographic VJ desk, a stage prop the DJ can carry
 // and stretch (grip, two-hand grip) like the flight case.
-// #884 stage 1, SAY: the DJ dictates with the headset keyboard, fixes it on a draft card only he sees (USER_LAYER),
-//   taps the green tick, and the dude types it out letter by letter (on camera) before it goes on the scroller.
-// #886 stage 2, the cue engine: a setlist in three sections (SUNSET / MAIN / AFTER), each a list of cues "after n
-//   bars, do X" on the bar clock (the playing deck's BPM). About a second before a cue is due the dude reaches for
-//   the matching pad, slider or T-bar on his panel and pokes / drags it; the action fires when his finger lands.
-//   The DJ can press the same panel himself (glow + a dot where the tip lands, no haptics); a DJ press on the control
-//   the dude is reaching for wins (that cue is done). REC writes the DJ's own panel presses into the section.
+// #884 SAY: the DJ dictates with the headset keyboard, fixes it on a draft card only he sees (USER_LAYER), taps the
+//   green tick, and the dude types it out letter by letter (on camera) before it goes on the scroller.
+// #887 the MIX: he builds his own 2-hour VJ mix at the master BPM (default 124, the DJ can change it): SUNDOWNER,
+//   NIGHT, LATE NIGHT, 40 minutes each, then it loops to the start. Cues sit on bars; about a second before one is
+//   due he reaches for the pad, slider or T-bar on his panel and pokes / drags it; the action fires when his finger
+//   lands. The DJ can press the same panel (glow + a dot where the tip lands, no haptics); a press on the control he
+//   is reaching for wins and he backs off, hands up beside his head. CUTS: while he works (or types a SAY) the GoPro
+//   that is the camera cuts to a shot of him (main.js cutPose), with a club panorama behind him for the camera only.
+//   MIMIC: with both controllers' grip and trigger held for 0.6 s in empty air near him, he mirrors the DJ's hands
+//   (knuckle bumps, high fives); the same again, or walking away, stops it.
 import * as THREE from 'three';
 import { RobotAvatar2, ROBOT_GLB } from './robot2.js';
 import { USER_LAYER } from './fx.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-const STORE = 'vire.vjdude', SET_STORE = 'vire.vjSet';
+const ease = k => k * k * (3 - 2 * k);
+const STORE = 'vire.vjdude';
 // panel, in dude space (the dude stands at the origin facing -z; his right hand is +x). Front (+z local) = DJ / audience
 const PANEL = { w: 0.86, h: 0.56, p: V(0.40, 1.30, -0.32), yaw: 2.36, cw: 1400, ch: 912 };
 const DRAFT = { w: 0.36, h: 0.22, cw: 640, ch: 390 };
@@ -21,25 +25,52 @@ const KB_ROWS = ['QWERTYUIOP', 'ASDFGHJKL', 'ZXCVBNM'];
 const KB = { y0: 712, rh: 46, x0: 330, kw: 74 };
 const CPS = 11;
 const HOLD_MS = 1000;   // #885
-const SECTIONS = ['sunset', 'main', 'after'], SEC_NAME = { sunset: 'SUNSET', main: 'MAIN', after: 'AFTER' };
-const REACH_S = 1.0;   // he starts reaching this long before a cue is due
-// the panel's controls (canvas px). Pads fire one action; sliders and the T-bar take a value
+const MIX_S = 7200;     // the mix: 2 hours, then it loops
+const SECTIONS = ['sundowner', 'night', 'late'], SEC_NAME = { sundowner: 'SUNDOWNER', night: 'NIGHT', late: 'LATE NIGHT' };
+const REACH_S = 1.0;
 const PADS = ['cyclo', 'dome', 'laser', 'mist', 'pano', 'gopro1', 'gopro2', 'headset'];
 const PAD_R = { x0: 676, y0: 228, w: 168, h: 74, gx: 10, gy: 12 };
 const SLIDERS = { turn: { y: 420 }, ev: { y: 488 } }, SL = { x0: 830, x1: 1350 };
 const TBAR = { x0: 760, x1: 1350, y: 590 };
-const TRANSPORT = ['auto', 'fire', 'hold', 'skip', 'back', 'rec'], TR = { x0: 676, y: 148, w: 108, h: 56, g: 7 };
+const TRANSPORT = ['auto', 'fire', 'skip', 'back', 'cuts', 'newmix'], TR = { x0: 676, y: 148, w: 108, h: 56, g: 7 };
 const ROW = { x0: 30, y0: 200, w: 620, h: 52, n: 7 };
+const BPM_BTN = { minus: [30, 92, 54, 52], plus: [234, 92, 54, 52] };
+const MIMIC_HOLD = 0.6;
 
-const DEFAULT_SET = {   // gap = bars after the cue before it (the first: after the section starts)
-  sunset: [{ gap: 0, a: 'dome', v: true }, { gap: 4, a: 'mist', v: '1/4' }, { gap: 8, a: 'gopro1' }, { gap: 8, a: 'turn', v: 90 }, { gap: 16, a: 'pano' }, { gap: 16, a: 'gopro2' }],
-  main: [{ gap: 0, a: 'cyclo', v: true }, { gap: 8, a: 'laser', v: true }, { gap: 8, a: 'tbar', v: 1 }, { gap: 16, a: 'gopro2' }, { gap: 16, a: 'mist', v: 'off' }, { gap: 16, a: 'tbar', v: 0 }, { gap: 16, a: 'headset' }],
-  after: [{ gap: 0, a: 'laser', v: false }, { gap: 4, a: 'cyclo', v: false }, { gap: 4, a: 'mist', v: '1/2' }, { gap: 8, a: 'ev', v: -1 }, { gap: 16, a: 'pano' }],
-};
+const rng = seed => () => { seed |= 0; seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+const pick = (r, list) => { let tot = 0; for (const [, w] of list) tot += w; let x = r() * tot; for (const [v, w] of list) { if ((x -= w) <= 0) return v; } return list[0][0]; };
+// his 2-hour mix: cues on bars at the master BPM. Each section opens with its look, then changes on the phrase
+// (every 16 or 32 bars), never the same action twice in a row
+function buildMix(bpm, seed) {
+  const r = rng(seed), bars = Math.round(MIX_S * bpm / 240), third = Math.round(bars / 3), cues = [];
+  const add = (bar, a, v) => cues.push({ bar, a, v });
+  const turn = () => Math.round(r() * 359), ev = (a, b) => Math.round((a + r() * (b - a)) * 4) / 4;
+  const sec = (from, to, open, steps, menu) => {
+    open.forEach(([a, v], i) => add(from + i * 2, a, v));
+    let bar = from + open.length * 2 + 16, last = '';
+    while (bar < to - 4) {
+      let a = pick(r, menu); if (a === last) a = pick(r, menu); last = a;
+      const v = a === 'turn' ? turn() : a === 'ev' ? ev(...(steps.ev || [-1, 0])) : a === 'mist' ? pick(r, steps.mist) : a === 'tbar' ? (r() < 0.5 ? 0 : 1)
+        : a === 'laser' ? r() < (steps.laserOn ?? 0.5) : a === 'cyclo' ? r() < (steps.cycloOn ?? 0.5) : undefined;
+      add(bar, a, v); bar += pick(r, steps.gap);
+    }
+  };
+  sec(0, third, [['dome', true], ['cyclo', false], ['laser', false], ['mist', '1/4'], ['ev', 0], ['gopro1']],
+    { gap: [[32, 3], [16, 1]], mist: [['1/4', 3], ['1/2', 1]], ev: [-1, 0] },
+    [['pano', 3], ['turn', 3], ['gopro1', 2], ['gopro2', 2], ['ev', 1], ['mist', 1], ['tbar', 1]]);
+  sec(third, third * 2, [['cyclo', true], ['laser', true], ['mist', 'off'], ['ev', 0], ['gopro2']],
+    { gap: [[16, 3], [32, 1]], mist: [['off', 3], ['1/4', 1]], ev: [-0.5, 0.5], laserOn: 0.75, cycloOn: 0.8 },
+    [['gopro1', 3], ['gopro2', 3], ['headset', 1], ['laser', 2], ['cyclo', 1], ['tbar', 2], ['pano', 1], ['turn', 1]]);
+  sec(third * 2, bars, [['laser', false], ['mist', '1/2'], ['ev', -1.5], ['cyclo', false], ['gopro1']],
+    { gap: [[32, 3], [16, 1]], mist: [['1/2', 2], ['full', 2], ['1/4', 1]], ev: [-2, -0.75], laserOn: 0.25, cycloOn: 0.35 },
+    [['pano', 2], ['turn', 3], ['mist', 2], ['gopro1', 2], ['gopro2', 2], ['ev', 1], ['cyclo', 1], ['laser', 1]]);
+  cues.sort((a, b) => a.bar - b.bar);
+  return { bars, third, cues };
+}
 
 export class VJDude {
-  // opts.acts: { id: { label, kind: 'pad'|'slider'|'tbar', fire(v), get() -> current state/value, next?() -> value a tap sets,
-  //   min, max, fmt(v) } }; opts.bpm() -> beats a minute for the bar clock; opts.edit() opens SAY
+  // opts.acts: { id: { label, kind: 'pad'|'slider'|'tbar', fire(v), get(), next(), lit(), min, max, fmt(v) } }
+  // opts.edit() opens SAY
   constructor(rig, home, opts = {}) {
     this.rig = rig; this.home = home; this.opts = opts; this.acts = opts.acts || {};
     this.obj = new THREE.Group(); this.obj.name = 'vjdude'; rig.add(this.obj);
@@ -50,14 +81,14 @@ export class VJDude {
     this.typing = null; this.shown = ''; this.status = '';
     this.hover = null; this.phover = null; this.armed = new Map(); this.sayArm = false;
     this.onSend = null; this.onDrop = null;
-    // cue engine
-    this.set = this._loadSet();
-    this.sec = 'sunset'; this.idx = 0; this.bars = 0; this.auto = false; this.hold = false;
-    this.rec = false; this.recBars = 0; this.scroll = 0;
-    this.anim = null;   // the dude's reach: { cue, ctl, t, phase, from, to, v0, v1, fired }
-    this.djDrag = null; // the DJ dragging a slider / the T-bar: { id, st }
-    this.flash = new Map();   // control id -> seconds left of a press flash
+    // the mix
+    this.bpm = 124; this.seed = 1; this.pos = 0; this.auto = true; this.cuts = true; this.scroll = 0;
+    this.anim = null;   // his reach { cue, id, kind, t, lead, v0, v1, fired } or a back-off { kind: 'back', t }
+    this.djDrag = null; this.flash = new Map();
+    this.cut = null;    // { until } while the camera should be on him
+    this.mim = { on: false, held: 0, latch: false, k: 0 };
     this._buildPanel(); this._buildDraft(); this._buildDot();
+    this._rebuild(0);
     this.load();
   }
   // ---------------------------------------------------------------- build
@@ -82,7 +113,7 @@ export class VJDude {
     this.panel.add(this.card);
     this.dDirty = true; this.btns = [];
   }
-  _buildDot() {   // where the tip will land: a small ring on the draft card and one on the panel, DJ-only
+  _buildDot() {
     const mk = parent => {
       const d = new THREE.Mesh(new THREE.RingGeometry(0.004, 0.0065, 24), new THREE.MeshBasicMaterial({ color: 0x7fe9ff, transparent: true, opacity: 0.9, depthTest: false, depthWrite: false, toneMapped: false }));
       d.renderOrder = 9; d.layers.set(USER_LAYER); d.visible = false; parent.add(d); return d;
@@ -102,25 +133,19 @@ export class VJDude {
   setOn(v, save = true) { this.obj.visible = !!v; if (save) this.save(); }
   restore() {
     let s = null; try { s = JSON.parse(localStorage.getItem(STORE)); } catch {}
-    if (s && s.p) { this.obj.position.fromArray(s.p); this.obj.rotation.set(0, s.yaw || 0, 0); this.obj.scale.setScalar(clamp(s.s || 1, 0.5, 2)); this.obj.visible = s.on !== false; if (SECTIONS.includes(s.sec)) this.sec = s.sec; }
+    if (s && s.p) { this.obj.position.fromArray(s.p); this.obj.rotation.set(0, s.yaw || 0, 0); this.obj.scale.setScalar(clamp(s.s || 1, 0.5, 2)); this.obj.visible = s.on !== false; }
     else this.reset(false);
+    if (s) { this.bpm = clamp(Math.round(+s.bpm || 124), 60, 200); this.seed = (s.seed | 0) || 1; this.pos = Math.max(0, +s.pos || 0); this.auto = s.auto !== false; this.cuts = s.cuts !== false; }
+    this._rebuild(this.pos * 240 / this.bpm);
   }
   reset(save = true) {
     const h = this.home(); this.obj.position.copy(h.p); this.obj.rotation.set(0, h.yaw || 0, 0); this.obj.scale.setScalar(1); this.obj.visible = true;
     if (save) this.save();
   }
-  save() { try { localStorage.setItem(STORE, JSON.stringify({ p: this.obj.position.toArray(), yaw: this.obj.rotation.y, s: this.obj.scale.x, on: this.obj.visible, sec: this.sec })); } catch {} }
-  _loadSet() {
-    let s = null; try { s = JSON.parse(localStorage.getItem(SET_STORE)); } catch {}
-    const out = {};
-    for (const k of SECTIONS) out[k] = (s && Array.isArray(s[k]) ? s[k] : DEFAULT_SET[k]).filter(c => c && typeof c.a === 'string').map(c => ({ gap: Math.max(0, Math.round(+c.gap || 0)), a: c.a, v: c.v }));
-    return out;
-  }
-  saveSet() { try { localStorage.setItem(SET_STORE, JSON.stringify(this.set)); } catch {} }
-  resetSet() { this.set = JSON.parse(JSON.stringify(DEFAULT_SET)); this.saveSet(); this.idx = 0; this.bars = 0; this.pDirty = true; }
+  save() { try { localStorage.setItem(STORE, JSON.stringify({ p: this.obj.position.toArray(), yaw: this.obj.rotation.y, s: this.obj.scale.x, on: this.obj.visible, bpm: this.bpm, seed: this.seed, pos: Math.round(this.pos * 100) / 100, auto: this.auto, cuts: this.cuts })); } catch {} }
   // ---------------------------------------------------------------- prop interface (xr.js ctx.props)
   hit(P) {
-    if (!this.obj.visible) return false;
+    if (!this.obj.visible || this.mim.on) return false;   // mimicking: the DJ's grips near him are his, not a carry
     this.obj.updateMatrixWorld();
     const l = this.obj.worldToLocal(P.clone());
     const body = Math.hypot(l.x, l.z) < 0.32 && l.y > 0.85 && l.y < 1.95;
@@ -146,32 +171,44 @@ export class VJDude {
   clearDraft() { this.draft = ''; this.draftOn = false; this.dictating = false; this.dDirty = true; }
   setStatus(t) { if (t !== this.status) { this.status = t; this.pDirty = true; } }
   setArm(on) { if (on !== this.sayArm) { this.sayArm = on; this.pDirty = true; } }
-  type(text) { return new Promise(res => { this.typing = { text: [...text], n: 0, t: 0, done: res }; this.shown = ''; this.pDirty = true; }); }
-  // ---------------------------------------------------------------- cue engine
-  get cues() { return this.set[this.sec] || []; }
-  get next() { return this.cues[this.idx] || null; }
+  type(text) { return new Promise(res => { this.typing = { text: [...text], n: 0, t: 0, done: res }; this.shown = ''; this.pDirty = true; this._cutFor(1.2); }); }
+  // ---------------------------------------------------------------- the mix
+  _rebuild(keepSec) {   // a new mix (new seed or BPM), keeping the place in time
+    this.mix = buildMix(this.bpm, this.seed);
+    this.pos = ((keepSec || 0) * this.bpm / 240) % this.mix.bars;
+    this.idx = this.mix.cues.findIndex(c => c.bar >= this.pos); if (this.idx < 0) this.idx = this.mix.cues.length;
+    this.anim = this.anim && this.anim.kind === 'back' ? this.anim : null; this.pDirty = true;
+  }
+  get secNow() { const t = this.mix.third; return this.pos < t ? 'sundowner' : this.pos < 2 * t ? 'night' : 'late'; }
+  get next() { return this.mix.cues[this.idx] || null; }
+  setBpm(b) { const sec = this.pos * 240 / this.bpm; this.bpm = clamp(Math.round(b), 60, 200); this._rebuild(sec); this.save(); }
+  newMix() { const sec = this.pos * 240 / this.bpm; this.seed = (this.seed * 7919 + 13) % 100000 || 1; this._rebuild(sec); this.save(); }
+  jumpTo(bar) { this.pos = clamp(bar, 0, this.mix.bars - 0.01); this.idx = this.mix.cues.findIndex(c => c.bar >= this.pos); if (this.idx < 0) this.idx = this.mix.cues.length; if (this.anim && this.anim.kind !== 'back') this.anim = null; this.pDirty = true; }
+  setSection(k) { const i = SECTIONS.indexOf(k); if (i >= 0) { this.jumpTo(i * this.mix.third); this.save(); } }
+  setAuto(v) { this.auto = !!v; this.save(); this.pDirty = true; }
+  fireNow() { const c = this.next; if (!c || (this.anim && this.anim.kind !== 'back')) return; this.idx++; this.pos = Math.max(this.pos, c.bar); this._startReach(c, 0.45); }
+  skip() { const c = this.next; if (c) { this.idx++; this.pos = Math.max(this.pos, c.bar); this.pDirty = true; } }
+  back() { const i = Math.max(0, this.idx - 1), c = this.mix.cues[i]; if (c) this.jumpTo(c.bar - (REACH_S + 0.3) * this.bpm / 240); }
   cueLabel(c) {
     const A = this.acts[c.a]; if (!A) return c.a.toUpperCase();
     return A.label + (c.v === undefined ? '' : ' ' + (A.fmt ? A.fmt(c.v) : (c.v === true ? 'ON' : c.v === false ? 'OFF' : String(c.v).toUpperCase())));
   }
-  setSection(k) { if (!SECTIONS.includes(k)) return; this.sec = k; this.idx = 0; this.bars = 0; this.scroll = 0; this.anim = null; this.save(); this.pDirty = true; }
-  setAuto(v) { this.auto = !!v; if (this.auto) this.hold = false; this.pDirty = true; }
-  fireNow() { const c = this.next; if (!c || this.anim) return; this._startReach(c, 0.45); }
-  skip() { if (this.idx < this.cues.length) { this.idx++; this.bars = 0; this.anim = null; this.pDirty = true; } }
-  back() { if (this.idx > 0) { this.idx--; this.bars = 0; this.anim = null; this.pDirty = true; } }
-  _bpm() { const b = this.opts.bpm ? +this.opts.bpm() : 0; return b > 40 && b < 250 ? b : 124; }
+  clock(bar) { const s = Math.floor(bar * 240 / this.bpm); return `${Math.floor(s / 3600)}:${String(Math.floor(s / 60) % 60).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`; }
   _stepEngine(dt) {
-    const barsPerS = this._bpm() / 240;
-    if (this.rec) this.recBars += dt * barsPerS;
-    if (!this.auto || this.hold) return;
-    const c = this.next; if (!c) return;
-    if (!this.anim) {
-      this.bars += dt * barsPerS;
-      if (this.bars >= c.gap - REACH_S * barsPerS) this._startReach(c, REACH_S);
+    if (!this.auto || !this.mix) return;
+    const bps = this.bpm / 240;
+    this.pos += dt * bps;
+    if (this.pos >= this.mix.bars) { this.pos -= this.mix.bars; this.idx = 0; }   // the end of the 2 hours: back to the start
+    if (this.mim.on || this.typing) {   // busy: cues that come due meanwhile are let go (no catch-up burst afterwards)
+      while (this.next && this.next.bar < this.pos) this.idx++;
+    } else if (!this.anim) {
+      const c = this.next;
+      if (c && this.pos >= c.bar - REACH_S * bps) { this.idx++; this._startReach(c, Math.max(0.3, (c.bar - this.pos) / bps)); }
     }
+    this._saveT = (this._saveT || 0) + dt; if (this._saveT > 5) { this._saveT = 0; this.save(); }
     this.pDirty = true;
   }
-  _ctlPx(id, v) {   // canvas px the finger goes to for a control (and value, for sliders / the T-bar)
+  _ctlPx(id, v) {
     const pi = PADS.indexOf(id);
     if (pi >= 0) { const col = pi % 4, row = Math.floor(pi / 4); return [PAD_R.x0 + col * (PAD_R.w + PAD_R.gx) + PAD_R.w / 2, PAD_R.y0 + row * (PAD_R.h + PAD_R.gy) + PAD_R.h / 2]; }
     if (SLIDERS[id]) return [SL.x0 + (SL.x1 - SL.x0) * this._norm(id, v), SLIDERS[id].y];
@@ -183,49 +220,48 @@ export class VJDude {
   _norm(id, v) { const A = this.acts[id]; if (!A) return 0; return clamp(((+v) - A.min) / (A.max - A.min), 0, 1); }
   _val(id) { const A = this.acts[id]; try { return A && A.get ? A.get() : 0; } catch { return 0; } }
   _startReach(cue, lead) {
-    const A = this.acts[cue.a]; if (!A) { this.idx++; this.bars = 0; return; }
+    const A = this.acts[cue.a]; if (!A) return;
     const slide = A.kind === 'slider' || A.kind === 'tbar';
     const v0 = slide ? +this._val(cue.a) || 0 : 0, v1 = slide ? +cue.v : 0;
     this.anim = { cue, id: cue.a, kind: A.kind, t: 0, lead, v0, v1, fired: false, sent: -1 };
+    this._cutFor(lead + (slide ? 0.7 : 0.15) + 1.3);
     this.pDirty = true;
   }
+  _cutFor(s) { if (this.cuts && this.obj.visible) { const u = performance.now() + s * 1000; this.cut = { until: Math.max(u, this.cut ? this.cut.until : 0) }; } }
+  get cutOn() { return !!(this.cut && performance.now() < this.cut.until && this.obj.visible && this.cuts) || !!(this.typing && this.cuts && this.obj.visible); }
   _stepAnim(dt) {
     const a = this.anim; if (!a) return;
     a.t += dt;
+    if (a.kind === 'back') { if (a.t > 1.6) this.anim = null; this.pDirty = true; return; }
     const slide = a.kind === 'slider' || a.kind === 'tbar', drag = slide ? 0.7 : 0.14;
-    if (slide && a.t > a.lead) {   // pulling it: send the value along the way (about 10 a second), the last one exact
+    if (slide && a.t > a.lead) {
       const k = clamp((a.t - a.lead) / drag, 0, 1), e = k < 0.5 ? 2 * k * k : 1 - 2 * (1 - k) * (1 - k);
       const v = a.v0 + (a.v1 - a.v0) * e;
-      if (k >= 1 || a.t - a.sent > 0.1) { a.sent = a.t; this._fire(a.id, k >= 1 ? a.v1 : v, false); }
+      if (k >= 1 || a.t - a.sent > 0.1) { a.sent = a.t; this._fire(a.id, k >= 1 ? a.v1 : v); }
       a.cur = v;
     }
     if (!a.fired && a.t >= a.lead + (slide ? drag : 0)) {
       a.fired = true;
-      if (!slide) this._fire(a.id, a.cue.v === undefined ? this._tapValue(a.id) : a.cue.v, false);
-      this.idx++; this.bars = 0; this.flash.set(a.id, 0.35);
+      if (!slide) this._fire(a.id, a.cue.v === undefined ? this._tapValue(a.id) : a.cue.v);
+      this.flash.set(a.id, 0.35);
     }
     if (a.t >= a.lead + (slide ? drag : 0.14) + 0.45) this.anim = null;
     this.pDirty = true;
   }
   _tapValue(id) { const A = this.acts[id]; if (!A) return undefined; try { return A.next ? A.next() : undefined; } catch { return undefined; } }
-  _fire(id, v, byDJ) {
-    const A = this.acts[id]; if (!A) return;
-    try { A.fire(v); } catch (e) { console.warn('vjdude cue', id, e); }
-    if (byDJ && this.rec && A.kind === 'pad') {   // REC: the DJ's own pad presses go into the section
-      this.set[this.sec].push({ gap: Math.round(this.recBars), a: id, v }); this.recBars = 0; this.saveSet();
-    }
-    this.pDirty = true;
-  }
+  _fire(id, v) { const A = this.acts[id]; if (!A) return; try { A.fire(v); } catch (e) { console.warn('vjdude cue', id, e); } this.pDirty = true; }
   // ---------------------------------------------------------------- per frame
-  tick(dt, tips, xrOn) {
+  // mimic: { head: Vector3 (world), hands: [left|null, right|null] with { p, q, grip, trig } } (world), or null
+  tick(dt, tips, xrOn, mimic) {
     if (!this.obj.visible) return;
     this.obj.updateMatrixWorld(true);
     this._typeStep(dt);
+    this._stepMimic(dt, mimic);
     this._stepEngine(dt);
     this._stepAnim(dt);
     for (const [k, t] of this.flash) { if (t - dt <= 0) this.flash.delete(k); else this.flash.set(k, t - dt); this.pDirty = true; }
     this._pokes(tips || []);
-    this._pose(dt);
+    this._pose(dt, mimic);
     const now = performance.now();   // the panel canvas is big: redraw at most ~12 times a second (Quest upload cost)
     if (this.pDirty && now - (this._drawT || 0) > 80) { this._drawT = now; this._drawPanel(); this.pDirty = false; }
     this.card.visible = this.draftOn;
@@ -239,30 +275,38 @@ export class VJDude {
     while (T.n < want) { const ch = T.text[T.n++]; this.shown += ch; T.key = ch; T.keyT = 0.12; if (ch === ' ') T.t -= 0.06; }
     if (T.keyT > 0) T.keyT -= dt;
     this.pDirty = true;
-    if (T.n >= total) { T.end = (T.end || 0) + dt; if (T.end > 0.45) { this.typing = null; T.done && T.done(); } }
+    if (T.n >= total) { T.end = (T.end || 0) + dt; if (T.end > 0.45) { this.typing = null; this._cutFor(1.0); T.done && T.done(); } }
+  }
+  _headW() { return this.obj.localToWorld(V(0, 1.58, 0)); }
+  _stepMimic(dt, M) {
+    const m = this.mim, both = M && M.hands[0] && M.hands[1] && M.hands[0].grip && M.hands[0].trig && M.hands[1].grip && M.hands[1].trig;
+    const head = this._headW(), near = M ? Math.hypot(M.head.x - head.x, M.head.z - head.z) : 99;
+    if (both && !m.latch) { m.held += dt; if (m.held >= MIMIC_HOLD && (m.on || near < 1.6)) { m.on = !m.on; m.latch = true; m.held = 0; if (m.on && this.anim && this.anim.kind !== 'back') this.anim = null; this.pDirty = true; } }
+    if (!both) { m.held = 0; m.latch = false; }
+    if (m.on && (!M || near > 2.2)) { m.on = false; this.pDirty = true; }
+    m.k = clamp(m.k + (m.on ? dt * 4 : -dt * 3), 0, 1);
   }
   _keyPx(ch) {
     const u = String(ch || ' ').toUpperCase();
     for (let r = 0; r < KB_ROWS.length; r++) { const i = KB_ROWS[r].indexOf(u); if (i >= 0) return [KB.x0 + r * 28 + i * KB.kw + KB.kw / 2, KB.y0 + r * KB.rh + KB.rh / 2]; }
     return [PANEL.cw / 2, KB.y0 + 3 * KB.rh + 16];
   }
-  _panelPt(px, py, lift = 0) {   // canvas px -> world point on the panel (lift = metres toward the dude, behind the face)
+  _panelPt(px, py, lift = 0) {
     const x = (px / PANEL.cw - 0.5) * PANEL.w, y = (0.5 - py / PANEL.ch) * PANEL.h;
     return this.panel.localToWorld(V(x, y, -lift));
   }
-  _pose(dt) {
+  _pose(dt, M) {
     const R = this.robot; if (!R.ready) return;
     const t = performance.now() / 1000, o = this.obj;
     const pq = this.panel.getWorldQuaternion(new THREE.Quaternion());
-    const toDude = V(0, 0, -1).applyQuaternion(pq);           // from the panel face toward him
-    const right = V(1, 0, 0).applyQuaternion(o.getWorldQuaternion(new THREE.Quaternion()));   // his right
-    const T = this.typing, A = this.anim;
-    // the point he is working on (canvas px) and which hand: canvas left (small px) is on his right, he stands behind it
+    const toDude = V(0, 0, -1).applyQuaternion(pq);
+    const right = V(1, 0, 0).applyQuaternion(o.getWorldQuaternion(new THREE.Quaternion()));
+    const T = this.typing, A = this.anim && this.anim.kind !== 'back' ? this.anim : null, B = this.anim && this.anim.kind === 'back' ? this.anim : null;
     let work = null, lift = 0.03;
     if (T && T.key != null) { work = this._keyPx(T.key); lift = T.keyT > 0 ? 0.035 - 0.03 * Math.sin(Math.PI * (1 - T.keyT / 0.12)) : 0.035; }
     else if (A) {
       const slide = A.kind === 'slider' || A.kind === 'tbar';
-      const k = clamp(A.t / A.lead, 0, 1), reach = k * k * (3 - 2 * k);
+      const reach = ease(clamp(A.t / A.lead, 0, 1));
       const target = this._ctlPx(A.id, slide ? (A.cur ?? A.v0) : 0);
       const restPx = target[0] < PANEL.cw / 2 ? [PANEL.cw * 0.30, KB.y0 + 70] : [PANEL.cw * 0.70, KB.y0 + 70];
       work = [restPx[0] + (target[0] - restPx[0]) * reach, restPx[1] + (target[1] - restPx[1]) * reach];
@@ -270,22 +314,58 @@ export class VJDude {
       lift = press ? (slide ? 0.004 : 0.035 - 0.03 * Math.sin(Math.PI * clamp(after / 0.14, 0, 1))) : 0.035 + 0.04 * (1 - reach);
       if (after > (slide ? 0.7 : 0.14)) { const back = clamp((after - (slide ? 0.7 : 0.14)) / 0.45, 0, 1); work = [target[0] + (restPx[0] - target[0]) * back, target[1] + (restPx[1] - target[1]) * back]; lift = 0.035 + 0.04 * back; }
     }
-    const head = o.localToWorld(V(0, 1.58, 0));
-    const look = work ? this._panelPt(work[0], work[1], 0) : this.panel.localToWorld(V(0, 0.02, 0));
-    const d = look.clone().sub(head).normalize();
-    const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.asin(clamp(d.y, -1, 1)) + 0.03 * Math.sin(t * 2.1), Math.atan2(-d.x, -d.z), 0, 'YXZ'));
-    const F = toDude.clone().negate().add(V(0, -0.45, 0)).normalize();   // fingers toward the panel, a little down
-    const hand = (px, i, lf) => {   // index tip on (px, lf metres behind the face): the wrist sits back along the fingers
+    const head = this._headW();
+    const F = toDude.clone().negate().add(V(0, -0.45, 0)).normalize();
+    const hand = (px, i, lf) => {
       const tip = this._panelPt(px[0], px[1], lf);
       return { p: tip.addScaledVector(F, -0.10), f: F.clone(), s: right.clone().multiplyScalar(i ? 1 : -1), curl: 0.55, curlIndex: 0.25 };
     };
-    // hands: [left, right]. Rest: his right hand under canvas 0.30, his left under 0.70
-    const hands = [hand([PANEL.cw * 0.70, KB.y0 + 70], 0, 0.06), hand([PANEL.cw * 0.30, KB.y0 + 70], 1, 0.06)];
+    let hands = [hand([PANEL.cw * 0.70, KB.y0 + 70], 0, 0.06), hand([PANEL.cw * 0.30, KB.y0 + 70], 1, 0.06)];
     hands.forEach((h, i) => h.p.y += 0.006 * Math.sin(t * 1.3 + i));
     if (work) { const hi = work[0] < PANEL.cw / 2 ? 1 : 0; hands[hi] = hand(work, hi, lift); hands[hi].curlIndex = 0.05; }
-    try { R.update({ head: { p: head, q }, hands, mic: T ? 0.3 : 0, dt }); } catch (e) { if (!this._warned) { this._warned = true; console.warn(e); } }
+    let look = work ? this._panelPt(work[0], work[1], 0) : this.panel.localToWorld(V(0, 0.02, 0)), headBack = 0;
+    if (B) {   // the DJ beat him to it: hands up and back, in line with both sides of his head, then down again
+      const k = B.t < 0.22 ? ease(B.t / 0.22) : B.t < 1.05 ? 1 : 1 - ease(clamp((B.t - 1.05) / 0.55, 0, 1));
+      const up = V(0, 1, 0), wob = 0.012 * Math.sin(t * 19) * (B.t < 1.05 ? 1 : 0);
+      hands = hands.map((h, i) => {
+        const side = i ? 1 : -1, P = head.clone().addScaledVector(right, side * (0.24 + wob)).addScaledVector(up, 0.04).addScaledVector(toDude, -0.06);   // a touch in front of his head, so the cameras see them
+        const Fu = up.clone().addScaledVector(toDude, -0.25).normalize();
+        return { p: h.p.clone().lerp(P, k), f: h.f.clone().lerp(Fu, k).normalize(), s: right.clone().multiplyScalar(side), curl: 0.55 * (1 - k) + 0.08 * k, curlIndex: 0.25 * (1 - k) + 0.05 * k };
+      });
+      headBack = 0.18 * k;
+    }
+    if (M && this.mim.k > 0) {   // mimic: the DJ's hands, mirrored across the plane halfway between their heads
+      const n = V(head.x - M.head.x, 0, head.z - M.head.z); const dist = n.length() || 1; n.divideScalar(dist);
+      const mid = M.head.clone().add(head).multiplyScalar(0.5);
+      const refl = p => p.clone().addScaledVector(n, -2 * p.clone().sub(mid).dot(n)), reflV = v => v.clone().addScaledVector(n, -2 * v.dot(n));
+      const k = ease(this.mim.k);
+      const mh = [M.hands[1], M.hands[0]].map((h, i) => {   // the DJ's right hand mirrors onto his left (hands[0])
+        if (!h) return hands[i];
+        const fw = V(0, 0, -1).applyQuaternion(h.q), sd = V(0, -1, 0).applyQuaternion(h.q);   // grip -z = knuckles, -y = index -> pinky
+        let p = refl(h.p); const off = p.clone().sub(head); if (off.length() > 0.95) p = head.clone().addScaledVector(off.normalize(), 0.95);
+        return { p: hands[i].p.clone().lerp(p, k), f: hands[i].f.clone().lerp(reflV(fw), k).normalize(), s: reflV(sd),
+          curl: 0.2 + 0.8 * (h.grip ?? 0) * k, curlIndex: 0.1 + 0.85 * (h.trig ?? 0) * k };
+      });
+      hands = mh; look = look.clone().lerp(M.head, k);
+    }
+    const d = look.clone().sub(head).normalize();
+    const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.asin(clamp(d.y, -1, 1)) + 0.03 * Math.sin(t * 2.1) + headBack, Math.atan2(-d.x, -d.z), 0, 'YXZ'));
+    try { R.update({ head: { p: head, q }, hands, mic: T ? 0.3 : B && B.t < 1 ? 0.5 : 0, dt }); } catch (e) { if (!this._warned) { this._warned = true; console.warn(e); } }
   }
-  // ---------------------------------------------------------------- the DJ's pokes: draft card and panel (glow within a few cm, a dot where the tip lands)
+  // the camera shot of him while he works (world): in front of his panel, a little to the side, aimed between his head
+  // and the panel, so the panel reads the right way and the club panorama is behind him
+  cutPose() {
+    if (!this.cutOn) return null;
+    this.panel.updateMatrixWorld();
+    const pq = this.panel.getWorldQuaternion(new THREE.Quaternion()), c = this.panel.getWorldPosition(V());
+    const nrm = V(0, 0, 1).applyQuaternion(pq), side = V(1, 0, 0).applyQuaternion(pq), s = this.obj.scale.x;
+    const t = performance.now() / 1000, drift = 0.03 * Math.sin(t * 0.37);
+    const p = c.clone().addScaledVector(nrm, 1.25 * s).addScaledVector(side, (0.42 + drift) * s).add(V(0, 0.2 * s, 0));
+    const aim = c.clone().lerp(this._headW(), 0.4);
+    const m = new THREE.Matrix4().lookAt(p, aim, V(0, 1, 0));
+    return { p, q: new THREE.Quaternion().setFromRotationMatrix(m), fov: 48, center: this._headW() };
+  }
+  // ---------------------------------------------------------------- the DJ's pokes: draft card and panel
   _pokes(tips) {
     let hov = null, best = 1e9, dotP = null, phov = null, pbest = 1e9, pdotP = null;
     this.panel.updateMatrixWorld();
@@ -301,13 +381,13 @@ export class VJDude {
           if (b && l.z < 0.04) hov = b.id;
           if (b && l.z < 0.006 && !this.armed.get(key)) { this.armed.set(key, true); this._press(b.id); }
           if (!b || l.z > 0.03) this.armed.set(key, false);
-          continue;   // the card is in front of the panel's edge: it takes the tip
+          continue;
         }
       }
       const l = this.panel.worldToLocal(t.p.clone());
       const px = (l.x / PANEL.w + 0.5) * PANEL.cw, py = (0.5 - l.y / PANEL.h) * PANEL.ch;
       const inside = px > 0 && px < PANEL.cw && py > 0 && py < PANEL.ch;
-      if (this.djDrag && this.djDrag.st === key) {   // dragging: follow while the tip stays within 2 cm of the face
+      if (this.djDrag && this.djDrag.st === key) {
         if (!inside || l.z > 0.02 || l.z < -0.04) this.djDrag = null;
         else this._djSlide(this.djDrag.id, px);
       }
@@ -327,39 +407,42 @@ export class VJDude {
     };
     place(this.dot, dotP, 1); place(this.pdot, pdotP, 1.3);
   }
-  _ctlAt(px, py) {   // which control is under a canvas point
+  _ctlAt(px, py) {
     for (let i = 0; i < PADS.length; i++) { const [cx, cy] = this._ctlPx(PADS[i]); if (Math.abs(px - cx) < PAD_R.w / 2 && Math.abs(py - cy) < PAD_R.h / 2) return PADS[i]; }
     for (let i = 0; i < TRANSPORT.length; i++) { const [cx, cy] = this._ctlPx(TRANSPORT[i]); if (Math.abs(px - cx) < TR.w / 2 && Math.abs(py - cy) < TR.h / 2) return TRANSPORT[i]; }
     for (const id in SLIDERS) if (Math.abs(py - SLIDERS[id].y) < 26 && px > SL.x0 - 20 && px < SL.x1 + 20) return id;
     if (Math.abs(py - TBAR.y) < 34 && px > TBAR.x0 - 20 && px < TBAR.x1 + 20) return 'tbar';
-    for (let i = 0; i < SECTIONS.length; i++) { if (px > 420 + i * 180 && px < 420 + i * 180 + 168 && py > 22 && py < 80) return 'sec:' + SECTIONS[i]; }
+    for (const k in BPM_BTN) { const [x, y, w, h] = BPM_BTN[k]; if (px > x && px < x + w && py > y && py < y + h) return 'bpm:' + k; }
+    for (let i = 0; i < SECTIONS.length; i++) { if (px > 380 + i * 205 && px < 380 + i * 205 + 195 && py > 22 && py < 80) return 'sec:' + SECTIONS[i]; }
     if (py > ROW.y0 && py < ROW.y0 + ROW.n * ROW.h && px > ROW.x0 && px < ROW.x0 + ROW.w) return 'row:' + Math.floor((py - ROW.y0) / ROW.h);
     if (px > ROW.x0 && px < ROW.x0 + ROW.w && py > ROW.y0 + ROW.n * ROW.h + 8 && py < ROW.y0 + ROW.n * ROW.h + 56) return px < ROW.x0 + ROW.w / 2 ? 'up' : 'down';
     return null;
   }
   _djPress(c, px, st) {
     if (c.startsWith('sec:')) { this.setSection(c.slice(4)); return; }
-    if (c.startsWith('row:')) { const i = this.scroll + +c.slice(4); if (i < this.cues.length) { this.idx = i; this.bars = 0; this.anim = null; this.pDirty = true; } return; }
-    if (c === 'up') { this.scroll = Math.max(0, this.scroll - 4); this.pDirty = true; return; }
-    if (c === 'down') { this.scroll = Math.max(0, Math.min(Math.max(0, this.cues.length - ROW.n), this.scroll + 4)); this.pDirty = true; return; }
+    if (c.startsWith('bpm:')) { this.setBpm(this.bpm + (c === 'bpm:plus' ? 1 : -1)); return; }
+    if (c.startsWith('row:')) { const i = this.scroll + +c.slice(4), q = this.mix.cues[i]; if (q) this.jumpTo(q.bar - (REACH_S + 0.3) * this.bpm / 240); return; }
+    if (c === 'up') { this.scroll = Math.max(0, this.scroll - 6); this._manualScroll = performance.now(); this.pDirty = true; return; }
+    if (c === 'down') { this.scroll = Math.min(Math.max(0, this.mix.cues.length - ROW.n), this.scroll + 6); this._manualScroll = performance.now(); this.pDirty = true; return; }
     if (c === 'auto') { this.setAuto(!this.auto); return; }
     if (c === 'fire') { this.fireNow(); return; }
-    if (c === 'hold') { this.hold = !this.hold; this.pDirty = true; return; }
     if (c === 'skip') { this.skip(); return; }
     if (c === 'back') { this.back(); return; }
-    if (c === 'rec') { this.rec = !this.rec; this.recBars = 0; this.pDirty = true; return; }
-    // a control: the DJ wins over the dude's reach for the same one
-    if (this.anim && this.anim.id === c) { if (!this.anim.fired) { this.idx++; this.bars = 0; } this.anim = null; }
+    if (c === 'cuts') { this.cuts = !this.cuts; if (!this.cuts) this.cut = null; this.save(); this.pDirty = true; return; }
+    if (c === 'newmix') { this.newMix(); return; }
+    // a control: the DJ wins over his reach for the same one; he backs off, hands up
+    if (this.anim && this.anim.kind !== 'back' && this.anim.id === c && !this.anim.fired) this.anim = { kind: 'back', t: 0 };
     const A = this.acts[c]; if (!A) return;
-    if (A.kind === 'pad') { this._fire(c, this._tapValue(c), true); this.flash.set(c, 0.35); }
+    if (A.kind === 'pad') { this._fire(c, this._tapValue(c)); this.flash.set(c, 0.35); }
     else { this.djDrag = { id: c, st }; this._djSlide(c, px); }
   }
   _djSlide(id, px) {
     const A = this.acts[id]; if (!A) return;
+    if (this.anim && this.anim.kind !== 'back' && this.anim.id === id && !this.anim.fired) this.anim = { kind: 'back', t: 0 };
     const k = clamp((px - (id === 'tbar' ? TBAR.x0 : SL.x0)) / ((id === 'tbar' ? TBAR.x1 - TBAR.x0 : SL.x1 - SL.x0)), 0, 1);
     const v = id === 'tbar' ? k : A.min + (A.max - A.min) * k;
     const now = performance.now(); if (this._slideT && now - this._slideT < 90) return; this._slideT = now;
-    this._fire(id, v, true);
+    this._fire(id, v);
   }
   _press(id) {
     if (id === 'send') { const t = this.draft.trim(); if (!t) return; this.clearDraft(); this.onSend && this.onSend(t); }
@@ -368,55 +451,53 @@ export class VJDude {
   }
   // ---------------------------------------------------------------- drawing
   _btn(g, x, y, w, h, label, on, id, col = 'rgba(127,233,255,0.95)') {
-    const hot = this.flash.has(id), hv = this.phover === id, reach = this.anim && this.anim.id === id && !this.anim.fired;
+    const hot = this.flash.has(id), hv = this.phover === id, reach = this.anim && this.anim.kind !== 'back' && this.anim.id === id && !this.anim.fired;
     g.fillStyle = hot ? '#ffffff' : on ? col : 'rgba(80,220,255,0.14)'; this._rr(g, x, y, w, h, 10); g.fill();
     g.strokeStyle = hv ? '#ffffff' : reach ? 'rgba(255,214,90,0.95)' : 'rgba(80,220,255,0.55)'; g.lineWidth = hv || reach ? 4 : 2; this._rr(g, x, y, w, h, 10); g.stroke();
     g.fillStyle = hot || on ? '#021a24' : 'rgba(210,248,255,0.92)'; g.font = `700 ${label.length > 9 ? 20 : 24}px system-ui, sans-serif`; g.textAlign = 'center'; g.fillText(label, x + w / 2, y + h / 2 + 1); g.textAlign = 'left';
   }
   _drawPanel() {
-    const g = this.pg, W = PANEL.cw, H = PANEL.ch;
+    const g = this.pg, W = PANEL.cw, H = PANEL.ch, mx = this.mix;
     g.clearRect(0, 0, W, H); g.textBaseline = 'middle';
     g.fillStyle = 'rgba(6,26,42,0.55)'; this._rr(g, 4, 4, W - 8, H - 8, 26); g.fill();
     g.strokeStyle = 'rgba(80,220,255,0.9)'; g.lineWidth = 4; this._rr(g, 4, 4, W - 8, H - 8, 26); g.stroke();
-    g.fillStyle = '#7fe9ff'; g.font = '700 36px system-ui, sans-serif'; g.fillText('DIRROVJDUDE', 30, 52);
-    SECTIONS.forEach((k, i) => this._btn(g, 420 + i * 180, 24, 168, 54, SEC_NAME[k], this.sec === k, 'sec:' + k));
+    g.fillStyle = '#7fe9ff'; g.font = '700 34px system-ui, sans-serif'; g.fillText('DIRROVJDUDE', 30, 52);
+    const cur = this.secNow;
+    SECTIONS.forEach((k, i) => this._btn(g, 380 + i * 205, 24, 195, 54, SEC_NAME[k], cur === k, 'sec:' + k));
     g.font = '600 24px system-ui, sans-serif'; g.textAlign = 'right'; g.fillStyle = 'rgba(160,230,255,0.85)';
-    g.fillText(this.typing ? 'TYPING…' : this.status || (this.rec ? '● REC' : this.auto ? (this.hold ? 'HOLD' : 'AUTO') : 'MANUAL'), W - 30, 52); g.textAlign = 'left';
-    // bar clock + next cue
-    const bpm = this._bpm(), c = this.next, A = this.anim;
-    g.font = '600 26px system-ui, sans-serif'; g.fillStyle = '#eafcff';
-    g.fillText(`${bpm.toFixed(1)} BPM · BAR ${Math.floor(this.bars) + 1}`, 30, 118);
-    g.textAlign = 'right';
-    const left = c ? Math.max(0, c.gap - this.bars) : 0;
-    g.fillStyle = A && !A.fired ? '#ffd65a' : '#9fe8ff';
-    g.fillText(!c ? SEC_NAME[this.sec] + ' DONE' : A && !A.fired ? 'NOW: ' + this.cueLabel(c) : 'NEXT: ' + this.cueLabel(c) + (this.auto ? `  IN ${left < 1 ? left.toFixed(1) : Math.ceil(left)} BARS` : ''), 650, 118);
-    g.textAlign = 'left';
-    // cue list (scrolls)
-    const cues = this.cues;
-    if (this.idx < this.scroll) this.scroll = this.idx; if (this.idx >= this.scroll + ROW.n) this.scroll = this.idx - ROW.n + 1;
+    g.fillText(this.typing ? 'TYPING…' : this.mim.on ? 'MIMIC' : this.status || (this.auto ? 'AUTO' : 'PAUSED'), W - 30, 52); g.textAlign = 'left';
+    // master BPM and the 2-hour clock
+    this._btn(g, ...BPM_BTN.minus, '−', false, 'bpm:minus'); this._btn(g, ...BPM_BTN.plus, '+', false, 'bpm:plus');
+    g.font = '700 30px system-ui, sans-serif'; g.fillStyle = '#eafcff'; g.textAlign = 'center'; g.fillText(`${this.bpm} BPM`, 161, 118); g.textAlign = 'left';
+    g.font = '600 26px system-ui, sans-serif'; g.fillStyle = '#9fe8ff';
+    g.fillText(`${this.clock(this.pos)} / ${this.clock(mx.bars)} · BAR ${Math.floor(this.pos) + 1}`, 304, 118);
+    const c = this.next, A = this.anim && this.anim.kind !== 'back' ? this.anim : null;
+    const left = c ? Math.max(0, c.bar - this.pos) : 0;
+    g.font = '600 24px system-ui, sans-serif'; g.fillStyle = A && !A.fired ? '#ffd65a' : 'rgba(200,240,255,0.85)';
+    g.fillText(A && !A.fired ? 'NOW: ' + this.cueLabel(A.cue) : c ? 'NEXT: ' + this.cueLabel(c) + (this.auto ? `  IN ${left < 1 ? left.toFixed(1) : Math.ceil(left)} BARS` : '') : 'END OF THE MIX: LOOPING TO THE START', 30, 168);
+    // the mix list (follows the playhead unless the DJ just scrolled)
+    const cues = mx.cues;
+    if (!(this._manualScroll && performance.now() - this._manualScroll < 8000)) this.scroll = clamp(this.idx - 2, 0, Math.max(0, cues.length - ROW.n));
     for (let r = 0; r < ROW.n; r++) {
       const i = this.scroll + r, y = ROW.y0 + r * ROW.h; if (i >= cues.length) break;
-      const cur = i === this.idx, done = i < this.idx, hv = this.phover === 'row:' + r;
-      g.fillStyle = cur ? 'rgba(255,214,90,0.22)' : 'rgba(0,0,0,0.25)'; this._rr(g, ROW.x0, y + 3, ROW.w, ROW.h - 6, 8); g.fill();
-      if (cur || hv) { g.strokeStyle = hv ? '#fff' : 'rgba(255,214,90,0.9)'; g.lineWidth = 2; this._rr(g, ROW.x0, y + 3, ROW.w, ROW.h - 6, 8); g.stroke(); }
-      g.font = '600 22px system-ui, sans-serif'; g.fillStyle = done ? 'rgba(160,200,210,0.45)' : 'rgba(160,230,255,0.85)';
-      g.fillText(`+${cues[i].gap}`, ROW.x0 + 14, y + ROW.h / 2);
-      g.fillStyle = done ? 'rgba(200,230,240,0.45)' : '#eafcff'; g.font = '600 26px system-ui, sans-serif';
-      g.fillText(this.cueLabel(cues[i]), ROW.x0 + 90, y + ROW.h / 2);
+      const isNext = i === this.idx, done = i < this.idx, hv = this.phover === 'row:' + r;
+      g.fillStyle = isNext ? 'rgba(255,214,90,0.22)' : 'rgba(0,0,0,0.25)'; this._rr(g, ROW.x0, y + 3, ROW.w, ROW.h - 6, 8); g.fill();
+      if (isNext || hv) { g.strokeStyle = hv ? '#fff' : 'rgba(255,214,90,0.9)'; g.lineWidth = 2; this._rr(g, ROW.x0, y + 3, ROW.w, ROW.h - 6, 8); g.stroke(); }
+      g.font = '600 21px system-ui, sans-serif'; g.fillStyle = done ? 'rgba(160,200,210,0.45)' : 'rgba(160,230,255,0.85)';
+      g.fillText(this.clock(cues[i].bar), ROW.x0 + 14, y + ROW.h / 2);
+      g.fillStyle = done ? 'rgba(200,230,240,0.45)' : '#eafcff'; g.font = '600 25px system-ui, sans-serif';
+      g.fillText(this.cueLabel(cues[i]), ROW.x0 + 130, y + ROW.h / 2);
     }
     const ly = ROW.y0 + ROW.n * ROW.h + 8;
     this._btn(g, ROW.x0, ly, ROW.w / 2 - 4, 46, '▲', false, 'up'); this._btn(g, ROW.x0 + ROW.w / 2 + 4, ly, ROW.w / 2 - 4, 46, '▼', false, 'down');
-    g.font = '500 20px system-ui, sans-serif'; g.fillStyle = 'rgba(160,230,255,0.6)'; g.fillText(`${Math.min(this.idx, cues.length)} / ${cues.length} CUES · +n = bars after the one before`, ROW.x0, 168);
     // transport
-    const TL = { auto: 'AUTO', fire: 'FIRE NOW', hold: 'HOLD', skip: 'SKIP', back: 'BACK', rec: '● REC' };
-    TRANSPORT.forEach((id, i) => this._btn(g, TR.x0 + i * (TR.w + TR.g), TR.y, TR.w, TR.h, TL[id], id === 'auto' ? this.auto : id === 'hold' ? this.hold : id === 'rec' ? this.rec : false, id, id === 'rec' ? '#ff5a5a' : id === 'auto' ? '#4be38a' : undefined));
-    // pads
+    const TL = { auto: 'AUTO', fire: 'FIRE NOW', skip: 'SKIP', back: 'BACK', cuts: 'CUTS', newmix: 'NEW MIX' };
+    TRANSPORT.forEach((id, i) => this._btn(g, TR.x0 + i * (TR.w + TR.g), TR.y, TR.w, TR.h, TL[id], id === 'auto' ? this.auto : id === 'cuts' ? this.cuts : false, id, id === 'auto' ? '#4be38a' : undefined));
     PADS.forEach((id, i) => {
       const col = i % 4, row = Math.floor(i / 4), x = PAD_R.x0 + col * (PAD_R.w + PAD_R.gx), y = PAD_R.y0 + row * (PAD_R.h + PAD_R.gy);
       const Ac = this.acts[id]; let on = false; try { on = Ac && Ac.lit ? !!Ac.lit() : false; } catch {}
       this._btn(g, x, y, PAD_R.w, PAD_R.h, Ac ? Ac.short || Ac.label : id.toUpperCase(), on, id);
     });
-    // sliders
     for (const id in SLIDERS) {
       const Ac = this.acts[id]; if (!Ac) continue;
       const y = SLIDERS[id].y, v = A && A.id === id && A.cur != null ? A.cur : this._val(id), k = this._norm(id, v), x = SL.x0 + (SL.x1 - SL.x0) * k;
@@ -427,7 +508,6 @@ export class VJDude {
       g.fillStyle = hv ? '#ffffff' : '#bff4ff'; g.beginPath(); g.arc(x, y, hv ? 20 : 16, 0, Math.PI * 2); g.fill();
       g.fillStyle = '#021a24'; g.font = '700 16px system-ui, sans-serif'; g.textAlign = 'center'; g.fillText(Ac.fmt ? Ac.fmt(v) : Math.round(v), x, y + 1); g.textAlign = 'left';
     }
-    // T-bar (the DirroVJ desk's A / B when linked)
     { const At = this.acts.tbar, y = TBAR.y, v = A && A.id === 'tbar' && A.cur != null ? A.cur : clamp(+this._val('tbar') || 0, 0, 1), x = TBAR.x0 + (TBAR.x1 - TBAR.x0) * v;
       const ok = !At || !At.ready || At.ready();
       g.font = '700 26px system-ui, sans-serif'; g.fillStyle = ok ? '#eafcff' : 'rgba(160,200,210,0.5)'; g.fillText('A', TBAR.x0 - 48, y); g.fillText('B', TBAR.x1 + 18, y);
@@ -437,7 +517,6 @@ export class VJDude {
       const hv = this.phover === 'tbar' || (A && A.id === 'tbar');
       g.fillStyle = hv ? '#ffffff' : '#dfe6ee'; this._rr(g, x - 16, y - 34, 32, 68, 8); g.fill();
       g.fillStyle = '#556'; g.fillRect(x - 2, y - 26, 4, 52); }
-    // message field + keyboard (SAY)
     g.fillStyle = 'rgba(0,0,0,0.35)'; this._rr(g, 30, 632, W - 60, 62, 12); g.fill();
     g.strokeStyle = 'rgba(80,220,255,0.45)'; g.lineWidth = 2; this._rr(g, 30, 632, W - 60, 62, 12); g.stroke();
     g.font = '600 32px system-ui, sans-serif'; g.fillStyle = '#eafcff';
@@ -488,4 +567,4 @@ export class VJDude {
   }
   _rr(g, x, y, w, h, r) { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); }
 }
-export { HOLD_MS };
+export { HOLD_MS, buildMix };
