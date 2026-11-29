@@ -86,7 +86,7 @@ export class VJDude {
     this.onSend = null; this.onDrop = null;
     // the mix
     this.bpms = { sundowner: 124, night: 124, late: 140 }; this.seed = 1; this.pos = 0;   // pos = seconds into the 2-hour mix
-    this._side = -1; this._djSide = 1; this.bph = 0; this._kick = 0;   // #889 _side -1: the canvas is mirrored on the panel, his side reads it this.auto = true; this.cuts = true; this.scroll = 0;
+    this._side = -1; this._djSide = 1; this.bph = 0; this._kick = 0; this._gest = { kind: 'rest', beat: 0 }; this._free = [0, 0]; this._pump = [0, 0];   // #890 idle fist pumps   // #889 _side -1: the canvas is mirrored on the panel, his side reads it this.auto = true; this.cuts = true; this.scroll = 0;
     this.anim = null;   // his reach { cue, id, kind, t, lead, v0, v1, fired } or a back-off { kind: 'back', t }
     this.djDrag = null; this.flash = new Map();
     this.cut = null;    // { until } while the camera should be on him
@@ -350,7 +350,36 @@ export class VJDude {
     };
     let hands = [hand([this._vx(PANEL.cw * 0.70), KB.y0 + 70], 0, 0.06), hand([this._vx(PANEL.cw * 0.30), KB.y0 + 70], 1, 0.06)];   // rest: _vx here and in hand() cancel, so the arms never cross
     hands.forEach((h, i) => h.p.y += 0.006 * Math.sin(t * 1.3 + i) - 0.012 * amp * dip);
-    if (work) { const hi = this._vx(work[0]) < PANEL.cw / 2 ? 1 : 0; hands[hi] = hand(work, hi, lift); hands[hi].curlIndex = 0.05; }
+    let hi = -1;
+    if (work) { hi = this._vx(work[0]) < PANEL.cw / 2 ? 1 : 0; hands[hi] = hand(work, hi, lift); hands[hi].curlIndex = 0.05; }
+    // #890 a hand he isn't working with: down by his side at hip height, or fist-pumping up to chest height on the beat.
+    // Every 8 beats he picks again: rest, left, right or both (never the same twice running). While typing both stay on the keys.
+    {
+      const bn = Math.floor(this.bph);
+      if (bn - this._gest.beat >= 8 || bn < this._gest.beat) {
+        const opts = ['rest', 'left', 'right', 'both'].filter(k => k !== this._gest.kind);
+        this._gest = { kind: opts[Math.floor(Math.random() * opts.length)], beat: bn };
+      }
+      const g = this._gest.kind, up = V(0, 1, 0), fwd = toDude.clone().negate().setY(0).normalize(), back = fwd.clone().negate(), gr = fwd.clone().cross(up).normalize();   // his right, square to the way he faces the desk
+      const punch = Math.pow(dip, 1.5);
+      for (let i = 0; i < 2; i++) {
+        const free = !T && i !== hi && !B;
+        this._free[i] += ((free ? 1 : 0) - this._free[i]) * Math.min(1, dt * 6);
+        const pumping = free && (g === 'both' || (g === 'left' && i === 0) || (g === 'right' && i === 1));
+        this._pump[i] += ((pumping ? 1 : 0) - this._pump[i]) * Math.min(1, dt * 4);
+        const w = ease(clamp(this._free[i], 0, 1)); if (w < 0.001) continue;
+        const sd = i ? 1 : -1, pk = ease(clamp(this._pump[i], 0, 1));
+        const hip = head.clone().addScaledVector(gr, sd * 0.24).addScaledVector(up, -0.74 + 0.01 * Math.sin(t * 1.1 + i)).addScaledVector(fwd, 0.04);
+        const low = head.clone().addScaledVector(gr, sd * 0.2).addScaledVector(up, -0.52).addScaledVector(fwd, 0.22);   // fist drawn back
+        const top = head.clone().addScaledVector(gr, sd * 0.17).addScaledVector(up, -0.3).addScaledVector(fwd, 0.34);   // chest height, out front
+        const pp = low.clone().lerp(top, punch);
+        const fRest = V(0, -1, 0), fPump = up.clone().multiplyScalar(0.8).addScaledVector(fwd, 0.6).normalize();
+        const P = hip.lerp(pp, pk), Fd = fRest.lerp(fPump, pk).normalize();
+        const h = hands[i];
+        hands[i] = { p: h.p.clone().lerp(P, w), f: h.f.clone().lerp(Fd, w).normalize(), s: h.s.clone().lerp(back, w).normalize(),
+          curl: h.curl + ((0.35 + 0.65 * pk) - h.curl) * w, curlIndex: (h.curlIndex ?? 0.25) + ((0.3 + 0.7 * pk) - (h.curlIndex ?? 0.25)) * w };
+      }
+    }
     let look = work ? this._panelPt(this._vx(work[0]), work[1], 0) : this.panel.localToWorld(V(0, 0.02, 0)), headBack = 0;
     if (B) {   // the DJ beat him to it: hands up and back, in line with both sides of his head, then down again
       const k = B.t < 0.22 ? ease(B.t / 0.22) : B.t < 1.05 ? 1 : 1 - ease(clamp((B.t - 1.05) / 0.55, 0, 1));
