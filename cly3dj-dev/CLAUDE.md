@@ -3626,3 +3626,6 @@ Both BEAT 1 buttons are gone for good (owner: not coming back; deck B's slot is 
 ## #891 DirroVJdude: speed-bag rolls instead of straight pumps, fists palms down (owner, 29 Nov)
 - Owner: pumps should be like a boxer working a speed bag, bigger circles; the fist was twisted the wrong way. Now each pumping fist rolls a forward circle (over the top, out front on the beat, down, back), radius 14 cm, centred at chest height 22 cm in front of him and 13 cm off centre, one circle a beat; with BOTH the fists roll half a turn apart. Fist: knuckles forward, palm down (index -> pinky across his body, was vertical with the palm sideways). Hanging hands at the hip keep palm-to-thigh. Choice of REST / LEFT / RIGHT / BOTH every 8 beats unchanged.
 - sw.js v357. PC pane: close-ups from the side and front show a palm-down fist rolling. Not tried on the Quest.
+
+## #892 DirroVJdude: smaller speed-bag rolls, at the upper chest (owner, 29 Nov)
+- Roll radius 14 -> 8 cm; circle centre head - 0.26 m (was - 0.34), 0.17 m in front (was 0.22), 0.11 m off centre (was 0.13). sw.js v358.

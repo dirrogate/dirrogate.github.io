@@ -371,8 +371,8 @@ export class VJDude {
         const hip = head.clone().addScaledVector(gr, sd * 0.24).addScaledVector(up, -0.74 + 0.01 * Math.sin(t * 1.1 + i)).addScaledVector(fwd, 0.04);
         // #891 speed-bag rolls: each fist circles forward (over the top, out to the front on the beat, down, back) in the
         // plane he faces, palms down; with both hands the fists roll half a turn apart, one circle a beat
-        const a = -2 * Math.PI * (ph + (g === 'both' && i === 0 ? 0.5 : 0)), R = 0.14;
-        const ctr = head.clone().addScaledVector(gr, sd * 0.13).addScaledVector(up, -0.34).addScaledVector(fwd, 0.22);   // kept clear of the desk
+        const a = -2 * Math.PI * (ph + (g === 'both' && i === 0 ? 0.5 : 0)), R = 0.08;   // #892 smaller
+        const ctr = head.clone().addScaledVector(gr, sd * 0.11).addScaledVector(up, -0.26).addScaledVector(fwd, 0.17);   // #892 upper chest, close in   // kept clear of the desk
         const pp = ctr.addScaledVector(fwd, R * Math.cos(a)).addScaledVector(up, R * Math.sin(a));
         const fRest = V(0, -1, 0), fPump = fwd.clone().addScaledVector(up, 0.15 + 0.3 * Math.sin(a)).normalize();
         const P = hip.lerp(pp, pk), Fd = fRest.lerp(fPump, pk).normalize();
