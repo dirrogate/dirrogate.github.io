@@ -157,6 +157,11 @@ export class DirroHost {
       this._skyBusy = SK.id; let d = ''; for (const q of [0.8, 0.65, 0.5, 0.35]) { d = SK.cv.toDataURL('image/jpeg', q); if (d.length < 60000) break; }
       if (d.length < 60000) { this._send({ k: 'i', id: SK.id, d }); this.imgSent.add(SK.id); this.cfgKey = ''; } this._skyBusy = '';
     }
+    const DP = this.env.getDomePic && this.env.getDomePic();   // #875 the dome's picture for the phones' WINDOW portals
+    if (DP && DP.cv && DP.id && !this.imgSent.has(DP.id)) {
+      let d = ''; for (const q of [0.82, 0.7, 0.55, 0.4]) { d = DP.cv.toDataURL('image/jpeg', q); if (d.length < 60000) break; }
+      if (d.length < 60000) { this._send({ k: 'i', id: DP.id, d }); this.imgSent.add(DP.id); this.cfgKey = ''; this.cfgT = 0; }
+    }
     const L = this.env.getLed && this.env.getLed();   // #434 the LED wall's current picture, if it shows one
     if (L && L.img && L.file && L.name) { if (L.name !== this.imgName) { this.imgName = L.name; this._sendImg(L.file, L.name); } }
     else if (this.imgName) { this.imgName = ''; this.imgId = ''; }
@@ -164,7 +169,7 @@ export class DirroHost {
     if (q && q.lp && !this.imgSent.has(q.lp)) { const d = this.env.loopData && this.env.loopData(q.lp); if (d) { this._send({ k: 'i', id: q.lp, d }); this.imgSent.add(q.lp); } }   // a GRAB LOOP sheet, once
     if (this.wall.src === 'tv') this._sendFrame(now, this.env.tvCanvas && this.env.tvCanvas());
     else if (this.wall.src === 'follow' && q && FRAME_M.has(q.m)) this._sendFrame(now, this.env.wallFrame && this.env.wallFrame());
-    const W = this.wall, cfg = { k: 'c', scroll, np: np.a || '', img: this.imgSent.has(this.imgId) ? this.imgId : '', wall: { src: W.src, cols: q && q.m === 'mandel' ? 160 : W.cols, fill: W.fill, glow: W.glow, q: q ? { ...q, lp: this.imgSent.has(q.lp) ? q.lp : '' } : null }, sky: this.env.skyDomeState ? this.env.skyDomeState() : null, portals: this.env.portalState ? this.env.portalState() : null, holo: this.holo.map(x => x.t), hdc: this.hdc, bcn: this.bcn.L && this.bcn.R ? this.bcn : null, ha: this.env.handFit ? this.env.handFit() : null }, key = JSON.stringify(cfg);   // #861/#862 + synced SkyDome & WINDOW Portals
+    const W = this.wall, cfg = { k: 'c', scroll, np: np.a || '', img: this.imgSent.has(this.imgId) ? this.imgId : '', wall: { src: W.src, cols: q && q.m === 'mandel' ? 160 : W.cols, fill: W.fill, glow: W.glow, q: q ? { ...q, lp: this.imgSent.has(q.lp) ? q.lp : '' } : null }, sky: this.env.skyDomeState ? this.env.skyDomeState(this.imgSent) : null, portals: this.env.portalState ? this.env.portalState() : null, holo: this.holo.map(x => x.t), hdc: this.hdc, bcn: this.bcn.L && this.bcn.R ? this.bcn : null, ha: this.env.handFit ? this.env.handFit() : null }, key = JSON.stringify(cfg);   // #861/#862 + synced SkyDome & WINDOW Portals
     if ((key !== this.cfgKey && now - this.cfgT > CFG_MS) || now - this.cfgSent > CFG_FORCE_MS) { this.cfgKey = key; this.cfgT = this.cfgSent = now; this.ws.send(key); this._rateB += key.length; }
     if (now - this.sendT < SEND_MS) return;
     this.sendT = now;

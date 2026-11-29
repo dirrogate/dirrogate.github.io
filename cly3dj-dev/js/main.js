@@ -1713,6 +1713,24 @@ function domeLightTick() {
   applyArLook(); applySkyTurn();
 }
 setInterval(domeLightTick, 1500);
+// #875 the dome's picture for the Dirrogram phones' WINDOW portals: one 512 x 256 equirect frame (EAC unfolded), sent
+// once and again every DOME LIGHT interval (at least 30 s; ONCE = once) for a video pano, never before its FROM point
+let domePic = null, domePicKey = '', domePicN = 0;
+function domePicTick() {
+  if (!dirro || !dirro.on || !dome.on || !skybox.tex || skybox.isGen || (skydome && skydome.active)) return;
+  const vid = skybox.tex.isVideoTexture ? skybox.tex.image : null;
+  if (vid && (vid.readyState < 2 || !vid.videoWidth || vid.currentTime < vStartOf(vid._vname) - 0.05)) return;
+  const sec = settings.domeLightSec ?? 30, once = !vid || !sec;
+  const k = skybox.tex.uuid + '|' + (dome.eac ? 1 : 0) + '|' + skybox.layout + (once ? '' : '|' + Math.floor(performance.now() / (Math.max(30, sec) * 1000)));
+  if (k === domePicKey) return; domePicKey = k;
+  try {
+    let c = vid ? leftEyeCanvas(vid, skybox.layout, skybox.swap, 1024) : (skybox.lightStill || leftEyeCanvas(skybox.tex.image, skybox.layout, skybox.swap, 1024));
+    if (dome.eac) c = eacToEqui(c, 512);
+    const o = document.createElement('canvas'); o.width = 512; o.height = 256; o.getContext('2d').drawImage(c, 0, 0, 512, 256);
+    domePic = { cv: o, id: 'dp' + (++domePicN) + Date.now().toString(36) };
+  } catch (e) { console.warn('dome picture', e); domePicKey = ''; }
+}
+setInterval(domePicTick, 1500);
 let keyFade = null;
 function fadeKeyLight(to, ms) {   // #834 the key light's direction and colour follow the faded dome light
   if (keyFade) clearInterval(keyFade);
@@ -11622,7 +11640,8 @@ function frameBody() {
 // #427 DIRROGRAM: the show to the audience phones through the relay (dirro-host.js)
 if (!CAMERA_ROLE) dirro = new DirroHost({ renderer, rig, camera, getXr: () => xr, handFit: () => (xr ? xr.handFit : null),   // #469 getBeat: () => tapBeat() || beat, tapBpm: () => (wtapOn() ? 60000 / wtap.iv : 0), laser, micLevel, nowPlaying: dirroNow,
   scrollText: () => (scroller && scroller.on ? scroller.text : ''),
-  skyDomeState: () => (skydome && skydome.active && dome.on) ? { on: 1, w: skydome.S.world, m: skydome.S.monolith ? 1 : 0, my: Math.round((skydome.S.monolithY || 0) * 100) / 100, gr: skydome.S.grade, h: Math.round(skydome.S.haze * 100) / 100, cyc: skydome.S.cycle, sp: skydome.S.speed, bs: Math.round((skydome.S.bodySize || 1) * 100) / 100, ph: Math.round(skydome.S.phase * 100) / 100 } : null,
+  getDomePic: () => (dome.on && domePic && !(skydome && skydome.active)) ? domePic : null,   // #875
+  skyDomeState: sent => (dome.on && domePic && !(skydome && skydome.active)) ? ((!sent || sent.has(domePic.id)) ? { on: 1, pano: domePic.id, t: Math.round(skybox.group.rotation.y * 1000) / 1000 } : null) : (skydome && skydome.active && dome.on) ? { on: 1, t: Math.round(skybox.group.rotation.y * 1000) / 1000, w: skydome.S.world, m: skydome.S.monolith ? 1 : 0, my: Math.round((skydome.S.monolithY || 0) * 100) / 100, gr: skydome.S.grade, h: Math.round(skydome.S.haze * 100) / 100, cyc: skydome.S.cycle, sp: skydome.S.speed, bs: Math.round((skydome.S.bodySize || 1) * 100) / 100, ph: Math.round(skydome.S.phase * 100) / 100 } : null,
   portalState: () => {
     if (!portals || !portals.on) return null;
     const list = portals.active().filter(f => f.kind && f.kind[0] === 'p').map(f => ({

@@ -63,6 +63,8 @@ const phoneSkyMat = new THREE.ShaderMaterial({
   side: THREE.BackSide, transparent: true, depthWrite: false, toneMapped: false,
   uniforms: {
     uMap:   { value: phoneSky.texture },
+    uPrev:  { value: phoneSky.texture },
+    uFade:  { value: 1 },
     uAlpha: { value: 0.55 },
     pInv:   { value: Array.from({ length: MAX_GP }, () => new THREE.Matrix4()) },
     pHalf:  { value: Array.from({ length: MAX_GP }, () => new THREE.Vector2(0.5, 0.5)) },
@@ -72,10 +74,11 @@ const phoneSkyMat = new THREE.ShaderMaterial({
   vertexShader: `varying vec3 vDir; varying vec3 vWP;
     void main() { vDir = position; vec4 wp = modelMatrix * vec4(position, 1.0); vWP = wp.xyz; gl_Position = projectionMatrix * viewMatrix * wp; }`,
   fragmentShader: `precision highp float;
-    uniform sampler2D uMap; uniform float uAlpha;
+    uniform sampler2D uMap; uniform sampler2D uPrev; uniform float uFade; uniform float uAlpha;
     uniform mat4 pInv[${MAX_GP}]; uniform vec2 pHalf[${MAX_GP}]; uniform vec2 pR[${MAX_GP}]; uniform int pN;
     varying vec3 vDir; varying vec3 vWP;
     void main() {
+      if (pN == 0 && uAlpha < 0.01) discard;
       if (pN > 0) {
         bool hit = false;
         for (int i = 0; i < ${MAX_GP}; i++) {
@@ -92,7 +95,7 @@ const phoneSkyMat = new THREE.ShaderMaterial({
       }
       vec3 dir = normalize(vDir);
       vec2 uv = vec2(1.0 - fract(atan(dir.z, -dir.x) / 6.28318530718), 0.5 + asin(clamp(dir.y, -1.0, 1.0)) / 3.14159265359);
-      vec3 c = texture2D(uMap, uv).rgb;
+      vec3 c = mix(texture2D(uPrev, uv).rgb, texture2D(uMap, uv).rgb, uFade);   // #875 the dome picture fades over
       gl_FragColor = vec4(c, pN > 0 ? 1.0 : uAlpha);
       #include <colorspace_fragment>
     }`,
@@ -100,6 +103,18 @@ const phoneSkyMat = new THREE.ShaderMaterial({
 const phoneSkyMesh = new THREE.Mesh(new THREE.SphereGeometry(42, 32, 16), phoneSkyMat);
 phoneSkyMesh.visible = false; phoneSkyMesh.renderOrder = -10; phoneSkyMesh.frustumCulled = false;
 scene.add(phoneSkyMesh);
+// #875 the Quest's dome picture (a still or video pano: 512 x 256, renewed every DOME LIGHT interval) and the frames' root.
+// Frames come in the Quest's rig space: turned to the stage like the beacons (x, z flipped); with a plain AIM the stage
+// origin is the DJ, so the root is moved back by the DJ's head (the rig origin is not where the DJ stands).
+const PSK = { pic: null, want: '', yaw: 0, root: new THREE.Group() };
+PSK.root.rotation.y = Math.PI;   // added to the stage on first use (the stage is made further down)
+const _flipY = new THREE.Quaternion().setFromAxisAngle(V(0, 1, 0), Math.PI), _skyQ = new THREE.Quaternion();
+function domePicIn(id, im) {
+  const t = new THREE.Texture(im); t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = true;
+  const U = phoneSkyMat.uniforms, old = PSK.pic;
+  U.uPrev.value = old || t; U.uMap.value = t; U.uFade.value = old ? 0 : 1; PSK.pic = t;
+  if (old) setTimeout(() => { if (U.uPrev.value === old) U.uPrev.value = t; old.dispose(); }, 1800);
+}
 
 // Procedural thin dark-gunmetal bevel frames for synced WINDOW / Skylight portals (0 KB external assets!)
 const portalBevelMat = new THREE.MeshStandardMaterial({ color: 0x1c2028, roughness: 0.45, metalness: 0.72 });
@@ -132,7 +147,8 @@ function syncPortalFrames(list) {
     const m = new THREE.Mesh(buildBevelGeo(it.hx, it.hy, it.r || 0.12, !!it.d), portalBevelMat);
     m.position.fromArray(it.p); m.quaternion.fromArray(it.q);
     m.userData = { hx: it.hx, hy: it.hy, rt: it.r || 0.12, rb: it.d ? 0 : (it.r || 0.12) };
-    stage.add(m);
+    if (!PSK.root.parent) stage.add(PSK.root);
+    PSK.root.add(m);
     portalFrames.push(m);
   });
   phoneSkyMat.uniforms.pN.value = portalFrames.length;
@@ -723,6 +739,10 @@ function netMsg(m, now) {
   if (m.k === 'smsok') { toast('Sent! It goes up if the DJ picks it.'); return; }   // #435
   if (m.k === 'smsw') { toast(`One message every 3 minutes: next one in ${m.s >= 60 ? Math.floor(m.s / 60) + ' min ' + (m.s % 60) + ' s' : m.s + ' s'}`); return; }
   if (m.k === 'pong') { const r = now - m.c; NET.rtt = NET.rtt ? NET.rtt + (r - NET.rtt) * 0.25 : r; return; }
+  if (m.k === 'i' && m.id && m.d && m.id.startsWith('dp')) {   // #875 the dome picture
+    if (PSK.pic && PSK.pic.userData.id === m.id) return;
+    const im = new Image(); im.onload = () => { domePicIn(m.id, im); PSK.pic.userData.id = m.id; }; im.src = m.d; return;
+  }
   if (m.k === 'i' && m.id && m.d) {   // #434 a picture from the Quest's LED wall (kept, the last 8)
     if (NET.imgs.has(m.id)) return;
     const im = new Image(); im.onload = () => { const t = new THREE.Texture(im); t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = true; NET.imgs.set(m.id, t);
@@ -737,7 +757,9 @@ function netMsg(m, now) {
     if (pJson !== liveCfg._pJson) { liveCfg._pJson = pJson; liveCfg.portals = m.portals || null; syncPortalFrames(liveCfg.portals); }
     if (liveCfg.sky && liveCfg.sky.on) {
       const sk = liveCfg.sky;
-      phoneSky.active = true;
+      PSK.yaw = sk.t || 0;
+      if (sk.pano) { phoneSky.active = false; phoneSkyMesh.visible = !!PSK.pic; } else {
+      phoneSky.active = true; if (PSK.pic) { const U = phoneSkyMat.uniforms; U.uMap.value = U.uPrev.value = phoneSky.texture; U.uFade.value = 1; PSK.pic.dispose(); PSK.pic = null; }
       if (sk.w && sk.w !== phoneSky.S.world) phoneSky.setWorld(sk.w, true);
       if (sk.m != null) phoneSky.set('monolith', !!sk.m);
       if (sk.my != null) phoneSky.set('monolithY', sk.my);
@@ -747,7 +769,7 @@ function netMsg(m, now) {
       if (sk.sp) phoneSky.set('speed', sk.sp);
       if (sk.bs != null) phoneSky.set('bodySize', sk.bs);
       if (sk.ph != null) phoneSky.set('phase', sk.ph);
-      phoneSkyMesh.visible = true;
+      phoneSkyMesh.visible = true; }
     } else {
       phoneSky.active = false;
       phoneSkyMesh.visible = false;
@@ -937,10 +959,13 @@ function frame() {
     robotStep(now, dt, T);
     holoStep(now);   // #575
     netLaser(now); laser.tick(dt, beat, camera.getWorldPosition(_t));
-    if (phoneSky.active && phoneSkyMesh.visible) {
+    if (liveCfg.sky && liveCfg.sky.pano && PSK.pic) phoneSkyMesh.visible = true;
+    { const h = BCN.fix ? null : djHead(); PSK.root.position.set(h ? h.x : 0, 0, h ? h.z : 0); }   // AIM: the stage origin is the DJ
+    if (phoneSkyMesh.visible && (phoneSky.active || PSK.pic)) {
       phoneSkyMesh.position.copy(stage.position);
-      phoneSkyMesh.quaternion.copy(stage.quaternion);
-      phoneSkyMat.uniforms.uAlpha.value = bgMat.uniforms.uOn.value > 0.5 ? 0.45 : 0.96;
+      phoneSkyMesh.quaternion.copy(stage.quaternion).multiply(_flipY).multiply(_skyQ.setFromAxisAngle(_t.set(0, 1, 0), PSK.yaw));   // the Quest's rig frame + the dome's turn
+      phoneSkyMat.uniforms.uAlpha.value = bgMat.uniforms.uOn.value > 0.5 ? 0 : 0.96;   // #875 over the camera: only through WINDOW frames (was a faint overlay)
+      { const U = phoneSkyMat.uniforms; if (U.uFade.value < 1) U.uFade.value = Math.min(1, U.uFade.value + dt / 1.5); }
       const nP = portalFrames.length;
       phoneSkyMat.uniforms.pN.value = nP;
       for (let i = 0; i < nP; i++) {
@@ -950,7 +975,7 @@ function frame() {
         phoneSkyMat.uniforms.pHalf.value[i].set(pf.userData.hx, pf.userData.hy);
         phoneSkyMat.uniforms.pR.value[i].set(pf.userData.rt, pf.userData.rb);
       }
-      phoneSky.tick(dt, { bpm: S.bpm || 124, bassPulse: beat.kick || 0, camH: 1.5, visible: true });
+      if (phoneSky.active) phoneSky.tick(dt, { bpm: S.bpm || 124, bassPulse: beat.kick || 0, camH: 1.5, visible: true });
     }
   }
   renderer.clear(); renderer.render(bgScene, bgCam); renderer.clearDepth(); renderer.render(scene, camera);
@@ -1164,7 +1189,7 @@ $('go').onclick = async () => {
 drawCaption(); drawPromo(); drawScroller(); resize();
 buildBooth().then(() => robotReady).then(() => { window.__dirroReady = true; });
 renderer.setAnimationLoop(frame);
-window.dirro = { HD, holoCfg, /* #575 */ get wfx() { return wfx; }, wallFx, /* #439 */ BCN, bcnSolve, bcnStage, liveCfg, rec, recStart, recStop, NET, people, setPeople, S, stage, booth, robot, laser, camera, scene, renderer, place, feedPose, live, beat, wall, scroller, set aim(v) { aimF = v; place(); }, get yaw() { return yaw; }, set yaw(v) { yaw = v; }, set pitch(v) { pitch = v; } };
+window.dirro = { netMsg, PSK, portalFrames, syncPortalFrames, domePicIn, phoneSkyMesh, phoneSkyMat, HD, holoCfg, /* #575 */ get wfx() { return wfx; }, wallFx, /* #439 */ BCN, bcnSolve, bcnStage, liveCfg, rec, recStart, recStop, NET, people, setPeople, S, stage, booth, robot, laser, camera, scene, renderer, place, feedPose, live, beat, wall, scroller, set aim(v) { aimF = v; place(); }, get yaw() { return yaw; }, set yaw(v) { yaw = v; }, set pitch(v) { pitch = v; } };
 
 // ---------------------------------------------------------------- #524 ⭐ in DirroComics (STAR IN IT)
 // The guest makes a card (photo from this view, comic name, genre, up to two lines of their own), confirms age and the terms,
