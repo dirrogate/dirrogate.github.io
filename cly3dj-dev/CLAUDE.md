@@ -3629,3 +3629,10 @@ Both BEAT 1 buttons are gone for good (owner: not coming back; deck B's slot is 
 
 ## #892 DirroVJdude: smaller speed-bag rolls, at the upper chest (owner, 29 Nov)
 - Roll radius 14 -> 8 cm; circle centre head - 0.26 m (was - 0.34), 0.17 m in front (was 0.22), 0.11 m off centre (was 0.13). sw.js v358.
+
+## #893 DirroVJdude MOVE REC: record your head + both controllers, he plays it back as his move (owner, 29 Nov)
+- His desk, left of the keyboard: ● REC MOVE (tap: 3-2-1, then 10 s; tap again to stop early, 2 s minimum), six numbered chips (a recorded move each; tap = on / off in his rotation, and starts it now), a line with the count. Right of the keyboard: MOVES ON / OFF, DEL LAST (tap twice). Mimic is off while recording.
+- Recorded at 60 Hz in your own frame (your head at the start = origin, your facing = forward): head position + turn, both grips' position + turn, grip and trigger. Saved on the headset (localStorage vire.vjMoves, 6 kept, ~70 KB each) with the BPM and beat phase it was recorded at, trimmed to whole bars (10 s at 124 = 20 beats).
+- Playback: every 8 beats he picks a gesture; with moves on, half the time a recorded move, played for its own length, looped on his beat clock and scaled to the current BPM (move along to the music while recording). Not mirrored: your right hand = his right. Head offset kept within 35 cm, hands within 95 cm. It takes over head and both hands while he is free; typing, reaching, backing off and mimic come first; his own bob is off during a move.
+- Getting it to Claude: after recording, leave VR; the 2D page shows SAVE n DIRROVJDUDE MOVES TO DOWNLOADS (a download needs a tap outside VR). The file dirrovjdude_moves_<date>.json lands in the Quest's Downloads: copy it to ViRe_Custom over USB, or attach it in chat.
+- main.js: dudeMimic adds headQ and raw grip / trigger; VJDude opts.onMove; vjMovesOffer() on sessionend. sw.js v359. Backups backups/pre893/. PC pane: synthetic 10 s take recorded (600 rows, 20 beats), played back in the right place on his body, panel and SAVE button drawn; test data removed. Not tried on the Quest.

@@ -1424,7 +1424,8 @@ const DUDE_ACTS = {
     fire: v => { const l = streamer && streamer.stuLink; v = Math.max(0, Math.min(1, +v || 0)); if (deskRemote.st) deskRemote.st.x = v; if (l) l.ctl({ k: 'qdesk', act: 'xf', v: Math.round(v * 100) / 100 }); }, fmt: v => (v < 0.5 ? 'A' : 'B') },
 };
 const vjdude = CAMERA_ROLE ? null : new VJDude(rig, () => ({ p: mixer.position.clone().add(new THREE.Vector3(-1.05, 0, 0.75).applyAxisAngle(new THREE.Vector3(0, 1, 0), mixer.rotation.y)).setY(0), yaw: mixer.rotation.y }), { edit: () => sayOpen(), acts: DUDE_ACTS,
-  kicks: () => (beat ? beat.count : 0),   // #889 he bobs on the master BPM, phase pulled onto the kicks
+  kicks: () => (beat ? beat.count : 0),
+  onMove: n => { toast(`DirroVJdude move saved: leave VR, then tap SAVE MOVES on the page (${n} new)`, 4000); if (!renderer.xr.isPresenting) vjMovesOffer(); },   // #893   // #889 he bobs on the master BPM, phase pulled onto the kicks
   djHead: () => (renderer.xr.isPresenting ? renderer.xr.getCamera() : camera).getWorldPosition(new THREE.Vector3()) });
 // #887 the club panorama behind him in the camera cut (camera only): a still in VISUALS > PANO named "cabinpano", else the spaceship
 const cabinSky = CAMERA_ROLE ? null : (() => { const m = new THREE.Mesh(new THREE.SphereGeometry(14, 48, 24), new THREE.MeshBasicMaterial({ side: THREE.BackSide, depthWrite: false, toneMapped: false })); m.scale.x = -1; m.visible = false; m.renderOrder = -900; m.name = 'cabinSky'; rig.add(m); return m; })();
@@ -1449,9 +1450,10 @@ function dudeMimic() {
     const b = s.gamepad.buttons, free = !st.direct;
     st.grip.updateMatrixWorld();
     hands[i] = { p: new THREE.Vector3().setFromMatrixPosition(st.grip.matrixWorld), q: _mmQ.clone().setFromRotationMatrix(st.grip.matrixWorld),
-      grip: free && b[1] && b[1].pressed ? Math.max(0.01, b[1].value || 1) : 0, trig: free && b[0] && b[0].pressed ? Math.max(0.01, b[0].value || 1) : 0 };
+      grip: free && b[1] && b[1].pressed ? Math.max(0.01, b[1].value || 1) : 0, trig: free && b[0] && b[0].pressed ? Math.max(0.01, b[0].value || 1) : 0,
+      gripRaw: b[1] ? (b[1].pressed ? Math.max(0.01, b[1].value || 1) : b[1].value || 0) : 0, trigRaw: b[0] ? (b[0].pressed ? Math.max(0.01, b[0].value || 1) : b[0].value || 0) : 0 };   // #893 MOVE REC
   }
-  const cam = renderer.xr.getCamera(); return { head: new THREE.Vector3().setFromMatrixPosition(cam.matrixWorld), hands };
+  const cam = renderer.xr.getCamera(); return { head: new THREE.Vector3().setFromMatrixPosition(cam.matrixWorld), headQ: new THREE.Quaternion().setFromRotationMatrix(cam.matrixWorld), hands };
 }
 function cabinSkyPrep(undo, hide) {   // in the camera's own render while the dude's cut is on: hide the dome and the room, show the panorama round him
   if (!cabinSky || !vjdude || !vjdude.cutOn || !gpActive()) return false;
@@ -2189,7 +2191,22 @@ if (!CAMERA_ROLE) {
   }
   syncGpLed();
 }
+function vjMovesOffer() {   // #893 a SAVE MOVES button on the 2D page: one tap = the recorded moves as a .json in Downloads
+  if (!vjdude || !vjdude.movesNew || document.getElementById('vjMovesSave')) return;
+  const b = document.createElement('button'); b.id = 'vjMovesSave';
+  b.textContent = `SAVE ${vjdude.movesNew} DIRROVJDUDE MOVE${vjdude.movesNew > 1 ? 'S' : ''} TO DOWNLOADS`;
+  Object.assign(b.style, { position: 'fixed', left: '50%', top: '18px', transform: 'translateX(-50%)', zIndex: 100000, padding: '14px 22px', font: '700 16px system-ui, sans-serif',
+    background: '#1f9d55', color: '#fff', border: 'none', borderRadius: '10px', boxShadow: '0 4px 18px rgba(0,0,0,0.5)', cursor: 'pointer' });
+  b.onclick = () => {
+    const d = new Date(), z = n => String(n).padStart(2, '0'), name = `dirrovjdude_moves_${d.getFullYear()}${z(d.getMonth() + 1)}${z(d.getDate())}-${z(d.getHours())}${z(d.getMinutes())}.json`;
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([vjdude.movesJson()], { type: 'application/json' })); a.download = name;
+    document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
+    vjdude.movesNew = 0; b.remove(); toast('Saved to Downloads: ' + name, 4000);
+  };
+  document.body.appendChild(b);
+}
 renderer.xr.addEventListener('sessionend', () => {
+  if (vjdude && vjdude.movesNew) setTimeout(vjMovesOffer, 700);   // #893
   if (masterRec.pending.length) setTimeout(() => masterRec.offer(), 400);
   if (goproRec && goproRec.pending.length) setTimeout(() => goproRec.offer(), 550);
 });   // #598 / #795 files stopped in VR go to Downloads once out of it via SAVE buttons on the 2D page

@@ -10,7 +10,8 @@
 //    to the saved copies for OFFLINE_HOLD (and refreshes them in the background).
 // Songs and videos are never cached here: streamed songs (/vire-music/, range requests) go straight to the
 // network, and songs imported on the headset live in the app's own storage (OPFS).
-const CACHE = 'vire-app-v358';   // #892 DirroVJdude smaller rolls at the upper chest
+const CACHE = 'vire-app-v359';   // #893 DirroVJdude MOVE REC (record 10 s, he plays it back on his beat)
+// was: const CACHE = 'vire-app-v358';   // #892 DirroVJdude smaller rolls at the upper chest
 // was: const CACHE = 'vire-app-v357';   // #891 DirroVJdude speed-bag rolls, palms down
 // was: const CACHE = 'vire-app-v356';   // #890 DirroVJdude idle fist pumps / hands by his sides
 // was: const CACHE = 'vire-app-v355';   // #889 DirroVJdude: one desk face (reads right for him), bobs to the BPM
