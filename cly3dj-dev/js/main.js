@@ -46,7 +46,8 @@ import { loadDeckTemplate, makeGlbDeck, GLB_CREDIT, applyGSAA } from './deck-glb
 import { instanceDecks, HIDE_LAYER } from './deck-inst.js';
 import { MovieProps, holoLibrary, SURF_SLOTS, PLATE_BUILTIN, COLORS, PRESETS, NEON_FONTS, FOG_COLORS, MATTES, GRAFF_BUILTIN, DECAL_GROUND, DECAL_WALL, GRAFF_TINTS, removeFile } from './movieprops.js';   // #478 VJ TOOLS > MOVIE PROPS
 import { FX, USER_LAYER } from './fx.js';
-import { VJDude } from './vjdude.js';   // #884 DirroVJdude (stage 1: SAY)
+import { VJDude } from './vjdude.js';
+import { HoloScroller } from './holoscroll.js';   // #886 the Dirrogram hologram scroller in front of the cabin   // #884 DirroVJdude (stage 1: SAY)
 import { makeRgbdGrab } from './rgbdgrab.js';   // #520 GRAB RGB-D for DirroComics (asked from the VJ desk)   // #379 VISUALS > FX: FLOAT and WATER
 import * as store from './storage.js';
 import * as loopDb from './loopbank.js';   // #470 loop slots and banks in private storage
@@ -1400,7 +1401,31 @@ try { const raw = localStorage.getItem('vire.chatPanel'), o = raw && JSON.parse(
 const chalkboard = CAMERA_ROLE ? null : new WhiteBoard(rig, () => ({ p: new THREE.Vector3(mixer.position.x + 0.75, deckGroups[0].position.y + DECK.H + 0.38, mixer.position.z + 0.05), yaw: -0.94 }), { key: 'vire.chalkboard', boardOnly: true, name: 'chalkboard' });
 // #884 DirroVJdude: ROBOT v2 + his holographic panel, a prop (grip carries, two-hand grip sizes). Spawns on the DJ's LEFT
 // (facing the gear with the crossfader nearest; the record crate is on the right).
-const vjdude = CAMERA_ROLE ? null : new VJDude(rig, () => ({ p: mixer.position.clone().add(new THREE.Vector3(-1.05, 0, 0.75).applyAxisAngle(new THREE.Vector3(0, 1, 0), mixer.rotation.y)).setY(0), yaw: mixer.rotation.y }), { edit: () => sayOpen() });
+// #886 the actions his cue engine and panel can fire (all read lazily: streamer, cine, deskRemote come later in the file)
+function hcamToggle(on) {   // #881 HEADSET CAM on the output, and back to what it was
+  const S = streamer; if (!S) return false; if (on === undefined) on = S.source !== 'headset';
+  if (!on && S.source === 'headset') { const back = hcamBack && hcamBack !== 'headset' ? hcamBack : 'show'; hcamBack = null; S.setSource(back); toast('HEADSET CAM off: back to ' + (back === 'show' ? 'SHOWTIME!' : back.toUpperCase()), 1600); }
+  else if (on && S.source !== 'headset') { hcamBack = S.source; if (S.stu.on && S.stu.mode !== 'show') S.setStudio('mode', 'show'); S.setSource('headset'); toast('HEADSET CAM on the output (A again = back)', 1600); }
+  drawMixScreen(); return true;
+}
+const onOff = v => (v ? 'ON' : 'OFF');
+const DUDE_ACTS = {
+  cyclo: { label: 'CYCLOWALL', short: 'CYCLOWALL', kind: 'pad', lit: () => cycloState() === 'on', next: () => cycloState() !== 'on', fire: v => setCycloState(v ? 'on' : 'off'), fmt: onOff },
+  dome: { label: 'DOME', kind: 'pad', lit: () => dome.on, next: () => !dome.on, fire: v => setDome(!!v), fmt: onOff },
+  laser: { label: 'LASER', kind: 'pad', lit: () => !!(laser && laser.on), next: () => !(laser && laser.on), fire: v => { if (laser) laser.setOn(!!v); drawMixScreen(); }, fmt: onOff },
+  mist: { label: 'MIST', kind: 'pad', lit: () => !!(cine && cine.S.mist !== 'off'), next: () => { const i = MIST_LEVELS.indexOf(cine ? cine.S.mist : 'off'); return MIST_LEVELS[(i + 1) % MIST_LEVELS.length]; }, fire: v => { if (cine && MIST_LEVELS.includes(v)) cine.setMist(v); drawMixScreen(); }, fmt: v => String(v).toUpperCase() },
+  pano: { label: 'PANO NEXT', short: 'PANO ▶', kind: 'pad', lit: () => false, fire: () => blendNextPano() },
+  gopro1: { label: 'GOPRO 1', kind: 'pad', lit: () => djSet.preset === 'gopro', fire: () => goproPick('gopro') },
+  gopro2: { label: 'GOPRO 2', kind: 'pad', lit: () => djSet.preset === 'gopro2', fire: () => goproPick('gopro2') },
+  headset: { label: 'HEADSET CAM', short: 'HEADSET', kind: 'pad', lit: () => !!(streamer && streamer.source === 'headset'), next: () => !(streamer && streamer.source === 'headset'), fire: v => hcamToggle(v === undefined ? undefined : !!v), fmt: onOff },
+  turn: { label: 'DOME TURN', short: 'TURN', kind: 'slider', min: 0, max: 359, get: () => dome.turn, fire: v => setDomeTurn(v), fmt: v => Math.round(v) + '°' },
+  ev: { label: 'DOME EV', short: 'EXPOSURE', kind: 'slider', min: -3, max: 1, get: () => dome.ev, fire: v => setDomeEv(v), fmt: v => (v > 0 ? '+' : '') + (+v).toFixed(1) },
+  tbar: { label: 'T-BAR', kind: 'tbar', min: 0, max: 1, ready: () => !!(streamer && streamer.stuLink), get: () => (deskRemote.st && deskRemote.st.x) || 0,
+    fire: v => { const l = streamer && streamer.stuLink; v = Math.max(0, Math.min(1, +v || 0)); if (deskRemote.st) deskRemote.st.x = v; if (l) l.ctl({ k: 'qdesk', act: 'xf', v: Math.round(v * 100) / 100 }); }, fmt: v => (v < 0.5 ? 'A' : 'B') },
+};
+function dudeBpm() { const h = eyewearHudInfo(); return h && h.bpm > 0 ? h.bpm : 0; }
+const vjdude = CAMERA_ROLE ? null : new VJDude(rig, () => ({ p: mixer.position.clone().add(new THREE.Vector3(-1.05, 0, 0.75).applyAxisAngle(new THREE.Vector3(0, 1, 0), mixer.rotation.y)).setY(0), yaw: mixer.rotation.y }), { edit: () => sayOpen(), acts: DUDE_ACTS, bpm: dudeBpm });
+const holoScr = CAMERA_ROLE ? null : new HoloScroller(rig, () => ({ p: mixer.position, yaw: mixer.rotation.y }));   // #886
 if (vjdude) { vjdude.restore(); vjdude.onSend = t => vjSaySend(t); vjdude.onDrop = () => toast('Message dropped', 1400); }
 const boardTools = chalkboard ? makeBoardTools(chalkboard, rig) : null;   // #395 three magnetic markers and the duster
 const chatPanel = CAMERA_ROLE ? null : new ChatPanel(rig, () => ({ p: new THREE.Vector3(mixer.position.x - 0.75, deckGroups[0].position.y + DECK.H + 0.38, mixer.position.z + 0.05), yaw: 0.94 }));
@@ -2283,7 +2308,7 @@ function propHides(hide, O, ownCam) {   // #372 the object toggles (OBJECTS page
   for (const gp of [gopro, gopro2]) if (gp && (!O.gopro || (ownCam && gp.on))) hide(gp.obj);   // a prop other cameras film; hidden only from its own camera
   if (chatPanel && !O.panel) hide(chatPanel.obj);   // #377 two objects, two toggles
   if (chalkboard && !O.chalk) hide(chalkboard.obj);
-  if (!O.scroll) hide(scroller.mesh);
+  if (!O.scroll) { hide(scroller.mesh); if (holoScr) hide(holoScr.obj); }
   if (!O.gear) {
     hide(deckGroups[0]); hide(deckGroups[1]);
     if (deckInst) for (const p of deckInst.pairs) hide(p.im);
@@ -11621,6 +11646,8 @@ function frameBody() {
   }
   stepSay();
   if (vjdude) vjdude.tick(dt, xr && xr.tips && renderer.xr.isPresenting ? xr.tips() : [], renderer.xr.isPresenting);   // #884
+  if (vjdude && vjdude.on && streamer && streamer.stuLink && performance.now() - deskRemote.watchT > 2500) { deskRemote.watchT = performance.now(); streamer.stuLink.ctl({ k: 'qdesk', act: 'watch' }); }   // #886 keep the desk's T-bar coming for his panel
+  if (holoScr) holoScr.tick(dt, scroller, beat ? beat.pulse || 0 : 0);   // #886
   for (const lb of milkLabels()) lb.tick();   // #394 label ink: upload / save
   stepPlJump(dt);   // #394 playlist records jumping into a milk crate
   stepScrDir();    // #198 portrait menu
@@ -12060,12 +12087,8 @@ const xr = CAMERA_ROLE ? null : setupXR({   // #161: the phone has no hands or c
   sayArm: on => { if (vjdude) vjdude.setArm(!!on); },
   sayOpen: () => sayOpen(),
   // #881 A on the right controller: HEADSET CAM on the output / off again (back to the camera it replaced). Was the #404 GoPro summon.
-  onA: () => {
-    const S = streamer; if (!S) return false;
-    if (S.source === 'headset') { const back = hcamBack && hcamBack !== 'headset' ? hcamBack : 'show'; hcamBack = null; S.setSource(back); toast('HEADSET CAM off: back to ' + (back === 'show' ? 'SHOWTIME!' : back.toUpperCase()), 1600); }
-    else { hcamBack = S.source; if (S.stu.on && S.stu.mode !== 'show') S.setStudio('mode', 'show'); S.setSource('headset'); toast('HEADSET CAM on the output (A again = back)', 1600); }
-    drawMixScreen(); return true;
-  },
+  onA: () => hcamToggle(),   // #881 / #886 HEADSET CAM on the output, and back
+
   // #815 left controller Y: the DJ avatar winks its left eye with a slight left smile
   onLeftY: () => { if (avatar && typeof avatar.wink === 'function') { avatar.wink(); return true; } return false; },
   // #864 left controller X: quick toggle between Holographic Hands (holohand) and Holographic Controllers (controller)
@@ -12745,4 +12768,4 @@ window.vire._dl = { domeLightOn, domeLightTick, envLight, night, get key() { ret
 window.vire._rec = masterRec;   // #637 test hook
 window.vire._gprec = goproRec;   // #828 test hook
 
-if (window.vire) window.vire._vjdude = { vjdude, sayOpen, vjSaySend, stepSay };   // #884 test hook
+if (window.vire) window.vire._vjdude = { vjdude, sayOpen, vjSaySend, stepSay, holoScr, scroller, acts: DUDE_ACTS };   // #884 test hook
