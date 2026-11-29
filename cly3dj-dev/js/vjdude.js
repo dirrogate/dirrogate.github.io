@@ -361,7 +361,6 @@ export class VJDude {
         this._gest = { kind: opts[Math.floor(Math.random() * opts.length)], beat: bn };
       }
       const g = this._gest.kind, up = V(0, 1, 0), fwd = toDude.clone().negate().setY(0).normalize(), back = fwd.clone().negate(), gr = fwd.clone().cross(up).normalize();   // his right, square to the way he faces the desk
-      const punch = Math.pow(dip, 1.5);
       for (let i = 0; i < 2; i++) {
         const free = !T && i !== hi && !B;
         this._free[i] += ((free ? 1 : 0) - this._free[i]) * Math.min(1, dt * 6);
@@ -370,13 +369,16 @@ export class VJDude {
         const w = ease(clamp(this._free[i], 0, 1)); if (w < 0.001) continue;
         const sd = i ? 1 : -1, pk = ease(clamp(this._pump[i], 0, 1));
         const hip = head.clone().addScaledVector(gr, sd * 0.24).addScaledVector(up, -0.74 + 0.01 * Math.sin(t * 1.1 + i)).addScaledVector(fwd, 0.04);
-        const low = head.clone().addScaledVector(gr, sd * 0.2).addScaledVector(up, -0.52).addScaledVector(fwd, 0.22);   // fist drawn back
-        const top = head.clone().addScaledVector(gr, sd * 0.17).addScaledVector(up, -0.3).addScaledVector(fwd, 0.34);   // chest height, out front
-        const pp = low.clone().lerp(top, punch);
-        const fRest = V(0, -1, 0), fPump = up.clone().multiplyScalar(0.8).addScaledVector(fwd, 0.6).normalize();
+        // #891 speed-bag rolls: each fist circles forward (over the top, out to the front on the beat, down, back) in the
+        // plane he faces, palms down; with both hands the fists roll half a turn apart, one circle a beat
+        const a = -2 * Math.PI * (ph + (g === 'both' && i === 0 ? 0.5 : 0)), R = 0.14;
+        const ctr = head.clone().addScaledVector(gr, sd * 0.13).addScaledVector(up, -0.34).addScaledVector(fwd, 0.22);   // kept clear of the desk
+        const pp = ctr.addScaledVector(fwd, R * Math.cos(a)).addScaledVector(up, R * Math.sin(a));
+        const fRest = V(0, -1, 0), fPump = fwd.clone().addScaledVector(up, 0.15 + 0.3 * Math.sin(a)).normalize();
         const P = hip.lerp(pp, pk), Fd = fRest.lerp(fPump, pk).normalize();
+        const Sd = back.clone().lerp(gr.clone().multiplyScalar(sd).addScaledVector(up, -0.15).normalize(), pk).normalize();   // hanging: palm to the thigh; rolling: palm down
         const h = hands[i];
-        hands[i] = { p: h.p.clone().lerp(P, w), f: h.f.clone().lerp(Fd, w).normalize(), s: h.s.clone().lerp(back, w).normalize(),
+        hands[i] = { p: h.p.clone().lerp(P, w), f: h.f.clone().lerp(Fd, w).normalize(), s: h.s.clone().lerp(Sd, w).normalize(),
           curl: h.curl + ((0.35 + 0.65 * pk) - h.curl) * w, curlIndex: (h.curlIndex ?? 0.25) + ((0.3 + 0.7 * pk) - (h.curlIndex ?? 0.25)) * w };
       }
     }
