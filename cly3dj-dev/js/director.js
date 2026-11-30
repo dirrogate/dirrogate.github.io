@@ -94,6 +94,7 @@ export class Avatar {
     try { gltf = await loader.loadAsync(url); }
     catch (e) { if (!this.fallbackUrl) throw e; console.warn('avatar KTX2 load failed, using WebP copy', e); gltf = await loader.loadAsync(this.fallbackUrl); }   // #816
     this.noBody = /nobody|cyber.*plate|cyber.*tee/i.test(url);
+    this.ownExtents = /cyber.*plate/i.test(url);   // #902 its mouth keys are already set to the owner's extents: drive them to 1, not x0.58
     const m = gltf.scene; this.root.add(m);
     const B = {}; this.mouth = []; this.morphs = {};
     this.clothesMats = { beanie: [], shirt: [] };
@@ -458,6 +459,7 @@ if (uHeadWipe > 0.001) {
       // v15: [0:sil, 1:PP, 2:FF, 3:TH, 4:DD, 5:kk, 6:CH, 7:SS, 8:nn, 9:RR, 10:aa, 11:E, 12:ih, 13:oh, 14:ou]
       // #902 targets come from lipsync.js mouthOfVis (same numbers the VOICE CAL page draws); 7 more shapes on CYBERDIRRO PLATE
       const tm = mouthOfVis(vis.v15);
+      if (this.ownExtents) for (const k in tm) tm[k] = Math.min(1, tm[k] / 0.58);
       const sp = clamp((vis.rms - 0.014) * 4.2, 0, 1);
       tm.br = clamp((sp - 0.45) * 0.65, 0, 0.35);
       const m15 = this._m15 || (this._m15 = {});
@@ -536,7 +538,7 @@ if (uHeadWipe > 0.001) {
       setM('eyeBlinkLeft', Math.max(blinkV, wv * 0.92));
       setM('eyeBlinkRight', blinkV);
       // #825 (owner) the left mouth corner opens and closes with the wink itself, to 0.675 (was a 0.32 lift that lingered)
-      if (wv > 0 || this._smW) { setM('mouthSmileLeft', (vis ? this.visV.wide * 0.28 * 0.72 : 0) + wv * 0.675); setM('cheekSquintLeft', wv * 0.6); setM('noseSneerLeft', wv * 0.15); this._smW = wv > 0; }   // #902 cheek and nose join the wink
+      if (wv > 0 || this._smW) { setM('mouthSmileLeft', (vis ? this.visV.wide * 0.28 * 0.72 : 0) + wv * 0.675); setM('cheekSquintLeft', wv * (this.ownExtents ? 1 : 0.6)); setM('noseSneerLeft', wv * (this.ownExtents ? 0.4 : 0.15)); this._smW = wv > 0; }   // #902 cheek and nose join the wink
     }
   }
   fingers(side, i, h) {

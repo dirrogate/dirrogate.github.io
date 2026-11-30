@@ -3691,3 +3691,8 @@ Both BEAT 1 buttons are gone for good (owner: not coming back; deck B's slot is 
 - VOICE CAL: 12 sounds (AAAH, EEEE, OOOO, OHHH, FFFF, SSSS, SHHH, MMMM, then THHH, NNNN, RRRR, IHHH). Worklet uses as many centroids as were saved (old 8-sound profiles still work; the page says to recalibrate). Per-hop Float32Array allocations removed.
 - CYBERDIRRO PLATE: the 12 head keys + teeth jawForward are added in cyberdirro_plate.blend (from the dense R3 head via map901), GLB not exported yet: waiting for the owner's viewport check.
 - sw.js v368. No Node restart. Backup backups/pre902/.
+
+## #903 CYBERDIRRO PLATE: owner's shape values become the extents; GLB exported (owner, 30 Nov)
+- The values the owner set on AvatarHead's keys were baked in as each key's full strength (key = basis + value x delta) for every key between 0 and 1: mouthClose .492, Funnel .581, PressL/R .39/.466, Pucker .665, RollLower .511, SmileL/R .399/.383, StretchL/R .30/.288, ShrugLower .911, ShrugUpper .182, RollUpper .115, jawForward .668 (teeth too), cheekSquintL/R .633/.681, noseSneerL/R .556/.601; lashes' smile keys matched. Left as they were: jawOpen (0.255 was the preview), blinks, brow, lower down / upper up (at 1). All values reset to 0, SRC_R3_Head deleted, blend saved (copy before: cyberdirro_plate_pre902scale.blend).
+- GLB 6.1 MB (was 3.9; 26 head morphs with normals). Old copy backups/pre902/.
+- director.js: ownExtents (CYBERDIRRO PLATE only) undoes the x0.58 so visemes reach the owner's extents; wink cheek 1, nose 0.4 there. sw.js v369. No Node restart.

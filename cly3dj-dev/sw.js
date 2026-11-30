@@ -10,7 +10,7 @@
 //    to the saved copies for OFFLINE_HOLD (and refreshes them in the background).
 // Songs and videos are never cached here: streamed songs (/vire-music/, range requests) go straight to the
 // network, and songs imported on the headset live in the app's own storage (OPFS).
-const CACHE = 'vire-app-v368';   // #901 CYBERDIRRO PLATE lower lip / teeth
+const CACHE = 'vire-app-v369';   // #901 CYBERDIRRO PLATE lower lip / teeth
 // was: const CACHE = 'vire-app-v366';   // #900 GoPro screen flicker, CYBERDIRRO PLATE glasses +5 mm
 // was: const CACHE = 'vire-app-v365';   // #899 VOICE CAL lips + ✓ NEXT / REDO
 // was: const CACHE = 'vire-app-v364';   // #898 smaller mouth visemes
