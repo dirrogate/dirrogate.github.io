@@ -10,7 +10,8 @@
 //    to the saved copies for OFFLINE_HOLD (and refreshes them in the background).
 // Songs and videos are never cached here: streamed songs (/vire-music/, range requests) go straight to the
 // network, and songs imported on the headset live in the app's own storage (OPFS).
-const CACHE = 'vire-app-v396';   // #931 4:3 video panos = squeezed over-under 3D
+const CACHE = 'vire-app-v397';   // #932 laser carries flight case, record crate, Twitch panel, tablet
+// was: const CACHE = 'vire-app-v396';   // #931 4:3 video panos = squeezed over-under 3D
 // was: const CACHE = 'vire-app-v395';   // #930 no depth buffer on DIRRODJ CAM push-ins
 // was: const CACHE = 'vire-app-v394';   // #929 landscape only, DOME LIGHT / 2D-3D on PANO
 // was: const CACHE = 'vire-app-v393';   // #928 SETUP shortcuts

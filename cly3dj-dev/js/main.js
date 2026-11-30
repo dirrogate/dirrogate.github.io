@@ -12339,8 +12339,57 @@ if (!CAMERA_ROLE) {
   mprops.listCb = () => { if (toolsPage === 'props') drawMixScreen(); };
   mprops.snap = f => snapPortal(f);   // #592
   mprops.snapProp = p => snapProp(p);   // #599
-  mprops.extra = () => [...(portals ? portals.active() : []), ...[gopro, gopro2].filter(g => g && g.on)];   // #591 GoPros too   // #586 the B placement laser also picks up portal frames
+  mprops.extra = () => [...(portals ? portals.active() : []), ...[gopro, gopro2].filter(g => g && g.on), ...laserStageItems()];   /* #932 + flight case, record crate, Twitch panel */   // #591 GoPros too   // #586 the B placement laser also picks up portal frames
   try { mprops.load(); } catch (e) { console.warn('movie props load', e); }
+}
+// #932 the B placement laser also carries the flight case (incl. the TRAY, which can sink under the real floor), the
+// record crate and the Twitch chat panel. Aim, hold GRIP: it rides on the beam (stick = closer / away); case and crate
+// stay upright (only their turn follows the hand); the case carries what stands on it, the crate settles onto a top.
+const _lsM = new THREE.Matrix4(), _lsI = new THREE.Matrix4(), _lsP = new THREE.Vector3(), _lsQ = new THREE.Quaternion(), _lsS = new THREE.Vector3(), _lsE = new THREE.Euler(), _lsR = new THREE.Ray(), _lsV = new THREE.Vector3();
+function lsLocalBox(obj) {   // the object's own (unrotated) bounding box from its visible meshes
+  const box = new THREE.Box3(); obj.updateWorldMatrix(true, true); _lsI.copy(obj.matrixWorld).invert();
+  obj.traverse(m => { if (!m.isMesh || !m.visible || !m.geometry) return; const g = m.geometry; if (!g.boundingBox) g.computeBoundingBox(); const b = g.boundingBox.clone().applyMatrix4(_lsM.copy(_lsI).multiply(m.matrixWorld)); if (isFinite(b.min.x)) box.union(b); });
+  return box;
+}
+function lsRayT(obj, box, o, d) {
+  obj.updateWorldMatrix(true, false); _lsI.copy(obj.matrixWorld).invert();
+  _lsR.origin.copy(o).applyMatrix4(_lsI); _lsV.copy(o).add(d).applyMatrix4(_lsI).sub(_lsR.origin); const L = _lsV.length(); if (L < 1e-9) return -1; _lsR.direction.copy(_lsV).divideScalar(L);
+  const h = _lsR.intersectBox(box, _lsV); return h ? _lsR.origin.distanceTo(h) / L : -1;
+}
+const lsCache = {};
+function laserStageItem(key) {
+  if (lsCache[key]) return lsCache[key];
+  const it = {
+    isRigid: true, key, held: false, mp: { save: () => stage.save() }, st: null, _box: null, _bt: 0,
+    get obj() { return stage.object(key); },
+    localBox() { const t = performance.now(); if (!this._box || t - this._bt > 1500) { this._box = lsLocalBox(this.obj); this._bt = t; } return this._box; },   // re-measured now and then (the case can be resized)
+    rayT(o, d) { const ob = this.obj; if (!ob || !ob.parent || !ob.visible) return -1; return lsRayT(ob, this.localBox(), o, d); },
+    grab() { this.held = true; this.st = stage.beginMove(key); },
+    hold(world) {
+      rig.updateMatrixWorld(); _lsM.copy(rig.matrixWorld).invert().multiply(world); _lsM.decompose(_lsP, _lsQ, _lsS);
+      _lsE.setFromQuaternion(_lsQ, 'YXZ'); const ob = this.obj; ob.position.copy(_lsP); ob.rotation.set(0, _lsE.y, 0);
+      if (key !== 'caseA') { ob.position.y = Math.max(0, ob.position.y); clampStack(key); }   // the crate never goes under a top it is over
+    },
+    placeHandles() {},
+    release() { this.held = false; if (this.st) stage.endMove(this.st); this.st = null; if (key !== 'caseA') settleStack(key); this._box = null; },
+  };
+  return (lsCache[key] = it);
+}
+const lsTablet = { isRigid: true, held: false, mp: { save: () => saveTablet() }, _box: null,
+  get obj() { return TABLET; },
+  localBox() { return this._box || (this._box = lsLocalBox(TABLET)); },
+  rayT(o, d) { return TABLET.visible ? lsRayT(TABLET, this.localBox(), o, d) : -1; },
+  grab() { this.held = true; tabletGrab(); },
+  hold(world) { tabletHold(world); },
+  placeHandles() {},
+  release() { this.held = false; tabletRelease(); drawMixScreen(); } };
+function laserStageItems() {
+  const out = [];
+  if (cases.caseA) out.push(laserStageItem('caseA'));
+  if (stage.items.crate) out.push(laserStageItem('crate'));
+  if (chatPanel && chatPanel.on) out.push(chatPanel);
+  out.push(lsTablet);   /* the tablet remote: free to turn any way; let go within 8 cm of its slot and it docks */
+  return out;
 }
 // ------------------------------------------------------------------ XR input (hands + controllers)
 const xr = CAMERA_ROLE ? null : setupXR({   // #161: the phone has no hands or controllers to drive

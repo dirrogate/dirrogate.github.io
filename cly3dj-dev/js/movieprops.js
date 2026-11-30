@@ -852,7 +852,7 @@ class Placer {
   active(st) { return this.on && st.source && st.source.handedness === 'right'; }
   toggle(on = !this.on) {
     this.on = on; this.g.visible = on; if (!on) { this.drop(); this.setHover(null); }
-    this.mp.env.toast(on ? 'PLACEMENT LASER on. Portal frame / GoPro: aim, hold GRIP = it moves and turns with your hand, stick back / forward = closer / away. Portal frame: aim, hold TRIGGER and move the hand = resize that way. Props: trigger to take hold. B = off.' : 'Placement laser off', on ? 5200 : 1500);
+    this.mp.env.toast(on ? 'PLACEMENT LASER on. Portal frame / GoPro / flight case / record crate / Twitch panel / tablet: aim, hold GRIP = it moves and turns with your hand, stick back / forward = closer / away. Portal frame: aim, hold TRIGGER and move the hand = resize that way. Props: trigger to take hold. B = off.' : 'Placement laser off', on ? 5200 : 1500);
     this.mp.listCb && this.mp.listCb();
   }
   setHover(p) {
@@ -875,12 +875,12 @@ class Placer {
       this.base = base; this.pull = 0; this.lat.set(_p.x - (this.o.x + this.d.x / hz * base), 0, _p.z - (this.o.z + this.d.z / hz * base));
     }
   }
-  drop() { const p = this.held; if (!p) return; this.held = null; this.mode = null; this.sz = null; if (p.isPortal || p.isGoPro) p.release(); else { p.held = false; p.mp.save(); } this.hl.material.color.set(0x39d0ff); this.beamMat.color.set(0x39d0ff); }
+  drop() { const p = this.held; if (!p) return; this.held = null; this.mode = null; this.sz = null; if (p.isPortal || p.isGoPro || p.isRigid) p.release(); else { p.held = false; p.mp.save(); } this.hl.material.color.set(0x39d0ff); this.beamMat.color.set(0x39d0ff); }
   // #591 portal frames and GoPros: aim the laser at one, GRIP = it rides on the beam (the hand moves and turns it, stick
   // back / forward = closer / away); TRIGGER on a portal frame = resize: the edge you aimed at follows the hand, along
   // whichever axis (width / height) the hand moves
   grabRigid(p, t, mode) {
-    this.held = p; this.mode = mode; p.held = true; if (p.grab && p.isGoPro) p.grab(); this.hl.material.color.set(0xffa030); this.beamMat.color.set(0xffa030);
+    this.held = p; this.mode = mode; p.held = true; if (p.grab && (p.isGoPro || p.isRigid)) p.grab(); this.hl.material.color.set(0xffa030); this.beamMat.color.set(0xffa030);
     p.obj.updateWorldMatrix(true, false);
     this.off.copy(this.rm).invert().multiply(p.obj.matrixWorld);
     if (mode === 'size') {
@@ -912,7 +912,7 @@ class Placer {
         if ((tr && !this.trigWas) || gripDown) { hit.p.setLocked(!hit.p.locked); hit.p.set.save(); buzz(st, 0.4, 30); this.mp.env.toast(hit.p.locked ? 'Portal frame LOCKED' : 'Portal frame open', 1200); }
         this.trigWas = tr; return this._beam(len, hit);
       }
-      const rigid = hit && (hit.p.isPortal || hit.p.isGoPro);
+      const rigid = hit && (hit.p.isPortal || hit.p.isGoPro || hit.p.isRigid);   /* #932 isRigid: flight case, record crate, Twitch panel */
       if (rigid && gripDown) { this.grabRigid(hit.p, hit.t, 'move'); buzz(st, 0.5, 40); }
       else if (rigid && hit.p.isPortal && tr && !this.trigWas) { this.grabRigid(hit.p, hit.t, 'size'); buzz(st, 0.5, 40); }
       else if (!rigid && tr && !this.trigWas && hit) { this.mode = 'prop'; this.grab(hit.p, hit.t, st.ray); buzz(st, 0.5, 40); }

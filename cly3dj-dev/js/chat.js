@@ -315,6 +315,16 @@ export class ChatPanel {
   scaleTo(s) { this.obj.scale.setScalar(Math.min(6, Math.max(0.5, s))); if (this.ledge) this._ledgeFit(); }   // half size .. 6x (2.2 x 2.7 m, for classes)
   corner(P) { if (!this.on) return false; this.obj.updateMatrixWorld(); const c = this.obj.localToWorld(_v.set(this.W / 2 - 0.009, this.H / 2 - 0.009, 0)); return c.distanceTo(P) < 0.03 * Math.max(1, this.obj.scale.x * 0.7); }
   release() { this.held = false; this.save(); }
+  // #932 the B placement laser (movieprops.js Placer) can carry it: aim, hold GRIP
+  get isRigid() { return true; }
+  localBox() { return new THREE.Box3(new THREE.Vector3(-this.W / 2 - 0.02, -this.H / 2 - 0.02, -0.03), new THREE.Vector3(this.W / 2 + 0.02, this.H / 2 + 0.02, 0.03)); }
+  rayT(o, d) {
+    if (!this.on || !this.obj.visible) return -1;
+    this.obj.updateWorldMatrix(true, false); _m.copy(this.obj.matrixWorld).invert();
+    const r = new THREE.Ray(o.clone().applyMatrix4(_m)); _v.copy(o).add(d).applyMatrix4(_m).sub(r.origin); const L = _v.length(); if (L < 1e-9) return -1; r.direction.copy(_v).divideScalar(L);
+    const h = r.intersectBox(this.localBox(), _v); return h ? r.origin.distanceTo(h) / L : -1;
+  }
+  placeHandles() {}
   // #870 Hit-test a world point P against the interactive popout ChatPanel buttons ([✕] delete, REPLY, draft box, SEND)
   pokeHit(P) {
     if (!this.on || this.board || this.held || !this._hits || !this._hits.length) return null;
