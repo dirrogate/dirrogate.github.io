@@ -9557,16 +9557,17 @@ function drawAcidPage(T) {
 }
 
 // #899 VOICE CAL lips: a flat drawing of what the avatar's mouth does (values from mouthOfVis, eased per draw).
-const voiceMouth = { t: 0, live: { jaw: 0, fun: 0, puck: 0, str: 0, sm: 0, cl: 0, pr: 0, rl: 0 } };
+const voiceMouth = { t: 0, live: { jaw: 0, fun: 0, puck: 0, str: 0, sm: 0, cl: 0, pr: 0, rl: 0, ld: 0, uu: 0, shl: 0, shu: 0, ru: 0, jf: 0 } };
 function drawMouth(g, cx, cy, s, m, ghost) {
   const VK = 0.58, n = (x, cap) => clamp(x / (cap * VK), 0, 1);
   const jaw = n(m.jaw, 0.75), fun = n(m.fun, 0.88), puck = n(m.puck, 0.85), str = n(m.str, 0.78), sm = n(m.sm, 0.48);
   const cls = n(m.cl, 0.82), pr = n(m.pr, 0.82), rl = n(m.rl, 0.72);
+  const ld = n(m.ld || 0, 1.2), uu = n(m.uu || 0, 0.8), ru = n(m.ru || 0, 0.5);   // #902 lower lip down, upper lip up, upper roll
   const hw = s * clamp(1 + str * 0.42 + sm * 0.18 - puck * 0.48 - fun * 0.22, 0.42, 1.5);
-  const op = s * (0.95 * jaw + 0.2 * str + 0.1 * fun) * (1 - cls * 0.85) * (1 - pr * 0.55);   // EE / OO part the lips a little even with the jaw nearly shut
+  const op = s * (0.95 * jaw + 0.2 * str + 0.1 * fun + 0.12 * ld + 0.08 * uu) * (1 - cls * 0.85) * (1 - pr * 0.55);   // EE / OO part the lips a little even with the jaw nearly shut
   const cY = cy - sm * s * 0.22 + puck * s * 0.02, rnd = 0.5 + fun * 0.35 + puck * 0.25;
-  const tu = s * 0.24 * (1 + puck * 0.7 + fun * 0.3) * (1 - pr * 0.35), tl = s * 0.32 * (1 + puck * 0.6) * (1 - rl * 0.65) * (1 - pr * 0.3);
-  const iu = cy - op * 0.42, il = cy + op * 0.58, cxl = cx - hw, cxr = cx + hw;
+  const tu = s * 0.24 * (1 + puck * 0.7 + fun * 0.3) * (1 - pr * 0.35) * (1 - ru * 0.5), tl = s * 0.32 * (1 + puck * 0.6) * (1 - rl * 0.65) * (1 - pr * 0.3);
+  const iu = cy - op * 0.42 - uu * s * 0.06, il = cy + op * 0.58 + ld * s * 0.08, cxl = cx - hw, cxr = cx + hw;
   const inner = () => { g.moveTo(cxl, cY); g.bezierCurveTo(cx - hw * rnd, iu, cx + hw * rnd, iu, cxr, cY); g.bezierCurveTo(cx + hw * rnd, il, cx - hw * rnd, il, cxl, cY); };
   const upperOuter = () => {   // cupid's bow
     const t = iu - tu, b = s * 0.07 * (1 - puck * 0.5);
@@ -9587,7 +9588,7 @@ function drawMouth(g, cx, cy, s, m, ghost) {
     g.fillStyle = '#f1ece1'; g.fillRect(cx - tw, iu - 2, tw * 2, tH + 2);
     g.strokeStyle = 'rgba(120,110,100,0.55)'; g.lineWidth = 1;
     for (let i = -3; i <= 3; i++) { const x = cx + i * tw / 3.6; g.beginPath(); g.moveTo(x, iu); g.lineTo(x, iu + tH * (Math.abs(i) < 2 ? 1 : 0.85)); g.stroke(); }
-    if (jaw > 0.12) { g.fillStyle = '#e6e0d3'; g.fillRect(cx - tw * 0.86, il - s * 0.13, tw * 1.72, s * 0.15); }
+    if (jaw > 0.12 || ld > 0.3) { g.fillStyle = '#e6e0d3'; g.fillRect(cx - tw * 0.86, il - s * 0.13, tw * 1.72, s * 0.15); }
     g.restore();
   }
   // lips
@@ -9679,7 +9680,7 @@ function drawToolsPage() {
     const CW = P ? R - L : Math.round((R - L) * 0.56), MX = P ? L : L + CW + 10, MY = P ? y0 + 330 : y0, MW = P ? R - L : R - MX, MH = P ? 300 : H - y0 - 8;
     const statusTxt = running
       ? `${cal.idx + 1}/${VOICE_CAL_STEPS.length} ${step.label}: ${cal.msg}`
-      : (cal && cal.msg ? cal.msg : (hasProf ? 'Personal voice profile active (saved on this headset). Talk to check the lips.' : 'Default profile (works now). Calibrate for your own voice.'));
+      : (cal && cal.msg ? cal.msg : (hasProf ? (ls.oldProfile() ? 'Old 8-sound profile active. Calibrate again to add TH, N, R and IH.' : 'Personal voice profile active (saved on this headset). Talk to check the lips.') : 'Default profile (works now). Calibrate for your own voice.'));
     g.fillStyle = ph === 'review' ? '#52e088' : running ? '#5ee0ff' : (hasProf ? '#52e088' : '#dfe6f2');
     g.font = '700 17px system-ui'; g.textAlign = 'left';
     wrapText(g, statusTxt, L + 4, y0 + 20, CW - 8, 22, 3);
@@ -9716,7 +9717,7 @@ function drawToolsPage() {
       }, !hasProf, 15);
     }
     g.fillStyle = '#8c96a8'; g.font = '500 14px system-ui'; g.textAlign = 'left';
-    wrapText(g, running ? `Make the mouth in the dashed outline: ${step.hint}. Watch YOUR LIPS: if they look wrong, REDO.` : 'Hold each of 8 sounds about 2 s in your normal voice. After each one, check the lips and tap ✓ NEXT or REDO.', L + 4, by + bh + 22, CW - 8, 19, P ? 4 : 3);
+    wrapText(g, running ? `Make the mouth in the dashed outline: ${step.hint}. Watch YOUR LIPS: if they look wrong, REDO.` : `Hold each of ${VOICE_CAL_STEPS.length} sounds about 2 s in your normal voice. After each one, check the lips and tap ✓ NEXT or REDO.`, L + 4, by + bh + 22, CW - 8, 19, P ? 4 : 3);
     // the lips
     g.fillStyle = '#0d1422'; g.fillRect(MX, MY, MW, MH);
     const v = ls && ls.ready ? ls.vis : null, now = performance.now(), live = voiceMouth.live, k = Math.min(1, (now - (voiceMouth.t || now)) / 1000 * 14);

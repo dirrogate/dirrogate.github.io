@@ -10,8 +10,8 @@ const HOP = 768;        // ~16 ms update rate @ 48 kHz (~62.5 Hz)
 const NBINS = N >> 1;   // 256
 const NMEL = 20;
 const NMFCC = 12;
-const CAL_KEYS = ['aa', 'E', 'ou', 'oh', 'FF', 'SS', 'CH', 'PP'];
-const CAL_TO_VIS = [10, 11, 14, 13, 2, 7, 6, 1];
+const CAL_KEYS = ['aa', 'E', 'ou', 'oh', 'FF', 'SS', 'CH', 'PP', 'TH', 'nn', 'RR', 'ih'];   // #902 12 (an 8-entry profile still works)
+const CAL_TO_VIS = [10, 11, 14, 13, 2, 7, 6, 1, 3, 8, 9, 12];
 
 // Precompute bit-reversal & twiddle tables for 512-pt radix-2 FFT
 const BITREV = new Uint16Array(N);
@@ -86,7 +86,7 @@ class VireLipSyncProcessor extends AudioWorkletProcessor {
     this.bandAvg = new Float32Array([0.02, 0.02, 0.02]);
 
     // Optional personal voice calibration centroids (8 x 12 MFCC normalized vectors)
-    this.calCentroids = null;   // Array of 8 Float32Array(NMFCC) or null
+    this.calCentroids = null;   // Array of 8 or 12 Float32Array(NMFCC) or null
     this.calActive = -1;        // 0..7 while recording a calibration sound
     this.calAcc = new Float32Array(NMFCC);
     this.calN = 0;
@@ -226,9 +226,11 @@ class VireLipSyncProcessor extends AudioWorkletProcessor {
       vis[0] = 1.0; // sil
     } else if (this.calCentroids) {
       // Calibrated personal voice MFCC cosine-similarity softmax across the 8 anchor visemes
+      // #902 as many centroids as were recorded (8 old, 12 now); buffers made once
+      const n = Math.min(this.calCentroids.length, CAL_TO_VIS.length);
+      const sims = this._sims || (this._sims = new Float32Array(CAL_TO_VIS.length)), wts = this._wts || (this._wts = new Float32Array(CAL_TO_VIS.length));
       let maxSim = -9;
-      const sims = new Float32Array(8);
-      for (let i = 0; i < 8; i++) {
+      for (let i = 0; i < n; i++) {
         const c = this.calCentroids[i];
         let dot = 0;
         for (let k = 0; k < NMFCC; k++) dot += (mfcc[k] * mInv) * c[k];
@@ -236,12 +238,8 @@ class VireLipSyncProcessor extends AudioWorkletProcessor {
         if (dot > maxSim) maxSim = dot;
       }
       let wSum = 0;
-      const wts = new Float32Array(8);
-      for (let i = 0; i < 8; i++) {
-        wts[i] = Math.exp((sims[i] - maxSim) * 7.5);
-        wSum += wts[i];
-      }
-      for (let i = 0; i < 8; i++) vis[CAL_TO_VIS[i]] = (wts[i] / wSum) * sp;
+      for (let i = 0; i < n; i++) { wts[i] = Math.exp((sims[i] - maxSim) * 7.5); wSum += wts[i]; }
+      for (let i = 0; i < n; i++) vis[CAL_TO_VIS[i]] = (wts[i] / wSum) * sp;
       // Blend in plosive closure & unvoiced ZCR cues for crisp P/B/S/F consonants
       if (this.plosiveT > 0.2) vis[1] = Math.max(vis[1], this.plosiveT * 0.72 * sp);
       if (zcr > 0.22 && pHi > 0.42) vis[7] = Math.max(vis[7], Math.min(1, (zcr - 0.18) * 3.5) * sp);

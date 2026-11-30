@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from '../vendor/three/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from '../vendor/three/libs/meshopt_decoder.module.js';
 import { skinHandEntry } from './ctlhands.js';   // #469
+import { mouthOfVis } from './lipsync.js';   // #902
 import { ktx2Loader } from './models.js';   // #816 KTX2 avatars
 // #823 REAL 3 SCAN: unlit output; R3_ACES_INV = the value three's ACES (x 1/0.6) maps back onto c (same maths as skybox.js)
 const R3_ACES_INV = `vec3 r3AcesInv(vec3 y) {
@@ -97,7 +98,8 @@ export class Avatar {
     const B = {}; this.mouth = []; this.morphs = {};
     this.clothesMats = { beanie: [], shirt: [] };
     this.shadesMeshes = [];
-    const TRACK_MORPHS = ['jawOpen', 'mouthOpen', 'mouthFunnel', 'mouthPucker', 'mouthSmileLeft', 'mouthSmileRight', 'mouthSmile', 'mouthStretchLeft', 'mouthStretchRight', 'mouthClose', 'mouthRollLower', 'mouthRollUpper', 'mouthPressLeft', 'mouthPressRight', 'eyeBlinkLeft', 'eyeBlinkRight', 'browInnerUp', 'vrTemples'];
+    const TRACK_MORPHS = ['jawOpen', 'mouthOpen', 'mouthFunnel', 'mouthPucker', 'mouthSmileLeft', 'mouthSmileRight', 'mouthSmile', 'mouthStretchLeft', 'mouthStretchRight', 'mouthClose', 'mouthRollLower', 'mouthRollUpper', 'mouthPressLeft', 'mouthPressRight', 'eyeBlinkLeft', 'eyeBlinkRight', 'browInnerUp', 'vrTemples',
+      'mouthLowerDownLeft', 'mouthLowerDownRight', 'mouthUpperUpLeft', 'mouthUpperUpRight', 'mouthShrugLower', 'mouthShrugUpper', 'jawForward', 'cheekSquintLeft', 'cheekSquintRight', 'noseSneerLeft', 'noseSneerRight'];   // #902
     m.traverse(o => {
       if (o.isBone) B[o.name.replace(/^mixamorig:?/, '')] = o;
       if (o.isMesh) {
@@ -454,36 +456,22 @@ if (uHeadWipe > 0.001) {
     if (vis && vis.v15 && this.morphs && (this.morphs.jawOpen || this.morphs.mouthFunnel)) {
       // Gemini_NEON #852 On-Quest MFCC 15-Oculus-Viseme -> 11 ARKit mouth morphs + brow with fast attack / co-articulation release
       // v15: [0:sil, 1:PP, 2:FF, 3:TH, 4:DD, 5:kk, 6:CH, 7:SS, 8:nn, 9:RR, 10:aa, 11:E, 12:ih, 13:oh, 14:ou]
-      const v = vis.v15, VK = 0.58;   // #898 owner: visemes too big, ~25 % less (was 0.78)
-      const pp = v[1] || 0, ff = v[2] || 0, ch = v[6] || 0, ss = v[7] || 0, nn = v[8] || 0;
-      const aa = v[10] || 0, ee = v[11] || 0, ih = v[12] || 0, oh = v[13] || 0, ou = v[14] || 0;
+      // #902 targets come from lipsync.js mouthOfVis (same numbers the VOICE CAL page draws); 7 more shapes on CYBERDIRRO PLATE
+      const tm = mouthOfVis(vis.v15);
       const sp = clamp((vis.rms - 0.014) * 4.2, 0, 1);
-      const tJaw   = clamp((aa * 0.92 + oh * 0.68 + ee * 0.34 + ih * 0.38 + ou * 0.28 + ch * 0.22 + nn * 0.20) * (1 - pp * 0.85), 0, 0.75);   // #898 jaw cap 0.92 -> 0.75
-      const tFun   = clamp(ou * 0.75 + oh * 0.62 + ch * 0.72, 0, 0.88);
-      const tPuck  = clamp(ou * 0.82 + oh * 0.32 + ch * 0.30, 0, 0.85);
-      const tStr   = clamp(ee * 0.72 + ss * 0.45 + ih * 0.34 + ff * 0.22 + aa * 0.14, 0, 0.78);
-      const tSmile = clamp(ee * 0.42 + ss * 0.16, 0, 0.48);
-      const tClose = clamp(pp * 0.75 + ss * 0.24 + ff * 0.18, 0, 0.82);
-      const tPress = clamp(pp * 0.78 + ff * 0.38, 0, 0.82);
-      const tRoll  = clamp(ff * 0.68 + pp * 0.22, 0, 0.72);
-      const tBrow  = clamp((sp - 0.45) * 0.65, 0, 0.35);
-      const m15 = this._m15 || (this._m15 = { jaw: 0, fun: 0, puck: 0, str: 0, sm: 0, cl: 0, pr: 0, rl: 0, br: 0 });
-      const sm = (cur, tgt) => cur + (tgt - cur) * Math.min(1, dt * (tgt > cur ? 34 : 15));
-      m15.jaw  = sm(m15.jaw,  tJaw);  m15.fun = sm(m15.fun,  tFun);   m15.puck = sm(m15.puck, tPuck);
-      m15.str  = sm(m15.str,  tStr);  m15.sm  = sm(m15.sm,   tSmile); m15.cl   = sm(m15.cl,   tClose);
-      m15.pr   = sm(m15.pr,   tPress); m15.rl = sm(m15.rl,   tRoll);  m15.br   = sm(m15.br,   tBrow);
-      setM('jawOpen', m15.jaw * VK);
-      setM('mouthOpen', m15.jaw * VK);
-      setM('mouthFunnel', m15.fun * VK);
-      setM('mouthPucker', m15.puck * VK);
-      setM('mouthStretchLeft', m15.str * VK);
-      setM('mouthStretchRight', m15.str * VK);
-      setM('mouthSmileLeft', m15.sm * VK);
-      setM('mouthSmileRight', m15.sm * VK);
-      setM('mouthClose', m15.cl * VK);
-      setM('mouthPressLeft', m15.pr * VK);
-      setM('mouthPressRight', m15.pr * VK);
-      setM('mouthRollLower', m15.rl * VK);
+      tm.br = clamp((sp - 0.45) * 0.65, 0, 0.35);
+      const m15 = this._m15 || (this._m15 = {});
+      for (const k in tm) { const cur = m15[k] || 0, tgt = tm[k]; m15[k] = cur + (tgt - cur) * Math.min(1, dt * (tgt > cur ? 34 : 15)); }
+      setM('jawOpen', m15.jaw); setM('mouthOpen', m15.jaw);
+      setM('mouthFunnel', m15.fun); setM('mouthPucker', m15.puck);
+      setM('mouthStretchLeft', m15.str); setM('mouthStretchRight', m15.str);
+      setM('mouthSmileLeft', m15.sm); setM('mouthSmileRight', m15.sm);
+      setM('mouthClose', m15.cl); setM('mouthPressLeft', m15.pr); setM('mouthPressRight', m15.pr);
+      setM('mouthRollLower', m15.rl); setM('mouthRollUpper', m15.ru);
+      setM('mouthLowerDownLeft', m15.ld); setM('mouthLowerDownRight', m15.ld);
+      setM('mouthUpperUpLeft', m15.uu); setM('mouthUpperUpRight', m15.uu);
+      setM('mouthShrugLower', m15.shl); setM('mouthShrugUpper', m15.shu);
+      setM('jawForward', m15.jf);
       setM('browInnerUp', m15.br);
     } else if (vis && this.morphs && (this.morphs.jawOpen || this.morphs.mouthFunnel)) {
       const sp = clamp((vis.rms - 0.015) * 4.5, 0, 1);
@@ -548,7 +536,7 @@ if (uHeadWipe > 0.001) {
       setM('eyeBlinkLeft', Math.max(blinkV, wv * 0.92));
       setM('eyeBlinkRight', blinkV);
       // #825 (owner) the left mouth corner opens and closes with the wink itself, to 0.675 (was a 0.32 lift that lingered)
-      if (wv > 0 || this._smW) { setM('mouthSmileLeft', (vis ? this.visV.wide * 0.28 * 0.72 : 0) + wv * 0.675); this._smW = wv > 0; }
+      if (wv > 0 || this._smW) { setM('mouthSmileLeft', (vis ? this.visV.wide * 0.28 * 0.72 : 0) + wv * 0.675); setM('cheekSquintLeft', wv * 0.6); setM('noseSneerLeft', wv * 0.15); this._smW = wv > 0; }   // #902 cheek and nose join the wink
     }
   }
   fingers(side, i, h) {
