@@ -3674,3 +3674,9 @@ Both BEAT 1 buttons are gone for good (owner: not coming back; deck B's slot is 
 - Calibration no longer moves on by itself: after each sound it waits ('Got EEEE. Tap ✓ NEXT, or REDO'). ✓ NEXT (✓ SAVE on the 8th) moves on; REDO records that sound again (also while recording); CANCEL. After saving, the page stays and the lips follow the new profile, so you can talk and check.
 - lipsync.js: CAL_VIS, VIS_NAMES, mouthOfVis exported; phase 'review', redo(), next(). main.js: drawMouth(), voiceMouth.
 - PC pane: page drawn landscape and portrait with test visemes (AA, EE, OO, OH, F, M): shapes read right. Not tried with a real voice or on the Quest. sw.js v365. No Node restart. Backup backups/pre899/.
+
+## #900 GoPro screen flicker, CYBERDIRRO PLATE glasses (owner, 30 Nov)
+- GoPro screens "erratically show on / off": not z-fighting. The per-frame GoPro loop set GOPRO 1's screen to 'no picture' on every frame the DJ CAM didn't render (it renders every 3rd / 6th headset frame), while stepDjCam set the picture on the frames it did, so the screen flipped picture / dark. main.js: djcamLastT (set whenever the DJ CAM renders); the loop keeps the DJ CAM picture on a GoPro screen while it rendered in the last 0.6 s.
+- VR glasses cut into CYBERDIRRO PLATE's nose: its glasses fit fwd 0.016 -> 0.021 (5 mm further out from the face). DIRRO REAL 3 unchanged.
+- Lower-lip check (GLB analysed in numpy, no renders): R3_SkinLow is double-sided; the lower lip covers about 2/3 of the lower teeth even at full jawOpen; 10 to 16 lower-teeth vertices poke through the inner lower lip and ~50 sit within 1.5 mm of it (z-fighting: the jaggy polygons). Fix to be done in Blender with the owner watching (#901).
+- Not seen on the Quest. sw.js v366. No Node restart. Backup backups/pre900/.

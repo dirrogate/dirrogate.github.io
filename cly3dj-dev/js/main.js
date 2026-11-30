@@ -94,7 +94,7 @@ function setTtWorkflow(mode) {
 }
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 let mprops = null;   // #478 MOVIE PROPS: puddles, rain, fog, GLBs, neon signs, graffiti
-let cine = null, cineLastTex = null;   // CyberCinematics: Black Pro-Mist, Macro DoF, Dust Motes, Anjuna Pano Evolve
+let cine = null, cineLastTex = null, djcamLastT = 0;   // #900 djcamLastT: when the DJ CAM last rendered (GoPro screens)   // CyberCinematics: Black Pro-Mist, Macro DoF, Dust Motes, Anjuna Pano Evolve
 let fx = null;   // #379 FLOAT / WATER (made next to the XR setup, once everything it looks at exists)
 const DECK_NAMES = ['A', 'B'];
 
@@ -487,7 +487,7 @@ const AVATAR_STYLES = {   // #817 (owner) ROBOT, CYBERDIRRO, CYBERDIRRO PLATE an
   robot: { label: 'ROBOT' },
   beanie: { label: 'CLY3DJ BEANIE', url: 'models/avatar/cly3dj_beanie.glb', glasses: { fwd: 0.030, up: 0.0, scale: 1.0 } },
   real3: { label: 'CYBERDIRRO', url: 'models/avatar/dirro_real3.glb', fallback: 'models/avatar/dirro_real3_webp.glb', glasses: { fwd: 0.016, up: 0.002, scale: 1.12 } },   // #814 dense MetaPerson head fitted to the cleaned scan, scan colour on MetaPerson UVs
-  cyber_plate: { label: 'CYBERDIRRO PLATE', url: 'models/avatar/cyberdirro_plate.glb', glasses: { fwd: 0.016, up: 0.002, scale: 1.12 }, noBody: true },
+  cyber_plate: { label: 'CYBERDIRRO PLATE', url: 'models/avatar/cyberdirro_plate.glb', glasses: { fwd: 0.021,   /* #900 +5 mm: the VR glasses cut into the nose */ up: 0.002, scale: 1.12 }, noBody: true },
 };
 const AVATAR_ORDER = ['robot', 'real3', 'cyber_plate', 'beanie'];
 const CLOTHES_SHADES = [
@@ -11798,7 +11798,7 @@ function frameBody() {
     if (gp.on) {
       const wantLiveTex = showLive && streamer.ly && streamer.layerOk
         ? (streamer.ly.readRT || streamer.ly.out).texture
-        : (ledMode === 'cam' || gp.aiming || gp === gopro2 || (streamer && streamer.needsCamRT)) && djcam
+        : (ledMode === 'cam' || gp.aiming || gp === gopro2 || (streamer && streamer.needsCamRT) || performance.now() - djcamLastT < 600) && djcam   // #900 GOPRO 1's screen went black every frame the DJ CAM didn't draw (only every 3rd / 6th), while GOPRO 2 kept it drawing: flicker
           ? (cineLastTex || djcam.rt.texture)
           : null;
       const isRawHdr = !showLive && !cineLastTex;
@@ -12035,6 +12035,7 @@ function stepDjCam(dt) {
     const every = (xrOn ? (testState.cam2 ? 2 : 3) : 2) * (selfieOnly ? 2 : 1);
     const did = roboRender(pose, gear, dt, () => djcam.render(scene, dt, every, djPrep));
     if (did) {
+      djcamLastT = performance.now();
       const isHdr = djcam.rt.texture.type !== THREE.UnsignedByteType;
       const outTex = cine ? cine.processGoPro(renderer, djcam.rt.texture, djcam.rt.width, djcam.rt.height, isHdr, false) : djcam.rt.texture;
       const outHdr = !cine && isHdr;
