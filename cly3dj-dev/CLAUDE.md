@@ -3832,3 +3832,6 @@ Both BEAT 1 buttons are gone for good (owner: not coming back; deck B's slot is 
 - Owner never uses the tablet in portrait: tabletDir() now always returns 'up', so the screen and the PREVIEW lid stay landscape whatever way the tablet is held. The portrait drawing code is left in the pages but can no longer be reached.
 - VISUALS > PANO, first slider row: TURN / EXPOSURE / GAMMA narrowed to quarter width; the fourth quarter holds DOME LIGHT: ON / OFF and DOME 2D / 3D (same settings and handlers as PORTALS SETUP, which keeps its copies).
 - Checked in the PC pane (landscape PANO page, labels fit). sw.js v394. No Node restart. Backup backups/pre929/.
+
+## #930 No depth buffer on DIRRODJ CAM push-ins (owner, 1 Dec)
+- Owner: the black shading on the CYBERDIRRO PLATE face shows only while DIRRODJ CAM punches in / out, never on the wide shot. stream.js _layerFrame: needD = false, so the SHOWTIME! layer never renders into the depth-textured target (ly.rtD) and the look pass gets no depth. Cost: no depth-based rack-focus blur on the push-ins (the MIAMI grade and vignette stay). Backup backups/pre930/. sw.js v395. No Node restart.

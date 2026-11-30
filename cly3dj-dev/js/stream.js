@@ -925,7 +925,7 @@ export class Streamer {
          since #912 every shot rendered into an MSAA target with a depth texture. Now the plain target (as before #912) is used
          unless a DIRRODJ CAM push-in is actually blurring; only then the scene goes into the depth-texture target. */
       const C = this.env.cine, rack = !!(this.env.rackOn && this.env.rackOn()), pf = C && C.pushFocus;
-      const needD = rack && pf && pf.w > 0.01;
+      const needD = false;   // #930 owner: no depth buffer on the push-ins either (black shading on the face during punch in / out); was rack && pf && pf.w > 0.01
       if (needD && !ly.rtD) { ly.rtD = new THREE.WebGLRenderTarget(W, H, ly.rtOpts); ly.rtD.vireAces = true; ly.rtD.depthTexture = new THREE.DepthTexture(W, H); }
       const tgt = needD ? ly.rtD : ly.rt; ly.mat.uniforms.map.value = tgt.texture;
       r.setRenderTarget(tgt); r.clear(); r.render(sc, cam);
