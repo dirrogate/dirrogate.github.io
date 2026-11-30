@@ -3735,3 +3735,10 @@ Both BEAT 1 buttons are gone for good (owner: not coming back; deck B's slot is 
 - #909's two-faced shader and front-poke change removed (panel back to #889: one face, reading right from his side). The real fault was the angle: PANEL.yaw 2.36 put the DJ's spot on the panel's front (mirror) side. Now yaw = PI: the front faces the audience (rig -z); the dude and the DJ both stand behind it. The dude now faces straight out (his moves turn with the panel); the cut camera films the front, the mirror side, as the audience sees it.
 - Kept from #909: the draft card stays beside the dude.
 - sw.js v376. No Node restart. Not tried on the Quest.
+
+## #911 DirroVJdude: no dome-turn cues, never GEAR (owner, 30 Nov)
+- Owner: in his playlist he must never turn off the gear in HEADSET CAM and never change the panorama turn (dizzy).
+- vjdude.js buildMix: 'turn' (DOME TURN) removed from all three sections' cue menus. His turn cue slid the slider, firing every 0.1 s, so the dome swept round. Mixes are rebuilt from the seed on load, so saved playlists lose it too. The DJ can still move DOME TURN himself.
+- GEAR: none of his actions touch it (his acts are CYCLOWALL, DOME, LASER, MIST, PANO NEXT, GOPRO 1/2, HEADSET CAM, DOME EV, T-BAR); his HEADSET CAM toggle only switches the stream source and never the CAM FIT GEAR setting. Pano speed (PANO AUTO / evolve rotation) is not one of his actions either.
+- Not done (owner, 30 Nov): a holographic preview on his panel. It costs one more draw call plus pixel fill, so the owner said no.
+- sw.js v377. No Node restart. Backup backups/pre911/.
