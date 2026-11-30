@@ -129,7 +129,7 @@ export class Avatar {
       }
     });
     if (this.r3BeanieMats || this.r3ShirtMats) m.traverse(o => {   // #823 REAL 3 SCAN: eyes, teeth, lashes unlit too (corneas stay: see-through)
-      if (!o.isMesh) return; for (const mt of (Array.isArray(o.material) ? o.material : [o.material])) if (mt && mt.isMeshStandardMaterial && !mt.transparent && !mt.userData.r3b && !mt.userData.r3s) this._r3Unlit(mt);
+      if (!o.isMesh) return; for (const mt of (Array.isArray(o.material) ? o.material : [o.material])) if (mt && mt.isMeshStandardMaterial && !mt.transparent && !mt.userData.r3b && !mt.userData.r3s) { if (/teeth/i.test(mt.name || '')) this._r3Teeth(mt, o.geometry); else this._r3Unlit(mt); }
     });
     // #842 CYBERDIRRO PLATE: Quest Ghost fiber-optic glowing hem along the bottom rim of the breastplate
     // #847 Full-avatar 1.5s vertical holographic wipe (breastplate + head) so previous avatar completely hides at end
@@ -223,6 +223,27 @@ export class Avatar {
       this._r3Uniforms(sh);
     };
     mt.customProgramCacheKey = () => 'r3unlit3'; mt.needsUpdate = true;
+  }
+  // #910 (owner: teeth too bright and no enamel shine) teeth keep their reflections in SCAN: the unlit colour is warmer / darker,
+  // darker towards the back of the mouth, and the scene's specular (lights + room / pano reflections) goes back on top.
+  _r3Teeth(mt, geo) {
+    if (mt.userData.r3t) return; mt.userData.r3t = true;
+    let z0 = -1, z1 = 1;
+    if (geo && geo.attributes && geo.attributes.position) { if (!geo.boundingBox) geo.computeBoundingBox(); z0 = geo.boundingBox.min.z; z1 = geo.boundingBox.max.z; }
+    mt.roughness = 0.55; mt.metalness = 0; mt.envMapIntensity = 1.0;
+    const u = { uTZ: { value: new THREE.Vector2(z0, z1) } };
+    mt.onBeforeCompile = (sh) => {
+      sh.uniforms.uTZ = u.uTZ;
+      sh.vertexShader = 'varying float vTZ;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vTZ = transformed.z;');
+      sh.fragmentShader = 'uniform vec2 uTZ;\nvarying float vTZ;\n' + sh.fragmentShader
+        .replace('#include <map_fragment>', `#include <map_fragment>
+        float tOcc = mix(0.38, 1.0, smoothstep(0.0, 0.85, (vTZ - uTZ.x) / max(1e-4, uTZ.y - uTZ.x)));
+        diffuseColor.rgb *= vec3(0.80, 0.75, 0.67) * tOcc;
+        vec3 r3Base = diffuseColor.rgb; float r3Skin = 1.0;`)
+        .replace('#include <opaque_fragment>', R3_UNLIT_OUT + '\n outgoingLight += totalSpecular * tOcc * uScan * 1.4;\n#include <opaque_fragment>');
+      this._r3Uniforms(sh);
+    };
+    mt.customProgramCacheKey = () => 'r3teeth1'; mt.needsUpdate = true;
   }
   _plateGhostHem(mesh, mt) {
     const geo = mesh.geometry; if (!geo || !geo.attributes.position) return;
