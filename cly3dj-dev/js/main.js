@@ -12228,8 +12228,10 @@ function cabinPush(pose, gear, dt) {
   }
   const f = Math.min(1, CP.t / CP.len), ease = x => x * x * (3 - 2 * x);
   CP.w = CP.st === 'in' ? ease(f) : CP.st === 'hold' ? 1 : CP.st === 'out' ? 1 - ease(f) : 0;
-  if (CP.w <= 0.001) { if (cine) cine.pushFocus = null; return; }
-  const head = rig.worldToLocal(pose.head.p.clone()), aim = head.clone(); let d = 0.95;
+  const head = pose.head && pose.head.p ? rig.worldToLocal(pose.head.p.clone()) : new THREE.Vector3(gear.mixer.x, gear.top + 0.55, gear.mixer.z + 0.45), aim = head.clone(); let d = 0.95;
+  const subj = new THREE.Vector3(gear.mixer.x, gear.top, gear.mixer.z).add(head).multiplyScalar(0.5);   /* #920 wide focus: half way between the DJ's head and the decks */
+  const wideD = Math.max(0.6, rig.worldToLocal(djcam.cam.position.clone()).distanceTo(subj));
+  if (CP.w <= 0.001) { if (cine) cine.pushFocus = { d: wideD, w: 0, wd: wideD }; return; }
   if (CP.tgt === 'hands' && hs.length) { aim.copy(hs.map(h => rig.worldToLocal(h.p.clone())).reduce((a, b) => a.add(b), new THREE.Vector3()).multiplyScalar(1 / hs.length)); d = 0.8; }
   else aim.y -= 0.04;   // face: eyes a little above the middle of the frame
   const c = djcam.cam, wideP = rig.worldToLocal(c.position.clone()), dir = wideP.clone().sub(aim); dir.y *= 0.5; dir.normalize();
@@ -12239,7 +12241,7 @@ function cabinPush(pose, gear, dt) {
   const P = wideP.lerp(CP.p, CP.w), A = (djcam.aimRig ? djcam.aimRig.clone() : aim.clone()).lerp(CP.a, CP.w);
   c.position.copy(rig.localToWorld(P)); c.updateMatrixWorld(); c.lookAt(rig.localToWorld(A));
   c.rotateZ(0.0035 * Math.sin(performance.now() / 1000 * 0.41 + 0.7)); c.updateMatrixWorld(true);
-  if (cine) cine.pushFocus = { d: Math.max(0.4, P.distanceTo(CP.a)), w: CP.w };   // the rack focus lands on the face / hands while pushed in
+  if (cine) cine.pushFocus = { d: Math.max(0.4, P.distanceTo(CP.a)), w: CP.w, wd: wideD };   // the rack focus lands on the face / hands while pushed in
 }
 function roboStep(pose, gear, dt) {
   const t = RC.t += dt, TAU = Math.PI * 2;

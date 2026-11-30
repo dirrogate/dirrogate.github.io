@@ -3786,3 +3786,7 @@ Both BEAT 1 buttons are gone for good (owner: not coming back; deck B's slot is 
 - Owner's screenshot: at start the wide shot was soft all over. Cause: the #912 rack focus ran on DIRRODJ CAM all the time at the FOCUS slider's distance (default 0.35 = ~1.9 m), so the cabin (3 m+ away) and the dome were out of focus. Now the blur strength is the push weight (cinematics processLook aper = 11 x cine.pushFocus.w): wide = everything sharp; only while pushed in (#918) does the background go soft, focus on the face / hands. The 0.22 vignette stays.
 - FOCUS no longer does anything on the wide shot, so it is out of VJ Dude's dealt-mix menus (his panel still shows the slider; a playlist with FOCUS cues just has no effect).
 - sw.js v384. No Node restart. Backup backups/pre919/.
+
+## #920 DIRRODJ CAM wide focus on the DJ's head and the decks (owner, 30 Nov)
+- Owner: "always maintain focus on the main Avatar's head and decks when in wide" (instead of #919's no-blur wide). main.js cabinPush: every frame the wide focus distance = camera to the point half way between the DJ's head (headset pose; a stand-in over the mixer without one) and the deck tops (gear.mixer, gear.top); cine.pushFocus = { d, w, wd }. cinematics processLook: focus blends wd -> push target in dioptres by the push weight; blur strength 2.5 at wide (about 0.8 px on the far dome at 3 m, head and decks fully sharp) up to 11 when pushed in.
+- sw.js v385. No Node restart. Backup backups/pre920/.

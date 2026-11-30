@@ -599,7 +599,7 @@ export class CyberCinematics {
   }
   lookActive(rack) { return rack || this.miamiCur > 0.002 || this.S.look === 'miami'; }
   processLook(renderer, tex, depthTex, w, h, cam, rack) {
-    return this._lookPass.run(renderer, tex, rack ? depthTex : null, w, h, { near: cam.near, far: cam.far, focus: this.pushFocus && this.pushFocus.w > 0.001 ? 1 / ((1 - this.pushFocus.w) / (this.focusCur || 2) + this.pushFocus.w / this.pushFocus.d) : this.focusCur || 2, aper: rack && this.pushFocus ? 11 * this.pushFocus.w : 0,   /* #919 owner: infinite focus on the wide shot; the background only goes soft while pushed in on the face / hands */
+    return this._lookPass.run(renderer, tex, rack ? depthTex : null, w, h, { near: cam.near, far: cam.far, focus: this.pushFocus ? 1 / ((1 - this.pushFocus.w) / (this.pushFocus.wd || this.focusCur || 2) + this.pushFocus.w / this.pushFocus.d) : this.focusCur || 2, aper: rack && this.pushFocus ? 2.5 + 8.5 * this.pushFocus.w : 0,   /* #920 owner: wide = focus on the DJ's head and the decks, deep (the cabin stays sharp, the far dome a touch soft); pushed in = shallow on the face / hands */
       miami: this.miamiCur, vig: rack ? 0.22 : this.miamiCur * 0.12 });
   }
   enabledFor() {
