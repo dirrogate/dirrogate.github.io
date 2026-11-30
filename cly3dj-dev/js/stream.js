@@ -47,7 +47,7 @@ export const TWITCH_WHIP = 'https://g.webrtc.live-video.net:4443/v2/offer';
 // address, remake the rows (the text is what the code says; a phone opens it as a link).
 const QR_TEXT = 'https://www.twitch.tv/dirrogate', QR_SHOW = 'twitch.tv/dirrogate';
 const QR_ROWS = '11111110010100100011001111111|10000010001110001110101000001|10111010010100110111101011101|10111010010001001010001011101|10111010011000000110101011101|10000010110100011001101000001|11111110101010101010101111111|00000000001011011111100000000|10010110101100101000110100000|10001001011111011110101001001|11110111001101110111110001110|10011000101001001001010110110|11100011100100110100011001011|00000101111111111111100100000|00101111111111100010011001111|01101101011000010100101001010|11000110111001000100110100010|01010001000011111100111101001|10010110001110111100100100011|00000001010110100110001000011|10111110010100011001111110100|00000000111110110101100010111|11111110000000001100101010010|10000010110010111010100011101|10111010010110001100111110010|10111010111001000101101011101|10111010000011001110010011101|10000010001000011111100010010|11111110110001001100100110010'.split('|');
-export const SOURCES = { card: 'CARD', avacam: 'DirroDj📹', show: 'SHOWTIME!', headset: 'HEADSET CAM', phone: 'PHONE', pcam: 'WEBCAM' };   // #530 WEBCAM (was PHONE CAM)   // #338 VIDEOWALL gone: SHOWTIME! with ROBOT and GEAR off is the same
+export const SOURCES = { card: 'CARD', show: 'SHOWTIME!', headset: 'HEADSET CAM', phone: 'PHONE', pcam: 'WEBCAM' };   // #530 WEBCAM (was PHONE CAM)   // #338 VIDEOWALL gone: SHOWTIME! with ROBOT and GEAR off is the same
 const VBR = { card: 600, avacam: 2500, show: 3500, headset: 3000, phone: 2000, pcam: 3500 };
 // #336 SHOW = three layers: the visuals backdrop full frame (clip / image / VidVinyl / phone LIVE), the robot DJ and
 // gear from the DJ CAM drawn on a see-through background, and flat overlays (scroller, now playing, logo).
@@ -186,7 +186,8 @@ export class Streamer {
     this.env = env;
     this.state = 'off';   // off | connecting | live | error
     this.msg = ''; this.kbps = 0; this.t0 = 0; this.retries = 0;
-    this.source = 'avacam'; ls.set(SRC, 'avacam');   // #736 every start: the CYCLOWALL's DirroDj📹 robot cam (not the card, not the last source); #735 at start the CYCLOWALL's DirroDj📹 robot cam, never the Twitch card (CARD is still a button on the TWITCH page)
+    this.source = 'show'; ls.set(SRC, 'show');   // #918 every start: SHOWTIME! (with DIRRODJ CAM, main.js); DirroDj📹 is no longer a source (merged into DIRRODJ CAM)
+      // #736 every start: the CYCLOWALL's DirroDj📹 robot cam (not the card, not the last source); #735 at start the CYCLOWALL's DirroDj📹 robot cam, never the Twitch card (CARD is still a button on the TWITCH page)
     this.pc = null; this.vSender = null; this.aTrack = null; this.vTrack = null; this.camStream = null;
     this.canvas = document.createElement('canvas'); this.canvas.width = 1280; this.canvas.height = 720;
     this.g = this.canvas.getContext('2d');
@@ -539,6 +540,7 @@ export class Streamer {
   _stopCam() { if (this.camStream) { this.camStream.getTracks().forEach(t => t.stop()); this.camStream = null; } if (this.camVideo) this.camVideo.srcObject = null; }
 
   async setSource(src) {
+    if (src === 'avacam') src = 'show';   // #918 old callers: DirroDj📹 is DIRRODJ CAM now
     if (!SOURCES[src]) return;
     const prev = this.source; this.source = src; ls.set(SRC, src);
     if (this.rehearse && !this.live) {   // #339 MONITOR off air: follow the new source

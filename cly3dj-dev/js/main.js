@@ -478,7 +478,8 @@ const djcam = CAMERA_ROLE ? null : new DjCam(renderer, rig);
 let streamer = null;   // #331 set up once the audio engine exists (below)
 const streamPhone = () => !!(streamer && streamer.active && (streamer.source === 'phone' || streamer.source === 'pcam'));   // the stream holds the phone's LIVE picture (#347 or WEBCAM)
 const pcamOpts = () => (streamer && streamer.active && streamer.source === 'pcam' ? streamer._pcamOpts() : {});   // #347 keep the WEBCAM video when visuals ask for LIVE
-if (!CAM_PRESETS[djSet.preset]) djSet.preset = 'gopro';   // #530 only GOPRO and GOPRO2 are in CAM_PRESETS
+if (!CAM_PRESETS[djSet.preset]) djSet.preset = 'gopro';
+djSet.preset = 'cabin';   // #918 every start on DIRRODJ CAM (SHOWTIME!)   // #530 only GOPRO and GOPRO2 are in CAM_PRESETS
 if (djcam) djcam.preset = djSet.preset;
 // #221 avatar styles: ROBOT (Blender model models/avatar/robot.glb, robot.js, default) or HUMAN (the Ready Player Me GLB, loaded when first picked)
 // #539 (owner) pick the avatar on DJ TOOLS: ROBOT, DIRROFACE, DIRROCROW or DIRRO_REAL. The Dirro GLBs share the Ready Player Me
@@ -11910,7 +11911,7 @@ function frameBody() {
   if (domeBoot) { domeBoot = false; if (dome.on && !CAMERA_ROLE) setDome(true); }   // #346 a dome left on last time: load its sky once everything is up
   if (skySpin.speed > 0 && skybox.group.visible) { skySpin.ang = (skySpin.ang + skySpin.speed * DEG * dt) % (2 * Math.PI); applySkyTurn(); }   // #379 PANO SPIN
   if (cine) {
-    let activeBpm = vjdude ? vjdude.bpm : 122;   // #887 nothing playing: the dude's master BPM
+    let activeBpm = vjdude ? vjdude.bpm : 122; cabBpmRef = () => activeBpm;   // #887 nothing playing: the dude's master BPM
     try {
       const playing = decks.find(d => d.track && engine.state.decks[d.i] && engine.state.decks[d.i].needle && Math.abs(engine.state.decks[d.i].rate) > 0.2);
       if (playing) activeBpm = bpmOf(playing.track) * Math.abs(engine.state.decks[playing.i].rate || 1) || 122;
@@ -12122,7 +12123,8 @@ function stepDjCam(dt) {
   if (avatar && avatar.setVrTemples) avatar.setVrTemples(!!(eyewear && eyewear.style === 'vr' && eyewear.worn), dt);   // #810 arms under the beanie
   const dj = rig.worldToLocal(pose.head.p.clone()); djLastRig = dj.clone();   // #731
   const gcam = gpActive(), dcut = gcam && vjdude ? vjdude.cutPose() : null;   // #887 the dude's cut wins while he works
-  if (dcut) dudeCutToDjcam(dcut); else if (gcam) goproToDjcam(gcam); else { djcam.fit = { y: holoScr ? holoScr.y : 1.15, out: 0.5, w: 3.4 }; djcam.aimAt(gear, dj); }   // #908 fit for DIRRODJ CAM   // #337 the GoPro, when it is out, is the camera
+  if (dcut) dudeCutToDjcam(dcut); else if (gcam) goproToDjcam(gcam); else { djcam.fit = { y: holoScr ? holoScr.y : 1.15, out: 0.5, w: 3.4 }; djcam.aimAt(gear, dj); cabinPush(pose, gear, dt); }
+  if (gcam || dcut || djSet.preset !== 'cabin') cabinPushReset();   // #908 fit for DIRRODJ CAM   // #337 the GoPro, when it is out, is the camera
   const gp2Live = !!(gopro2 && gopro2.on);
   const gp2Rec = !!(goproRec && goproRec.on);
   if (gp2Rec && !gp2Live) goproRec.stop();   // auto-stop recording if GOPRO 2 is hidden/switched away
@@ -12207,6 +12209,38 @@ function wallCamTick() { if (facetWall) { facetWall.ext = isFxMode(ledMode) ? fx
 // framing his head and hands, drifting a little closer and back (13 s) and about 10 degrees to each side of him (19 s), with a
 // small hand-held wander. It only takes the DJ CAM camera for its own renders; GoPro / SHOWTIME! keep their pose.
 const RC = { t: 0, p: null, a: null }, _rcP = new THREE.Vector3(), _rcA = new THREE.Vector3(), _rcQ = new THREE.Quaternion(), _rcV = new THREE.Vector3();
+// #918 DIRRODJ CAM push: the wide cabin shot holds at least 8 bars, then now and then the camera pushes in on the DJ's
+// face or hands (2 bars in, 2-4 bars held, 2 bars out) and goes wide again. Bars from the playing deck's BPM (else the dude's).
+let cabBpmRef = () => 124;
+const CP = { st: 'wide', t: 0, len: 0, w: 0, tgt: 'face', p: null, a: null };
+function cabinPushReset() { if (CP.st !== 'wide' || CP.w > 0) { CP.st = 'wide'; CP.t = 0; CP.len = 0; CP.w = 0; } if (cine) cine.pushFocus = null; }
+function cabinPush(pose, gear, dt) {
+  const bar = 240 / Math.max(60, Math.min(200, cabBpmRef() || 124));
+  if (!CP.len) CP.len = (8 + 8 * Math.floor(Math.random() * 2)) * bar;   // first hold: 8 or 16 bars
+  CP.t += dt;
+  const hs = (pose.hands || []).filter(h => h && h.p);
+  if (CP.t >= CP.len) {
+    CP.t = 0;
+    if (CP.st === 'wide') { if (Math.random() < 0.5) { CP.st = 'in'; CP.len = 2 * bar; CP.tgt = hs.length && Math.random() < 0.5 ? 'hands' : 'face'; } else CP.len = 8 * bar; }   // now and then, never sooner than 8 bars
+    else if (CP.st === 'in') { CP.st = 'hold'; CP.len = (2 + Math.floor(Math.random() * 3)) * bar; }
+    else if (CP.st === 'hold') { CP.st = 'out'; CP.len = 2 * bar; }
+    else { CP.st = 'wide'; CP.len = (8 + 8 * Math.floor(Math.random() * 2)) * bar; }
+  }
+  const f = Math.min(1, CP.t / CP.len), ease = x => x * x * (3 - 2 * x);
+  CP.w = CP.st === 'in' ? ease(f) : CP.st === 'hold' ? 1 : CP.st === 'out' ? 1 - ease(f) : 0;
+  if (CP.w <= 0.001) { if (cine) cine.pushFocus = null; return; }
+  const head = rig.worldToLocal(pose.head.p.clone()), aim = head.clone(); let d = 0.95;
+  if (CP.tgt === 'hands' && hs.length) { aim.copy(hs.map(h => rig.worldToLocal(h.p.clone())).reduce((a, b) => a.add(b), new THREE.Vector3()).multiplyScalar(1 / hs.length)); d = 0.8; }
+  else aim.y -= 0.04;   // face: eyes a little above the middle of the frame
+  const c = djcam.cam, wideP = rig.worldToLocal(c.position.clone()), dir = wideP.clone().sub(aim); dir.y *= 0.5; dir.normalize();
+  const closeP = aim.clone().addScaledVector(dir, d); closeP.y += CP.tgt === 'hands' ? 0.32 : 0.05;
+  if (!CP.p) { CP.p = closeP.clone(); CP.a = aim.clone(); }
+  CP.p.lerp(closeP, 1 - Math.exp(-dt * 4)); CP.a.lerp(aim, 1 - Math.exp(-dt * 6));   // the close shot follows the DJ smoothly
+  const P = wideP.lerp(CP.p, CP.w), A = (djcam.aimRig ? djcam.aimRig.clone() : aim.clone()).lerp(CP.a, CP.w);
+  c.position.copy(rig.localToWorld(P)); c.updateMatrixWorld(); c.lookAt(rig.localToWorld(A));
+  c.rotateZ(0.0035 * Math.sin(performance.now() / 1000 * 0.41 + 0.7)); c.updateMatrixWorld(true);
+  if (cine) cine.pushFocus = { d: Math.max(0.4, P.distanceTo(CP.a)), w: CP.w };   // the rack focus lands on the face / hands while pushed in
+}
 function roboStep(pose, gear, dt) {
   const t = RC.t += dt, TAU = Math.PI * 2;
   const head = rig.worldToLocal(_rcV.copy(pose.head.p)).clone(), aim = head.clone();
@@ -12990,7 +13024,7 @@ if (!CAMERA_ROLE) restoreLedList();   // #222
 drawMixScreen();
 // debugging handle
 try { const cn = localStorage.getItem('vire.cardPic'); if (cn && streamer) media.getFile('Images', cn).then(f => { if (f) { streamer.setCardPic(f); cardWallSet(f, false); } }).catch(() => {}); } catch (e) {}   // #445 the CARD picture of last time
-window.vire = { get mprops() { return mprops; } /* #586 test hook */, get _dvRemote() { return dvRemote; } /* #735 test hook */, _acid: { cassStyle: st => { CAS3D.style = st; for (const m of CAS3D.meshes.values()) if (m.parent) m.parent.remove(m); CAS3D.meshes.clear(); } /* #690 look comparison hook: 'label' | 'clear' | 'png' */, AK, ACID_KNOBS, acidUI, tick: acidKnobTick, end: acidKnobEnd, acidTape, acidTray, trayPress, trayDrag, trayRelease, CAS3D, cassGrab, cassRelease, acidReelAt, acidReelTurn } /* #608 test hook */, THREE, wfx, ledFx, grab, grabLoop, cardWallSet, cardWall, setWallPx, tapWall, tapClear, wtap, stepWallFx, fxBig, setWallAuto, /* #439 */ mixScreenDrag, mixScreenRelease, mixScreenNudge, mixScreenGrabAt, mixScreenDragging, get fx() { return fx; }, get dirro() { return dirro; }, /* #435 */ skySpin, setSkySpin, /* #379 */ crateWalkStep, _lblOver, _nav: { back: navBack, get hist() { return navHist.length; }, get state() { return navState(); } } /* #363 */, _vpSet: (f, lp) => { vpFolder = f; if (lp) lookPage = lp; toolsPage = null; videoPage = true; vpLoad(); drawMixScreen(); }, _scr: { land: mixScreen.canvas, port: mixScreenP.canvas, setDir: d => { scrDir = d; drawMixScreen(); } } /* #347 test hook */, get streamer() { return streamer; }, setTools, gopro, goproTap, setMonitor, monCanvas, chat, chatPanel, chalkboard, chatPanelTap, facetWall, wallTap, portals, portalsTap, get beat() { return beat; }, dome, setDome, setDomeSize, skybox, get avatar() { return avatar; }, avatars, djcam, djSet, setDjPreset, setDjMirror, setDjAvatar, setDjStyle, perf, perfToggle, get spect() { return spect; }, TABLET, get scrDir() { return scrDir; }, drawMixScreen, tabletHold, tabletRelease, tabletDock, tabletScale, tabletGrab, setPreview, pvLid, get pvLidT() { return pvLidT; }, media, setVideoPage, vpAct, get vp() { return { videoPage, vpFolder, vpItems, vpSel, vvOverride }; }, useSkyMedia, led, deckVid, setLedMode, get ledMode() { return ledMode; }, layoutSleeves, copiesOut, crateDisc, mixScreenPress, mixScreenRelease, bpmMode, tapBeat1, beat1Of, bpmOf, taps, tapRuns, stepTaps, releaseBeat1, clearTaps, loadTapsSidecar, spawnMilk, removeMilk, extraMilk, flyingMilk, placeMilk, milks, releaseMilk, stepMilkCrates, lidGrab, lidRelease, lidSet, lidShut, setMix, neon, setNeonScale, search, setQuery, exitSearch, crateScreenPress, crateScreenRelease, drawCrateScreen, setPiece, pieceOn, lidToggle, lidSt, crateLidOpen, stepLid, milk, milkDrop, armGrab, armDrag, armRelease, pressControl, get micOn() { return micOn; }, stepLoose, testThrow() { const h = held; throwRecord(h); held = null; return h; }, _spin: { SPIN, startSpin, get loose() { return loose; } }, _spider: { spiders, spiderGrabTest, spiderGrab, spiderRelease, spidersHome, stepSpiders, spidersState, spidersApply }, _sleeve: { sleeveGrabTest, sleeveGrab, sleeveSlideTest, sleeveSlideTo, sleevePulled, sleeveReturn, sleeveRelease, sleevesHome, tidyRecords, sleeves, refreshSleeveColliders, get colliders() { return sleeveColliders; }, sleeveFollow, sleeveDepen, sleeveBox, obbPush, obbOf, mkObb, get out() { return sleeveOut; }, selectedSlotPose }, surfaceUnder, supportUnder, stage, cases, crateRig, clampStack, settleStack, stackTops, envLight, deckInst, renderer, loose, releaseHeld, crate, mixer, mixVal, xr, engine, decks, get lib() { return lib; }, crateState, pullSelected, placeOnDeck, doSync, setPitch, setMotor, dropNeedleAt, get held() { return held; }, camera, controls, setCam, skybox, applySky, key, scene, settings };
+window.vire = { get mprops() { return mprops; } /* #586 test hook */, _cabin: CP /* #918 test hook */, get _dvRemote() { return dvRemote; } /* #735 test hook */, _acid: { cassStyle: st => { CAS3D.style = st; for (const m of CAS3D.meshes.values()) if (m.parent) m.parent.remove(m); CAS3D.meshes.clear(); } /* #690 look comparison hook: 'label' | 'clear' | 'png' */, AK, ACID_KNOBS, acidUI, tick: acidKnobTick, end: acidKnobEnd, acidTape, acidTray, trayPress, trayDrag, trayRelease, CAS3D, cassGrab, cassRelease, acidReelAt, acidReelTurn } /* #608 test hook */, THREE, wfx, ledFx, grab, grabLoop, cardWallSet, cardWall, setWallPx, tapWall, tapClear, wtap, stepWallFx, fxBig, setWallAuto, /* #439 */ mixScreenDrag, mixScreenRelease, mixScreenNudge, mixScreenGrabAt, mixScreenDragging, get fx() { return fx; }, get dirro() { return dirro; }, /* #435 */ skySpin, setSkySpin, /* #379 */ crateWalkStep, _lblOver, _nav: { back: navBack, get hist() { return navHist.length; }, get state() { return navState(); } } /* #363 */, _vpSet: (f, lp) => { vpFolder = f; if (lp) lookPage = lp; toolsPage = null; videoPage = true; vpLoad(); drawMixScreen(); }, _scr: { land: mixScreen.canvas, port: mixScreenP.canvas, setDir: d => { scrDir = d; drawMixScreen(); } } /* #347 test hook */, get streamer() { return streamer; }, setTools, gopro, goproTap, setMonitor, monCanvas, chat, chatPanel, chalkboard, chatPanelTap, facetWall, wallTap, portals, portalsTap, get beat() { return beat; }, dome, setDome, setDomeSize, skybox, get avatar() { return avatar; }, avatars, djcam, djSet, setDjPreset, setDjMirror, setDjAvatar, setDjStyle, perf, perfToggle, get spect() { return spect; }, TABLET, get scrDir() { return scrDir; }, drawMixScreen, tabletHold, tabletRelease, tabletDock, tabletScale, tabletGrab, setPreview, pvLid, get pvLidT() { return pvLidT; }, media, setVideoPage, vpAct, get vp() { return { videoPage, vpFolder, vpItems, vpSel, vvOverride }; }, useSkyMedia, led, deckVid, setLedMode, get ledMode() { return ledMode; }, layoutSleeves, copiesOut, crateDisc, mixScreenPress, mixScreenRelease, bpmMode, tapBeat1, beat1Of, bpmOf, taps, tapRuns, stepTaps, releaseBeat1, clearTaps, loadTapsSidecar, spawnMilk, removeMilk, extraMilk, flyingMilk, placeMilk, milks, releaseMilk, stepMilkCrates, lidGrab, lidRelease, lidSet, lidShut, setMix, neon, setNeonScale, search, setQuery, exitSearch, crateScreenPress, crateScreenRelease, drawCrateScreen, setPiece, pieceOn, lidToggle, lidSt, crateLidOpen, stepLid, milk, milkDrop, armGrab, armDrag, armRelease, pressControl, get micOn() { return micOn; }, stepLoose, testThrow() { const h = held; throwRecord(h); held = null; return h; }, _spin: { SPIN, startSpin, get loose() { return loose; } }, _spider: { spiders, spiderGrabTest, spiderGrab, spiderRelease, spidersHome, stepSpiders, spidersState, spidersApply }, _sleeve: { sleeveGrabTest, sleeveGrab, sleeveSlideTest, sleeveSlideTo, sleevePulled, sleeveReturn, sleeveRelease, sleevesHome, tidyRecords, sleeves, refreshSleeveColliders, get colliders() { return sleeveColliders; }, sleeveFollow, sleeveDepen, sleeveBox, obbPush, obbOf, mkObb, get out() { return sleeveOut; }, selectedSlotPose }, surfaceUnder, supportUnder, stage, cases, crateRig, clampStack, settleStack, stackTops, envLight, deckInst, renderer, loose, releaseHeld, crate, mixer, mixVal, xr, engine, decks, get lib() { return lib; }, crateState, pullSelected, placeOnDeck, doSync, setPitch, setMotor, dropNeedleAt, get held() { return held; }, camera, controls, setCam, skybox, applySky, key, scene, settings };
 window.vire._deck = { pullRecord, placeOnDeck, setMotor, dropNeedleAt, get held() { return held; } };   // #497 test hook: put a record on a deck from the console
 window.vire._phase = { gridOf, beatPhase, phaseOff, envCache, gridCache };   // #643 test hook
 window.vire._loop = { loopFix, loopClip, loopCopy, loopPaste, loopUndo, loopUndoDo, loopDeleteBank, looper, loopSlots, loopUI, pressLooper, clearLooper, loopSlotTap, loopRegion, loopNudge, loopSaveBank, loopLoadBank, loopOpenBanks, stepLooper, releaseLooper };   // #470 test hook

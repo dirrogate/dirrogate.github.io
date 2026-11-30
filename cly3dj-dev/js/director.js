@@ -681,6 +681,7 @@ export class DjCam {
     }
     this.cam.position.set(P[0][0], P[0][1], P[0][2]);
     this.cam.updateMatrixWorld();
+    this.aimRig = (this.aimRig || new THREE.Vector3()).set(...P[1]);   // #918 rig-local aim point (the cabin push blends from it)
     this.cam.lookAt(this.rig.localToWorld(new THREE.Vector3(...P[1])));
     if (this.preset === 'cabin') { const t = performance.now() / 1000; this.cam.rotateZ(0.0035 * Math.sin(t * 0.41 + 0.7) + 0.002 * Math.sin(t * 1.13)); }   // #912 a little roll
     const fov = (CAM_PRESETS[this.preset] || CAM_PRESETS.gopro).fov; if (this.cam.fov !== fov) { this.cam.fov = fov; this.cam.updateProjectionMatrix(); }
