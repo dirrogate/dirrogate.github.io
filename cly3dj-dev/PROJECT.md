@@ -1,6 +1,6 @@
 # DirroDJ (formerly Cly3DJ): project overview
 
-Updated 29 Nov 2026 (decision log up to #878 in `ViRe_Custom/CLAUDE.md`; #530–#537, #606, #787–#809, #837–#871 were added by Gemini_NEON sessions). Written so a new Claude session (for example on Claude cloud) can pick the project up from here: read this file, then the newest entries at the bottom of `CLAUDE.md`.
+Updated 30 Nov 2026 (decision log up to #910 in `ViRe_Custom/CLAUDE.md`; #530–#537, #606, #787–#809, #837–#871 were added by Gemini_NEON sessions). Written so a new Claude session (for example on Claude cloud) can pick the project up from here: read this file, then the newest entries at the bottom of `CLAUDE.md`.
 
 DirroDJ (renamed from Cly3DJ on 25 Oct 2026, #463; the dev folder keeps the name `cly3dj-dev`, code and storage keys stay `vire`) is a two-deck vinyl DJ setup for the Meta Quest 3, running in the browser (WebXR). It keeps the old-school vinyl workflow and adds modern help, but never a flat-out auto sync. It started from Vinyl Reality Lite as a visual reference; it is our own app, built with three.js, and copies nothing from Vinyl Reality.
 
@@ -56,6 +56,7 @@ Owner: Clyde DeSouza (c3souza).
 - `movieprops.js` (#478 to #497): MOVIE PROPS (VJ TOOLS) for filming mode: wet ground surfaces from texture maps, puddles, rain, fog / steam / haze, street lamps with halos, GLB props, neon, graffiti, ground and wall decals (PNG with transparency, lit, rain rings / rivulets), backdrop photo with its reflection in the wet ground, record crate (can float), ALLEY and ROAD scene presets, B-button placement laser.
 - `robot2.js`, `director.js`: robot avatar, human/MetaPerson/Tripo avatars (`Avatar`: Mixamo prefix stripping, 16-morph ARKit formant lip-sync & auto-blink, `setClothes()`, `setShades()`, `tripo_*` `envMapIntensity` clamp, #791–#793, #798–#805) and AVACAM. `spectator-host.js` (Quest) / `spectator-client.js` + `phonehands.js` (phone).
 - `textures.js`, `models.js`: records, grooves, labels, sleeves, procedural parts.
+- `vjdude.js` (#884 to #910): DirroVJdude, the assistant VJ robot with his desk panel, cue playlists, MOVE REC, MIMIC, SAY draft card. `holoscroll.js` (#886, #908): the holoscroller in front of the cabin (and on the CYCLOWALL), the only scroller now. `lipsync.js` + `lipsync-worklet.js`: viseme lip-sync and VOICE CAL. `cinematics.js`: CyberCinematics passes (GoPro, SHOWTIME! layer and HEADSET CAM each have their own).
 - `recmaster.js` + `rec-worklet.js` (#598): REC MASTER on the main tablet page: the master after the limiter (music + mic, no cue) to a 16-bit WAV in OPFS `vire-rec/`, to Downloads on stop. `roomsnap.js` (#592): the Quest's Space Setup planes; ROOM SNAP (portal frames) and WALL SNAP (wall decals, graffiti, neon, #599), each with its own toggle.
 - DirroVJ (laptop, #500 to #515): `studio.js` (the studio: Quest pack + camera composite, Twitch, DirroTV from DirroVJ), `vjdesk.js` (output side of the VJ desk: buses A / B, crossfader, FRACTAL landscape, WEBCAM, LED CLIP, DIRROCOMICS, scroller desk, LINE IN), `vjdesk.html` (the desk window, BroadcastChannel 'dirrovj'), `dirrovj.html` (start page = `index.html?role=camera&vj=1`).
 - DirroComics (#516 to #528): `comics.js` (the comic page as a bus source: panels, inking shaders, anaglyph, text, OPFS storage, issues, MP4 / PDF / REEL / CAROUSEL exports, STAR cast and the YES gate), `cxfiles.js` (zip and PDF writers), `rgbdgrab.js` (Quest: GRAB RGB-D), `storyboard.js` (desk: AI storyboard with Gemini / Claude API), fonts in `web/fonts/`, mark in `web/img/dirrocomics-mark.png`.
@@ -168,6 +169,25 @@ A Samsung M33 (S22 / S24 planned) films the DJ with the virtual gear composited 
 
 - A live comic strip drawn by DirroVJ as a bus source (1950s / 60s newsprint, CyberGrunge meets Steampunk). Details and owner decisions: project doc `dirrocomics-plan.md`; user steps: section 8 of `DirroVJ_DirroDJ_User_Manual.docx`.
 - Built: page with peeks, five inking styles, captions / balloons / SFX, black and white ANAGLYPH with depth (SBS, RGB+D, painted depth maps, MediaPipe PEOPLE, LIVE PEOPLE), GRAB QUEST / WEBCAM / RGB-D, issues (.dirrocomic), MP4, PDF STRIP, Instagram REEL 9:16 and CAROUSEL 4:5 (posted by hand), STAR IN IT (Dirrogram card, YES / NO per line, hash-chained consent log on the relay, WITHDRAW), terms text on the Dirrogram, AI storyboard (Gemini free tier or Claude API, 8 to 12 panels), the owner's DirroComics mark.
+
+## Status (30 Nov)
+
+- **DirroVJdude (#880 to #896, #908 to #910):** an assistant VJ on stage (`web/js/vjdude.js`), the ROBOT v2 model at 90 % size, standing to the DJ's left as his own movable stage item (grip his body or the desk rim to carry him; two-hand stretch to size him).
+  - His desk is a see-through holographic panel at his right hand: SUNDOWNER / NIGHT / LATE NIGHT tabs, each its own 2-hour looping playlist at its own master BPM (LATE NIGHT = peak, 135..145), cue list, AUTO / FIRE NOW / HOLD / SKIP / BACK, eight pads, sliders and a T-bar.
+  - He reaches for and presses each cue; the DJ can press the same panel (a DJ press on the control he is reaching for wins, and he backs off).
+  - The panel reads the right way ONLY from behind it, where he and the DJ stand; it faces the audience, so the audience, DIRRODJ CAM and anyone in front of it (HEADSET CAM too) see the mirror side (#889, #910). Never make both sides read correctly.
+  - Camera cuts to him while he works or types (club panorama behind him in the camera render only; "cabinpano" in VISUALS > PANO, else the spaceship).
+  - MOVE REC on his desk: record your head + both controllers for 10 s, he plays it back as his move; the owner's 6 moves are built in (`web/vjdude/moves_default.json`); 4-bar moves with 2 to 4 bar idles, 1.5 s blends.
+  - MIMIC: both grips + both triggers held 1 s within 0.6 m: he mirrors the DJ's hands.
+  - SAY: hold the right GRIP 1 s in empty air, let go, dictate with the Quest keyboard mic. The draft card hangs beside him on the DJ's side (#908). Press SEND / DROP with a fingertip (counts at 1.4 cm) or aim a controller and pull the trigger from anywhere (#908). He types it on his panel, then it runs on the holoscroller for 30 s.
+- **Holoscroller only (#886, #908):** the sine scroller is retired; its text and on / off drive the holoscroller (`holoscroll.js`), a 3.4 m hologram strip in front of the cabin, reading for the audience. A second strip shows on the CYCLOWALL while the wall is on. Grip it to set its height (saved). The SCROLLER toggle hides both in the shots.
+- **DIRRODJ CAM (#908):** SHOWTIME! camera row, after GOPRO 2: the whole cabin from the audience side, framed to hold the holoscroller, the DJ, the dude and the decks.
+- **Right controller A (#881):** HEADSET CAM on / off the output (back to the source it replaced).
+- **Lip-sync (#897 to #899, #902):** VOICE CAL fixed (noise-floor gate) and redone: 12 sounds, a drawn mouth to watch, ✓ NEXT / REDO per sound. All 15 visemes used; mouths smaller (#898).
+- **CYBERDIRRO PLATE (#900 to #907):** lower teeth pushed back inside the lip, the owner's shape values baked in as each mouth key's full strength, no morph normals (SCAN look; GLB ~3.3 MB), real-looking eye whites (warm, veins in the corners, detail from the owner's photo), teeth with a warm enamel shine (#906: 15 % less bright and shiny). #907 put the skeleton back after #903 / #904 exported the meshes without it. Export rule: select the hidden AvatarRoot armature with the meshes and check the node count (75 nodes, 67 joints).
+- **GoPros (#900, #907, #908):** one writer for the screens per frame; the SHOWTIME! layer now has its own CinePass (sharing the GoPro screens' pass made them flicker and re-made their targets); both GoPros have the front selfie screen; a controller grip on the GoPro also counts at the palm; a grip never opens dictation.
+- **Filed, not built:** HOLO DECK overlay for real turntables (#879).
+- Not yet tried on the Quest: most of #897 to #910. cly3dj-dev commits up to #910 wait for the owner's push; release to cly3dj on his go.
 
 ## Status (29 Nov)
 
@@ -436,3 +456,5 @@ A Samsung M33 (S22 / S24 planned) films the DJ with the virtual gear composited 
 - Never break the record groove rules.
 - Discuss before building when the owner says "don't build yet" or "before you implement".
 - For the owner's documents: sans-serif (Calibri 10 pt), underlined sub-headings, no em dashes.
+- DirroVJdude's panel reads right from one side only (his and the DJ's); the audience side is the mirror. Never make both sides readable (#910).
+- Blender avatar exports: select the armature (hidden in the .blend) with the meshes and check the node / joint count before shipping (#907).
