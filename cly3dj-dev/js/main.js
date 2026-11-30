@@ -12249,7 +12249,7 @@ function cabinPush(pose, gear, dt) {
   const P = wideP.lerp(CP.p, CP.w), A = (djcam.aimRig ? djcam.aimRig.clone() : aim.clone()).lerp(CP.a, CP.w);
   c.position.copy(rig.localToWorld(P)); c.updateMatrixWorld(); c.lookAt(rig.localToWorld(A));
   c.rotateZ(0.0035 * Math.sin(performance.now() / 1000 * 0.41 + 0.7)); c.updateMatrixWorld(true);
-  if (cine) cine.pushFocus = { d: Math.max(0.4, P.distanceTo(CP.a)), w: CP.w, wd: wideD };   // the rack focus lands on the face / hands while pushed in
+  if (cine) cine.pushFocus = { d: Math.max(0.4, P.distanceTo(CP.a)), w: CP.w, wd: wideD, k: CP.tgt === 'hands' ? 0.35 : 1 };   /* #923 hands / decks push: deeper focus so hands, platters and mixer all stay sharp; the face keeps the full isolation */   // the rack focus lands on the face / hands while pushed in
 }
 function roboStep(pose, gear, dt) {
   const t = RC.t += dt, TAU = Math.PI * 2;

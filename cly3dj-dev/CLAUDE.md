@@ -3798,3 +3798,7 @@ Both BEAT 1 buttons are gone for good (owner: not coming back; deck B's slot is 
 ## #922 Tablet PREVIEW labels (owner, 30 Nov)
 - main.js stepMonitor: the REHEARSAL · OFF AIR badge is gone (● LIVE / CONNECTING… still show). The boxed source label top right is replaced by a small SHOWTIME! (10 px) right under the DirroDJ logo, and under it in 8 px the camera on air (DIRRODJ CAM, GOPRO 1, GOPRO 2, HEADSET CAM). DirroVJ on: DIRROVJ over SHOWTIME! · camera or WEBCAM+GEAR!; CARD shows its source name. Dark text shadow, no box.
 - sw.js v387. No Node restart. Backup backups/pre921/main.922.js.
+
+## #923 Hands / turntable push-in keeps more in focus (owner, 30 Nov)
+- Owner: the face push is perfect, the hands push still soft. main.js cabinPush sends pushFocus.k = 0.35 on a hands push (1 on the face); cinematics scales the pushed-in blur by k, so at the default isolation the hands, platters and mixer stay sharp with only the far background soft. Face push unchanged.
+- sw.js v388. No Node restart.
