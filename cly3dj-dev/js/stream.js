@@ -894,13 +894,13 @@ export class Streamer {
   _layerFrame() {
     const r = this.env.renderer, src = this.env.showCam && this.env.showCam(); if (!src) return;
     const W = this.shres || 960, H = Math.round(W * 9 / 16), O = this.showOpt;   // #913
-    if (this.ly && this.ly.rt.width !== W && !this.busy) { const o = this.ly; this.ly = null; this.layerOk = false; o.rt.depthTexture && o.rt.depthTexture.dispose(); o.rt.dispose(); o.out.dispose(); o.mat.dispose(); }
+    if (this.ly && this.ly.rt.width !== W && !this.busy) { const o = this.ly; this.ly = null; this.layerOk = false; if (o.rtD) { o.rtD.depthTexture.dispose(); o.rtD.dispose(); } o.rt.dispose(); o.out.dispose(); o.mat.dispose(); }
     if (this.ly && this.ly.rt.width !== W) return;   // a read-back of the old size is still in flight
     if (!this.ly) {
       const half = r.extensions.has('EXT_color_buffer_float') || r.extensions.has('EXT_color_buffer_half_float');
       const ly = this.ly = {};
       ly.rt = new THREE.WebGLRenderTarget(W, H, { type: half ? THREE.HalfFloatType : THREE.UnsignedByteType, samples: 4 }); ly.rt.vireAces = true;
-      ly.rt.depthTexture = new THREE.DepthTexture(W, H);   // #912 scene depth for the DIRRODJ CAM rack focus (resolved from MSAA, no extra render)
+      ly.rtOpts = { type: ly.rt.texture.type, samples: 4 };   /* #927 the depth-texture target (ly.rtD) is made only when a push-in needs the rack focus */
       ly.out = new THREE.WebGLRenderTarget(W, H, { depthBuffer: false });
       ly.cam = new THREE.PerspectiveCamera(50, W / H, 0.05, 40); ly.cam.updateMatrixWorld = () => {};
       ly.mat = new THREE.ShaderMaterial({ uniforms: { map: { value: ly.rt.texture } }, vertexShader: COPY_VS, fragmentShader: SHOW_FS, depthTest: false, depthWrite: false });
@@ -921,13 +921,19 @@ export class Streamer {
     const stamp = performance.now(); if (this.stuShow) this._stuPose(cam, W, H, stamp);   // #380
     try {
       r.xr.enabled = false; r.shadowMap.autoUpdate = false; r.setClearColor(0x000000, 0);
-      r.setRenderTarget(ly.rt); r.clear(); r.render(sc, cam);
+      /* #927 (owner: the record crate flashed through the flight case for a frame or two on the PREVIEW, GoPros and DIRRODJ CAM):
+         since #912 every shot rendered into an MSAA target with a depth texture. Now the plain target (as before #912) is used
+         unless a DIRRODJ CAM push-in is actually blurring; only then the scene goes into the depth-texture target. */
+      const C = this.env.cine, rack = !!(this.env.rackOn && this.env.rackOn()), pf = C && C.pushFocus;
+      const needD = rack && pf && pf.w > 0.01;
+      if (needD && !ly.rtD) { ly.rtD = new THREE.WebGLRenderTarget(W, H, ly.rtOpts); ly.rtD.vireAces = true; ly.rtD.depthTexture = new THREE.DepthTexture(W, H); }
+      const tgt = needD ? ly.rtD : ly.rt; ly.mat.uniforms.map.value = tgt.texture;
+      r.setRenderTarget(tgt); r.clear(); r.render(sc, cam);
       const gpRT = (this.env.cine && this.env.cine.S.mist !== 'off' && this.source === 'show' && O.backdrop === 'dome')
-        ? this.env.cine.processGoProRT(r, ly.rt.texture, W, H, true, true) : null;
+        ? this.env.cine.processGoProRT(r, tgt.texture, W, H, true, true) : null;
       if (gpRT) { ly.readRT = gpRT; }
       else { r.setRenderTarget(ly.out); r.render(ly.scene, ly.oc); ly.readRT = ly.out; }
-      { const C = this.env.cine, rack = !!(this.env.rackOn && this.env.rackOn());   // #912 CAM LOOKS: MIAMI grade / DIRRODJ CAM rack focus + vignette
-        if (C && C.lookActive(rack)) ly.readRT = C.processLook(r, ly.readRT.texture, ly.rt.depthTexture, W, H, cam, rack); }
+      if (C && C.lookActive(rack)) ly.readRT = C.processLook(r, ly.readRT.texture, needD ? ly.rtD.depthTexture : null, W, H, cam, rack);   // #912 MIAMI grade / rack focus (push-ins only) + vignette
     } finally {
       r.setClearColor(prevCol, prevA); r.xr.enabled = prevXR; r.shadowMap.autoUpdate = prevSh; r.setRenderTarget(prevRT);
       if (undo) undo();
