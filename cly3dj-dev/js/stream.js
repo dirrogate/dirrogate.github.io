@@ -892,6 +892,7 @@ export class Streamer {
       const half = r.extensions.has('EXT_color_buffer_float') || r.extensions.has('EXT_color_buffer_half_float');
       const ly = this.ly = {};
       ly.rt = new THREE.WebGLRenderTarget(W, H, { type: half ? THREE.HalfFloatType : THREE.UnsignedByteType, samples: 4 }); ly.rt.vireAces = true;
+      ly.rt.depthTexture = new THREE.DepthTexture(W, H);   // #912 scene depth for the DIRRODJ CAM rack focus (resolved from MSAA, no extra render)
       ly.out = new THREE.WebGLRenderTarget(W, H, { depthBuffer: false });
       ly.cam = new THREE.PerspectiveCamera(50, W / H, 0.05, 40); ly.cam.updateMatrixWorld = () => {};
       ly.mat = new THREE.ShaderMaterial({ uniforms: { map: { value: ly.rt.texture } }, vertexShader: COPY_VS, fragmentShader: SHOW_FS, depthTest: false, depthWrite: false });
@@ -917,6 +918,8 @@ export class Streamer {
         ? this.env.cine.processGoProRT(r, ly.rt.texture, W, H, true, true) : null;
       if (gpRT) { ly.readRT = gpRT; }
       else { r.setRenderTarget(ly.out); r.render(ly.scene, ly.oc); ly.readRT = ly.out; }
+      { const C = this.env.cine, rack = !!(this.env.rackOn && this.env.rackOn());   // #912 CAM LOOKS: MIAMI grade / DIRRODJ CAM rack focus + vignette
+        if (C && C.lookActive(rack)) ly.readRT = C.processLook(r, ly.readRT.texture, ly.rt.depthTexture, W, H, cam, rack); }
     } finally {
       r.setClearColor(prevCol, prevA); r.xr.enabled = prevXR; r.shadowMap.autoUpdate = prevSh; r.setRenderTarget(prevRT);
       if (undo) undo();

@@ -675,10 +675,14 @@ export class DjCam {
       const asp = this.cam.aspect || 16 / 9, tv = Math.tan(23 * Math.PI / 180), dW = hw / (tv * asp), dH = (hi - lo) / 2 / tv - 1.1;
       const d = Math.max(dW, dH, 1.6);
       P[0] = [cx, cy + 0.05, sz - d]; P[1] = [cx, cy - 0.02, m.z];
+      { const t = performance.now() / 1000, n = (a, b, c) => Math.sin(t * a + c) * 0.6 + Math.sin(t * b + c * 1.7) * 0.4;   // #912 operator on a shoulder rig: slow sway, never still
+        P[0][0] += 0.012 * n(0.31, 0.73, 1.1); P[0][1] += 0.008 * n(0.43, 0.91, 2.3); P[0][2] += 0.006 * n(0.27, 0.62, 3.7);
+        P[1][0] += 0.010 * n(0.37, 0.83, 4.1); P[1][1] += 0.007 * n(0.29, 0.77, 5.3); }
     }
     this.cam.position.set(P[0][0], P[0][1], P[0][2]);
     this.cam.updateMatrixWorld();
     this.cam.lookAt(this.rig.localToWorld(new THREE.Vector3(...P[1])));
+    if (this.preset === 'cabin') { const t = performance.now() / 1000; this.cam.rotateZ(0.0035 * Math.sin(t * 0.41 + 0.7) + 0.002 * Math.sin(t * 1.13)); }   // #912 a little roll
     const fov = (CAM_PRESETS[this.preset] || CAM_PRESETS.gopro).fov; if (this.cam.fov !== fov) { this.cam.fov = fov; this.cam.updateProjectionMatrix(); }
   }
   // every: render one frame in `every` (90 Hz headset / 3 = 30 fps). prep() hides what the cam mustn't see and returns

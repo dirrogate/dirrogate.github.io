@@ -1096,9 +1096,8 @@ function visCycle() {   // #758 the same states as the CYCLOWALL page
 var djLastRig;
 function openCycloWall() {
   if (facetWall && !facetWall.on) {
-    const dj = djLastRig || new THREE.Vector3(mixer.position.x, 1.6, mixer.position.z + 0.62);
     facetWall.set('arc', 150); facetWall.setMode('screen', false);
-    facetWall.obj.position.set(dj.x, 0, dj.z); facetWall.obj.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI);   // panels behind the DJ (the DJ faces -z)
+    // #912 placed behind the DJ by facetWall.setOn (home)
     facetWall.setOn(true);
     if (ledMode === 'off') restoreLed(ledLastOn, 'mandel'); toast('CYCLOWALL behind the DJ', 2000);   // #769 no more DirroDj📹
   }
@@ -1420,6 +1419,9 @@ const DUDE_ACTS = {
   headset: { label: 'HEADSET CAM', short: 'HEADSET', kind: 'pad', lit: () => !!(streamer && streamer.source === 'headset'), next: () => !(streamer && streamer.source === 'headset'), fire: v => hcamToggle(v === undefined ? undefined : !!v), fmt: onOff },
   turn: { label: 'DOME TURN', short: 'TURN', kind: 'slider', min: 0, max: 359, get: () => dome.turn, fire: v => setDomeTurn(v), fmt: v => Math.round(v) + '°' },
   ev: { label: 'DOME EV', short: 'EXPOSURE', kind: 'slider', min: -3, max: 1, get: () => dome.ev, fire: v => setDomeEv(v), fmt: v => (v > 0 ? '+' : '') + (+v).toFixed(1) },
+  miami: { label: 'MIAMI LOOK', short: 'MIAMI', kind: 'pad', lit: () => !!(cine && cine.S.look === 'miami'), next: () => !(cine && cine.S.look === 'miami'), fire: v => { if (cine) cine.setLook(v ? 'miami' : 'off'); drawMixScreen(); }, fmt: onOff },   // #912 CAM LOOK
+  focus: { label: 'FOCUS', short: 'FOCUS', kind: 'slider', min: 0, max: 1, when: () => djSet.preset === 'cabin' && !gpActive(),   // #912 DIRRODJ CAM rack focus (the rack itself eases slowly in cinematics)
+    get: () => (cine ? cine.S.focus : 0.35), fire: v => { if (cine) cine.setFocus(v); }, fmt: v => (cine ? cine.focusM(v) : 1).toFixed(1) + 'm' },
   tbar: { label: 'T-BAR', kind: 'tbar', min: 0, max: 1, ready: () => !!(streamer && streamer.stuLink), get: () => (deskRemote.st && deskRemote.st.x) || 0,
     fire: v => { const l = streamer && streamer.stuLink; v = Math.max(0, Math.min(1, +v || 0)); if (deskRemote.st) deskRemote.st.x = v; if (l) l.ctl({ k: 'qdesk', act: 'xf', v: Math.round(v * 100) / 100 }); }, fmt: v => (v < 0.5 ? 'A' : 'B') },
 };
@@ -1588,7 +1590,10 @@ if (chatPanel && chatPanel.on) chatPanel.draw(chat, chatRedraw);
 // wrap behind the DJ, so turning around still shows the real wall/sofa beyond it (chalkboard / chat territory).
 // #346 (owner): PORTALS = up to 6 frames, each any rectangle; PORTALS SETUP (STREAM page) sets the wall (wrap up to 360
 // deg round the DJ, height, distance, fractal speed / colour cycle, BEAT), how many frames, and the sky DOME.
-const facetWall = CAMERA_ROLE ? null : new FacetWall(rig, renderer, () => ({ p: new THREE.Vector3(mixer.position.x, 0, mixer.position.z + 0.3), yaw: 0 }));   // arc centre by the DJ, panels out in front (the DJ faces -z)
+const facetWall = CAMERA_ROLE ? null : new FacetWall(rig, renderer, () => ({   // #912 owner: always behind the DJ, never in front of the gear
+  p: new THREE.Vector3(0, 0, 0.62).applyAxisAngle(new THREE.Vector3(0, 1, 0), mixer.rotation.y).add(mixer.position).setY(0),   // arc centre on the DJ's spot
+  yaw: mixer.rotation.y + Math.PI }));   // the panels stand at local -z: turned round, they are behind him
+if (facetWall) { const so = facetWall.setOn.bind(facetWall); facetWall.setOn = (on, save = true) => { if (on && !facetWall.on && !facetWall.held) facetWall.reset(false); so(on, save); }; }   // #912 every time it comes out, it comes out behind the DJ
 const portals = CAMERA_ROLE ? null : new Portals(rig, i => {   // frame i's start spot, 25 cm in front of the wall: the first in the middle (over the mirror), then 28 deg right, left, right...
   const o = facetWall && facetWall.obj, rr = (facetWall ? facetWall.val('r') : 1.85) - 0.25, a = (i ? (i % 2 ? 1 : -1) * Math.ceil(i / 2) : 0) * 28 * Math.PI / 180;
   const yaw0 = o ? new THREE.Euler().setFromQuaternion(o.quaternion, 'YXZ').y : 0, bx = o ? o.position.x : mixer.position.x, bz = o ? o.position.z : mixer.position.z + 0.3;
@@ -2280,6 +2285,7 @@ streamer = CAMERA_ROLE ? null : new Streamer({
   pcamPrep: cam => pcamPrep(cam), pcamLayers: () => pcamExtra,   // #734
   boothCam: () => boothCamPose(), boothPrep: () => boothPrep(),   // #746 WEBCAM+GEAR!: the gear strip along the bottom of the webcam picture
   cine,
+  rackOn: () => djSet.preset === 'cabin' && !gpActive(),   // #912 DIRRODJ CAM: depth rack focus + vignette
   studio: () => (spect && spect.studio) || null,   // #380 S8 STUDIO: the spectator link's studio slots
   ledClip: () => (ledMode === 'clips' && led.on && led.name && led.video ? led.name : ''),   // #380 the LED clip the S8 can play from its own copy
   monitorOn: () => monOn,   // #376 the venue screen keeps the shot running unless PREVIEW wants it   // #374 the phone camera, for the 'behind the DJ' rule

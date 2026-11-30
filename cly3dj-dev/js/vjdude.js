@@ -29,9 +29,9 @@ const SEC_S = 7200;     // #888 each part (SUNDOWNER, NIGHT, LATE NIGHT) is its 
 const MIX_S = SEC_S * 3;
 const SECTIONS = ['sundowner', 'night', 'late'], SEC_NAME = { sundowner: 'SUNDOWNER', night: 'NIGHT', late: 'LATE NIGHT' };
 const REACH_S = 1.0;
-const PADS = ['cyclo', 'dome', 'laser', 'mist', 'pano', 'gopro1', 'gopro2', 'headset'];
-const PAD_R = { x0: 676, y0: 228, w: 168, h: 74, gx: 10, gy: 12 };
-const SLIDERS = { turn: { y: 420 }, ev: { y: 488 } }, SL = { x0: 830, x1: 1350 };
+const PADS = ['cyclo', 'dome', 'laser', 'mist', 'pano', 'gopro1', 'gopro2', 'headset', 'miami'], PAD_COLS = 5;   // #912 MIAMI look, 5 a row
+const PAD_R = { x0: 676, y0: 228, w: 128, h: 74, gx: 10, gy: 12 };
+const SLIDERS = { focus: { y: 420 }, ev: { y: 488 } }   // #912 FOCUS (DIRRODJ CAM rack) where DOME TURN was (#911: he never turns the dome), SL = { x0: 830, x1: 1350 };
 const TBAR = { x0: 760, x1: 1350, y: 590 };
 const TRANSPORT = ['auto', 'fire', 'skip', 'back', 'cuts', 'newmix'], TR = { x0: 676, y: 148, w: 108, h: 56, g: 7 };
 const ROW = { x0: 30, y0: 200, w: 620, h: 52, n: 7 };
@@ -59,20 +59,20 @@ function buildMix(bpms, seed) {
     let t = from + (open.length * 2 + 16) * barS, last = '';
     while (t < to - 4 * barS) {
       let a = pick(r, menu); if (a === last) a = pick(r, menu); last = a;
-      const v = a === 'turn' ? turn() : a === 'ev' ? ev(...(steps.ev || [-1, 0])) : a === 'mist' ? pick(r, steps.mist) : a === 'tbar' ? (r() < 0.5 ? 0 : 1)
+      const v = a === 'focus' ? Math.round((0.08 + r() * 0.84) * 100) / 100 : a === 'turn' ? turn() : a === 'ev' ? ev(...(steps.ev || [-1, 0])) : a === 'mist' ? pick(r, steps.mist) : a === 'tbar' ? (r() < 0.5 ? 0 : 1)
         : a === 'laser' ? r() < (steps.laserOn ?? 0.5) : a === 'cyclo' ? r() < (steps.cycloOn ?? 0.5) : undefined;
       cues.push({ t, a, v }); t += pick(r, steps.gap) * barS;
     }
   };
-  sec('sundowner', [['dome', true], ['cyclo', false], ['laser', false], ['mist', '1/4'], ['ev', 0], ['gopro1']],
+  sec('sundowner', [['dome', true], ['cyclo', false], ['laser', false], ['mist', '1/4'], ['ev', 0], ['miami', true], ['gopro1']],   // #912 MIAMI look for the sunset
     { gap: [[32, 3], [16, 1]], mist: [['1/4', 3], ['1/2', 1]], ev: [-1, 0] },
-    [['pano', 3], ['gopro1', 2], ['gopro2', 2], ['ev', 1], ['mist', 1], ['tbar', 1]]);
-  sec('night', [['cyclo', true], ['laser', false], ['mist', '1/4'], ['ev', 0], ['gopro2']],
+    [['pano', 3], ['gopro1', 2], ['gopro2', 2], ['ev', 1], ['mist', 1], ['tbar', 1], ['focus', 3], ['miami', 1]]);
+  sec('night', [['cyclo', true], ['laser', false], ['mist', '1/4'], ['ev', 0], ['miami', false], ['gopro2']],
     { gap: [[16, 3], [32, 1]], mist: [['1/4', 2], ['off', 2]], ev: [-0.5, 0.25], laserOn: 0.55, cycloOn: 0.8 },
-    [['gopro1', 3], ['gopro2', 3], ['headset', 1], ['laser', 2], ['cyclo', 1], ['tbar', 2], ['pano', 1]]);
-  sec('late', [['cyclo', true], ['laser', true], ['mist', 'off'], ['ev', 0.25], ['gopro2']],   // the peak: lasers, fast cuts, bright
+    [['gopro1', 3], ['gopro2', 3], ['headset', 1], ['laser', 2], ['cyclo', 1], ['tbar', 2], ['pano', 1], ['focus', 3]]);
+  sec('late', [['cyclo', true], ['laser', true], ['mist', 'off'], ['ev', 0.25], ['miami', false], ['gopro2']],   // the peak: lasers, fast cuts, bright
     { gap: [[16, 3], [8, 2]], mist: [['off', 3], ['1/4', 1]], ev: [0, 0.5], laserOn: 0.85, cycloOn: 0.9 },
-    [['gopro1', 3], ['gopro2', 3], ['headset', 2], ['tbar', 3], ['laser', 2], ['pano', 2], ['cyclo', 1], ['ev', 1]]);
+    [['gopro1', 3], ['gopro2', 3], ['headset', 2], ['tbar', 3], ['laser', 2], ['pano', 2], ['cyclo', 1], ['ev', 1], ['focus', 2]]);
   cues.sort((a, b) => a.t - b.t);   // #911 owner: he never turns the dome (a turn sweep spins the panorama = dizzy) and never touches GEAR (no gear cue exists)
   return { cues };
 }
@@ -220,14 +220,14 @@ export class VJDude {
       while (this.next && this.next.t < this.pos) this.idx++;
     } else if (!this.anim) {
       const c = this.next;
-      if (c && this.pos >= c.t - REACH_S) { this.idx++; this._startReach(c, Math.max(0.3, c.t - this.pos)); }
+      if (c && this.pos >= c.t - REACH_S) { this.idx++; const Aw = this.acts[c.a]; let ok = true; try { ok = !Aw || !Aw.when || Aw.when(); } catch {} if (ok) this._startReach(c, Math.max(0.3, c.t - this.pos)); }   // #912 FOCUS only while DIRRODJ CAM is the camera
     }
     this._saveT = (this._saveT || 0) + dt; if (this._saveT > 5) { this._saveT = 0; this.save(); }
     this.pDirty = true;
   }
   _ctlPx(id, v) {
     const pi = PADS.indexOf(id);
-    if (pi >= 0) { const col = pi % 4, row = Math.floor(pi / 4); return [PAD_R.x0 + col * (PAD_R.w + PAD_R.gx) + PAD_R.w / 2, PAD_R.y0 + row * (PAD_R.h + PAD_R.gy) + PAD_R.h / 2]; }
+    if (pi >= 0) { const col = pi % PAD_COLS, row = Math.floor(pi / PAD_COLS); return [PAD_R.x0 + col * (PAD_R.w + PAD_R.gx) + PAD_R.w / 2, PAD_R.y0 + row * (PAD_R.h + PAD_R.gy) + PAD_R.h / 2]; }
     if (SLIDERS[id]) return [SL.x0 + (SL.x1 - SL.x0) * this._norm(id, v), SLIDERS[id].y];
     if (id === 'tbar') return [TBAR.x0 + (TBAR.x1 - TBAR.x0) * clamp(+v || 0, 0, 1), TBAR.y];
     const ti = TRANSPORT.indexOf(id);
@@ -653,7 +653,7 @@ export class VJDude {
     const hot = this.flash.has(id), hv = this.phover === id, reach = this.anim && this.anim.kind !== 'back' && this.anim.id === id && !this.anim.fired;
     g.fillStyle = hot ? '#ffffff' : on ? col : 'rgba(80,220,255,0.14)'; this._rr(g, x, y, w, h, 10); g.fill();
     g.strokeStyle = hv ? '#ffffff' : reach ? 'rgba(255,214,90,0.95)' : 'rgba(80,220,255,0.55)'; g.lineWidth = hv || reach ? 4 : 2; this._rr(g, x, y, w, h, 10); g.stroke();
-    g.fillStyle = hot || on ? '#021a24' : 'rgba(210,248,255,0.92)'; g.font = `700 ${label.length > 9 ? 20 : 24}px system-ui, sans-serif`; g.textAlign = 'center'; g.fillText(label, x + w / 2, y + h / 2 + 1); g.textAlign = 'left';
+    g.fillStyle = hot || on ? '#021a24' : 'rgba(210,248,255,0.92)'; g.font = `700 ${label.length > 9 ? 18 : label.length > 7 ? 20 : 24}px system-ui, sans-serif`;   /* #912 narrower pads */ g.textAlign = 'center'; g.fillText(label, x + w / 2, y + h / 2 + 1); g.textAlign = 'left';
   }
   _drawPanel() {
     const g = this.pg, W = PANEL.cw, H = PANEL.ch, mx = this.mix;
@@ -693,7 +693,7 @@ export class VJDude {
     const TL = { auto: 'AUTO', fire: 'FIRE NOW', skip: 'SKIP', back: 'BACK', cuts: 'CUTS', newmix: 'NEW MIX' };
     TRANSPORT.forEach((id, i) => this._btn(g, TR.x0 + i * (TR.w + TR.g), TR.y, TR.w, TR.h, TL[id], id === 'auto' ? this.auto : id === 'cuts' ? this.cuts : false, id, id === 'auto' ? '#4be38a' : undefined));
     PADS.forEach((id, i) => {
-      const col = i % 4, row = Math.floor(i / 4), x = PAD_R.x0 + col * (PAD_R.w + PAD_R.gx), y = PAD_R.y0 + row * (PAD_R.h + PAD_R.gy);
+      const col = i % PAD_COLS, row = Math.floor(i / PAD_COLS), x = PAD_R.x0 + col * (PAD_R.w + PAD_R.gx), y = PAD_R.y0 + row * (PAD_R.h + PAD_R.gy);
       const Ac = this.acts[id]; let on = false; try { on = Ac && Ac.lit ? !!Ac.lit() : false; } catch {}
       this._btn(g, x, y, PAD_R.w, PAD_R.h, Ac ? Ac.short || Ac.label : id.toUpperCase(), on, id);
     });

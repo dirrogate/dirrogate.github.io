@@ -344,6 +344,76 @@ class CinePass {
   }
 }
 
+
+// #912 CAM LOOKS for the SHOWTIME! layer (Twitch / DirroTV): MIAMI grade, rack focus from the scene depth (DIRRODJ CAM), slight vignette.
+// One full-screen pass on the 960x540 layer, only while a look is on. Input = straight-alpha sRGB (the layer), depth from the layer's MSAA target.
+const LOOK_FS = `precision highp float;
+uniform sampler2D uMap;
+uniform sampler2D uDepth;
+uniform vec2 uTexel;
+uniform float uHasDepth;
+uniform float uNear;
+uniform float uFar;
+uniform float uFocus;    // metres
+uniform float uAper;     // blur radius (px) per 1/m of defocus
+uniform float uMiami;    // 0..1
+uniform float uVig;      // 0..1
+varying vec2 vUv;
+float linZ(vec2 uv) {
+  float d = texture2D(uDepth, vec2(uv.x, 1.0 - uv.y)).r;
+  float z = d * 2.0 - 1.0;
+  return 2.0 * uNear * uFar / (uFar + uNear - z * (uFar - uNear));
+}
+float coc(vec2 uv) { return min(7.0, uAper * abs(1.0 / max(linZ(uv), uNear) - 1.0 / uFocus)); }
+void main() {
+  vec4 c0 = texture2D(uMap, vUv);
+  vec3 acc = c0.rgb * c0.a; float aA = c0.a; float wS = 1.0;
+  if (uHasDepth > 0.5 && uAper > 0.01) {
+    float r = coc(vUv);
+    if (r > 0.4) {
+      for (int i = 0; i < 12; i++) {
+        float ang = float(i) * 0.5235988 + 0.26;
+        vec2 o = vec2(cos(ang), sin(ang)) * uTexel * r * (i < 6 ? 0.55 : 1.0);
+        vec2 u = clamp(vUv + o, 0.002, 0.998);
+        vec4 t = texture2D(uMap, u);
+        float w = clamp(coc(u) / r, 0.25, 1.0);   // sharp things in front don't smear backwards over far blur
+        acc += t.rgb * t.a * w; aA += t.a * w; wS += w;
+      }
+      acc /= wS; aA /= wS;
+    }
+  }
+  vec3 col = aA > 0.001 ? acc / aA : c0.rgb;
+  if (uMiami > 0.001) {   // Miami: teal / cyan shadows, hot pink-magenta highlights, pastel lift, a touch more colour
+    float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
+    vec3 g = col;
+    g += vec3(-0.02, 0.05, 0.08) * pow(1.0 - l, 2.0);
+    g = mix(g, g * vec3(1.10, 0.90, 1.06), smoothstep(0.35, 0.95, l));
+    g = mix(vec3(dot(g, vec3(0.2126, 0.7152, 0.0722))), g, 1.12);
+    g = g * 0.94 + vec3(0.045, 0.02, 0.06);
+    col = mix(col, clamp(g, 0.0, 1.0), uMiami);
+  }
+  if (uVig > 0.001) { vec2 q = vUv - 0.5; col *= 1.0 - uVig * smoothstep(0.12, 0.62, dot(q, q) * 1.6); }
+  gl_FragColor = vec4(clamp(col, 0.0, 1.0), aA);
+}`;
+class LookPass {
+  constructor() {
+    this.rt = null;
+    this.mat = new THREE.ShaderMaterial({ vertexShader: QUAD_VS, fragmentShader: LOOK_FS, depthTest: false, depthWrite: false,
+      uniforms: { uMap: { value: null }, uDepth: { value: null }, uTexel: { value: new THREE.Vector2() }, uHasDepth: { value: 0 }, uNear: { value: 0.05 }, uFar: { value: 40 },
+        uFocus: { value: 2 }, uAper: { value: 0 }, uMiami: { value: 0 }, uVig: { value: 0 } } });
+    this.mesh = new THREE.Mesh(_quadGeo, this.mat); this.scene = new THREE.Scene(); this.scene.add(this.mesh);
+  }
+  run(renderer, tex, depthTex, w, h, o) {
+    if (!this.rt || this.rt.width !== w || this.rt.height !== h) { if (this.rt) this.rt.dispose(); this.rt = new THREE.WebGLRenderTarget(w, h, { depthBuffer: false }); }
+    const u = this.mat.uniforms; u.uMap.value = tex; u.uDepth.value = depthTex; u.uHasDepth.value = depthTex ? 1 : 0; u.uTexel.value.set(1 / w, 1 / h);
+    u.uNear.value = o.near; u.uFar.value = o.far; u.uFocus.value = Math.max(0.3, o.focus); u.uAper.value = o.aper; u.uMiami.value = o.miami; u.uVig.value = o.vig;
+    const prevRT = renderer.getRenderTarget(), prevXR = renderer.xr.enabled; renderer.xr.enabled = false;
+    renderer.setRenderTarget(this.rt); renderer.render(this.scene, _orthoCam);
+    renderer.setRenderTarget(prevRT); renderer.xr.enabled = prevXR;
+    return this.rt;
+  }
+}
+
 export class CyberCinematics {
   constructor(rig) {
     this.S = {
@@ -363,6 +433,8 @@ export class CyberCinematics {
       panoGrade: 'sunset',
       panoBreathe: true,
       panoAuto: 'off',
+      look: 'off',     // #912 CAM LOOK: 'off' | 'miami' (SHOWTIME! layer)
+      focus: 0.35,     // #912 DIRRODJ CAM rack focus target 0..1 (0.8 m .. 9 m, log)
     };
     this._load();
     this.panoList = [];
@@ -378,6 +450,7 @@ export class CyberCinematics {
     this._gpPass = new CinePass();
     this._showPass = new CinePass();   // #908 SHOWTIME! layer has its own pass: sharing _gpPass made the GoPro screens show the stream frame every other frame (and re-made the targets when the sizes differed)
     this._hcPass = new CinePass();
+    this._lookPass = new LookPass(); this.focusCur = null; this.miamiCur = 0;   // #912
     this._tint = new THREE.Color(1, 1, 1);
     this._colA = new THREE.Color();
     this._colB = new THREE.Color();
@@ -514,6 +587,21 @@ export class CyberCinematics {
     this.save();
   }
 
+
+  // #912 CAM LOOKS
+  focusM(f) { return 0.8 * Math.pow(9 / 0.8, Math.max(0, Math.min(1, f))); }
+  setLook(v) { this.S.look = v === 'miami' ? 'miami' : 'off'; this.save(); }
+  setFocus(f) { this.S.focus = Math.max(0, Math.min(1, +f || 0)); this.save(); }
+  _lookTick(dt) {   // the rack itself is slow whatever the slider does: ~2 s to settle
+    const tgt = this.focusM(this.S.focus);
+    this.focusCur = this.focusCur == null ? tgt : this.focusCur * Math.exp(-dt / 0.75) + tgt * (1 - Math.exp(-dt / 0.75));
+    const m = this.S.look === 'miami' ? 1 : 0; this.miamiCur += (m - this.miamiCur) * (1 - Math.exp(-dt / 0.6));   // fades in / out over ~1.5 s
+  }
+  lookActive(rack) { return rack || this.miamiCur > 0.002 || this.S.look === 'miami'; }
+  processLook(renderer, tex, depthTex, w, h, cam, rack) {
+    return this._lookPass.run(renderer, tex, rack ? depthTex : null, w, h, { near: cam.near, far: cam.far, focus: this.focusCur || 2, aper: rack ? 11 : 0,
+      miami: this.miamiCur, vig: rack ? 0.22 : this.miamiCur * 0.12 });
+  }
   enabledFor() {
     return true;
   }
@@ -555,6 +643,7 @@ export class CyberCinematics {
   // Called once per frame; bpm = active deck BPM (or 122 fallback), activeCam = 1 (GoPro 1) or 2 (GoPro 2)
   tick(dt, bpm = 122, macroDist = 99, activeCam = 1) {
     this.time += dt;
+    this._lookTick(dt);
     const b = (bpm > 55 && bpm < 200) ? bpm : 122;
     this.barPhase += dt * (b / 240);   // 4 beats = 1 bar
 
