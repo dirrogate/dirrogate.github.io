@@ -3729,3 +3729,9 @@ Both BEAT 1 buttons are gone for good (owner: not coming back; deck B's slot is 
 - vjdude.js: #889 drew the panel to read right only for the dude (his -z side); from the DJ / audience / HEADSET CAM it was mirrored. The front face now flips the picture in the shader (gl_FrontFacing, cache key vjdudePanel2face), so both faces read right. DJ pokes from the front no longer mirror x. Side effect: seen from the front, the dude's finger lands on the mirror-image spot of the control he presses (he works from his own side).
 - Fix of #908: _sides() still moved the draft card back onto the panel's far edge whenever the DJ changed sides; that is gone, the card stays beside the dude.
 - sw.js v375. No Node restart. Not tried on the Quest.
+
+## #910 #909 reverted: the dude's panel faces the audience (owner, 30 Nov)
+- Owner: only one side reads right. The dude and the DJ see it the right way; the audience, DIRRODJ CAM and anyone walking in front of it (HEADSET CAM too) see the mirror side. DO NOT make both sides read correctly.
+- #909's two-faced shader and front-poke change removed (panel back to #889: one face, reading right from his side). The real fault was the angle: PANEL.yaw 2.36 put the DJ's spot on the panel's front (mirror) side. Now yaw = PI: the front faces the audience (rig -z); the dude and the DJ both stand behind it. The dude now faces straight out (his moves turn with the panel); the cut camera films the front, the mirror side, as the audience sees it.
+- Kept from #909: the draft card stays beside the dude.
+- sw.js v376. No Node restart. Not tried on the Quest.

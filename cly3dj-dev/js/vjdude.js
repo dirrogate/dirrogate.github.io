@@ -19,7 +19,7 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const ease = k => k * k * (3 - 2 * k);
 const STORE = 'vire.vjdude';
 // panel, in dude space (the dude stands at the origin facing -z; his right hand is +x). Front (+z local) = DJ / audience
-const PANEL = { w: 0.86, h: 0.56, p: V(0.40, 1.30, -0.32), yaw: 2.36, cw: 1400, ch: 912 };
+const PANEL = { w: 0.86, h: 0.56, p: V(0.40, 1.30, -0.32), yaw: Math.PI, cw: 1400, ch: 912 };
 const DRAFT = { w: 0.36, h: 0.22, cw: 640, ch: 390 };
 const KB_ROWS = ['1234567890', 'QWERTYUIOP', 'ASDFGHJKL?', "ZXCVBNM,.!"];   // #888 number row, ? and !
 const KB = { y0: 704, rh: 38, x0: 330, kw: 74 };
@@ -110,9 +110,6 @@ export class VJDude {
     // #889 one face, reading the right way for HIM (he stands on its -z side); from the DJ / audience side it reads in reverse
     this.ptex.wrapS = THREE.RepeatWrapping; this.ptex.repeat.x = -1; this.ptex.offset.x = 1;
     const m = new THREE.MeshBasicMaterial({ map: this.ptex, transparent: true, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
-    // #909 (owner: HEADSET CAM showed the reverse side) the front face (DJ / audience / cameras) reads the right way too
-    m.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\n  #ifdef USE_MAP\n  if (gl_FrontFacing) diffuseColor = vec4(diffuse, opacity) * texture2D(map, vec2(1.0 - vMapUv.x, vMapUv.y));\n  #endif'); };
-    m.customProgramCacheKey = () => 'vjdudePanel2face';
     const geo = new THREE.PlaneGeometry(PANEL.w, PANEL.h);
     this.panel = new THREE.Mesh(geo, m);
     this.panel.position.copy(PANEL.p); this.panel.rotation.y = PANEL.yaw; this.panel.renderOrder = 6; this.panel.name = 'vjdudePanel';
@@ -564,7 +561,7 @@ export class VJDude {
         }
       }
       const l = this.panel.worldToLocal(t.p.clone());
-      if (this._djSide < 0) { l.x = -l.x; l.z = -l.z; }   // #909 the front face now reads the right way (no mirror); #889 the canvas is mirrored on the panel; poking from his side counts too
+      l.x = -l.x; if (this._djSide < 0) l.z = -l.z;   // #889 the canvas is mirrored on the panel; poking from his side counts too
       const px = (l.x / PANEL.w + 0.5) * PANEL.cw, py = (0.5 - l.y / PANEL.h) * PANEL.ch;
       const inside = px > 0 && px < PANEL.cw && py > 0 && py < PANEL.ch;
       if (this.djDrag && this.djDrag.st === key) {
