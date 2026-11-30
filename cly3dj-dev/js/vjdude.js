@@ -31,11 +31,27 @@ const SECTIONS = ['sundowner', 'night', 'late'], SEC_NAME = { sundowner: 'SUNDOW
 const REACH_S = 1.0;
 const PADS = ['cyclo', 'dome', 'laser', 'mist', 'pano', 'gopro1', 'gopro2', 'headset', 'miami'], PAD_COLS = 5;   // #912 MIAMI look, 5 a row
 const PAD_R = { x0: 676, y0: 228, w: 128, h: 74, gx: 10, gy: 12 };
-const SLIDERS = { focus: { y: 420 }, ev: { y: 488 } }   // #912 FOCUS (DIRRODJ CAM rack) where DOME TURN was (#911: he never turns the dome), SL = { x0: 830, x1: 1350 };
+const SLIDERS = { focus: { y: 420 }, ev: { y: 488 } }, SL = { x0: 830, x1: 1350 };   // #912 FOCUS (DIRRODJ CAM rack) where DOME TURN was (#911: he never turns the dome). #914 SL had been swallowed by this comment
 const TBAR = { x0: 760, x1: 1350, y: 590 };
 const TRANSPORT = ['auto', 'fire', 'skip', 'back', 'cuts', 'newmix'], TR = { x0: 676, y: 148, w: 108, h: 56, g: 7 };
 const ROW = { x0: 30, y0: 200, w: 620, h: 52, n: 7 };
 // #893 MOVE REC: the DJ records 10 s of head + both controllers, the dude plays it back as one of his moves, on his beat
+// #914 hand-built playlists: the actions the DJ may put in one, and the values each can take (no DOME TURN, no GEAR: #911)
+const PL_KEY = 'vire.vjPlaylists', PL_SLOTS = 6;
+const PL_VALS = {
+  cyclo: [true, false], dome: [true, false], laser: [true, false], headset: [true, false], miami: [true, false],
+  mist: ['off', '1/4', '1/2', 'full'], pano: [undefined], gopro1: [undefined], gopro2: [undefined], tbar: [0, 1],
+  ev: [-1.5, -1, -0.75, -0.5, -0.25, 0, 0.25, 0.5, 1], focus: [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9],
+};
+const PL_ACTS = Object.keys(PL_VALS);
+function plCue(c) {   // a cue from a file / slot, checked: null if it isn't allowed
+  if (!c || !PL_VALS[c.a]) return null;
+  const s = c.s | 0, b = +c.b; if (s < 0 || s > 2 || !isFinite(b) || b < 0) return null;
+  const L = PL_VALS[c.a]; let v = c.v;
+  if (typeof L[0] === 'number') { v = +v; if (!isFinite(v)) v = L[0]; v = clamp(v, Math.min(...L), Math.max(...L)); }
+  else if (!L.includes(v)) v = L[0];
+  return { s, b: Math.round(b * 100) / 100, a: c.a, v };
+}
 const DEF_S = 0.9;   // #896 his default size: 90 %
 const BLEND_S = 1.5;   // #896 idle <-> move and move <-> move blends, seconds
 const MOVE_S = 10, MOVE_HZ = 60, MOVE_MAX = 12, MOVE_KEY = 'vire.vjMoves';   // #895 12 kept (two rows of chips)
@@ -91,7 +107,7 @@ export class VJDude {
     this.hover = null; this.phover = null; this.armed = new Map(); this.sayArm = false;
     this.onSend = null; this.onDrop = null;
     // the mix
-    this.bpms = { sundowner: 124, night: 124, late: 140 }; this.seed = 1; this.pos = 0;   // pos = seconds into the 2-hour mix
+    this.bpms = { sundowner: 124, night: 124, late: 140 }; this.seed = 1; this.pos = 0; this.custom = null;   // #914 custom = { name, cues: [{ s, b, a, v }] } a hand-built playlist, else the dealt mix   // pos = seconds into the 2-hour mix
     this._side = -1; this._djSide = 1; this.bph = 0; this._kick = 0; this._gest = { kind: 'rest', beat: 0 }; this._free = [0, 0]; this._pump = [0, 0];   // #890 idle fist pumps
     this.mrec = null; this._mw = 0; this.movesNew = 0; this._loadMoves();   // #889 _side -1: the canvas is mirrored on the panel, his side reads it this.auto = true; this.cuts = true; this.scroll = 0;
     this.anim = null;   // his reach { cue, id, kind, t, lead, v0, v1, fired } or a back-off { kind: 'back', t }
@@ -153,13 +169,14 @@ export class VJDude {
     if (s && s.bpms) for (const k of SECTIONS) { const [lo, hi] = BPM_LIM[k]; if (s.bpms[k]) this.bpms[k] = clamp(Math.round(+s.bpms[k]), lo, hi); }
     else if (s && s.bpm) { this.bpms.sundowner = this.bpms.night = clamp(Math.round(+s.bpm), 60, 200); }
     if (s) { this.seed = (s.seed | 0) || 1; this.pos = s.v === 2 ? Math.max(0, +s.pos || 0) : Math.max(0, +s.pos || 0) * 240 / ((s.bpm | 0) || 124); this.auto = s.auto !== false; this.cuts = s.cuts !== false; }
+    if (s && s.cu && Array.isArray(s.cu.cues)) { const cues = s.cu.cues.map(plCue).filter(Boolean); this.custom = { name: String(s.cu.name || 'MY PLAYLIST').slice(0, 32), cues }; }   // #914
     this._rebuild(this.pos);
   }
   reset(save = true) {
     const h = this.home(); this.obj.position.copy(h.p); this.obj.rotation.set(0, h.yaw || 0, 0); this.obj.scale.setScalar(DEF_S); this.obj.visible = true;
     if (save) this.save();
   }
-  save() { try { localStorage.setItem(STORE, JSON.stringify({ p: this.obj.position.toArray(), yaw: this.obj.rotation.y, s: this.obj.scale.x, s9: 1, on: this.obj.visible, v: 2, bpms: this.bpms, seed: this.seed, pos: Math.round(this.pos * 10) / 10, auto: this.auto, cuts: this.cuts })); } catch {} }
+  save() { try { localStorage.setItem(STORE, JSON.stringify({ p: this.obj.position.toArray(), yaw: this.obj.rotation.y, s: this.obj.scale.x, s9: 1, on: this.obj.visible, v: 2, bpms: this.bpms, seed: this.seed, pos: Math.round(this.pos * 10) / 10, auto: this.auto, cuts: this.cuts, cu: this.custom })); } catch {} }
   // ---------------------------------------------------------------- prop interface (xr.js ctx.props)
   hit(P) {
     if (!this.obj.visible || this.mim.on) return false;   // mimicking: the DJ's grips near him are his, not a carry
@@ -191,7 +208,7 @@ export class VJDude {
   type(text) { return new Promise(res => { this.typing = { text: [...text], n: 0, t: 0, done: res }; this.shown = ''; this.pDirty = true; this._cutFor(1.2); }); }
   // ---------------------------------------------------------------- the mix
   _rebuild(keepT) {   // a new mix (new seed or BPM), keeping the place in time
-    this.mix = buildMix(this.bpms, this.seed);
+    this.mix = this.custom ? this._customMix() : buildMix(this.bpms, this.seed);   // #914
     this.jumpTo(((keepT || 0) % MIX_S + MIX_S) % MIX_S);
   }
   get secNow() { return SECTIONS[clamp(Math.floor(this.pos / SEC_S), 0, 2)]; }
@@ -199,7 +216,43 @@ export class VJDude {
   get next() { return this.mix.cues[this.idx] || null; }
   _barS() { return 240 / this.bpm; }
   setBpm(b) { const k = this.secNow, [lo, hi] = BPM_LIM[k]; this.bpms[k] = clamp(Math.round(b), lo, hi); this._rebuild(this.pos); this.save(); }
-  newMix() { this.seed = (this.seed * 7919 + 13) % 100000 || 1; this._rebuild(this.pos); this.save(); }
+  newMix() { this.custom = null; this.seed = (this.seed * 7919 + 13) % 100000 || 1; this._rebuild(this.pos); this.save(); }   // #914 NEW MIX always goes back to a dealt mix
+  // ---------------------------------------------------------------- #914 hand-built playlists (edited on the tablet's DUDE PLAYLIST page)
+  _customMix() {
+    const cues = [];
+    for (const c of this.custom.cues) { const k = SECTIONS[c.s], bS = 240 / this.bpms[k], t = c.s * SEC_S + c.b * bS; if (t < (c.s + 1) * SEC_S - 0.5) cues.push({ t, a: c.a, v: c.v, src: c }); }
+    cues.sort((a, b) => a.t - b.t); return { cues };
+  }
+  get playlistName() { return this.custom ? this.custom.name : null; }
+  barsIn(s) { return Math.floor(SEC_S / (240 / this.bpms[SECTIONS[s]])); }
+  editStart(name) {   // the dealt mix becomes a playlist you can change
+    if (this.custom) return;
+    const cues = [];
+    for (const c of this.mix.cues) { const s = clamp(Math.floor(c.t / SEC_S), 0, 2), bS = 240 / this.bpms[SECTIONS[s]]; const q = plCue({ s, b: Math.round((c.t - s * SEC_S) / bS), a: c.a, v: c.v }); if (q) cues.push(q); }
+    this.custom = { name: name || 'MY PLAYLIST', cues }; this._edited();
+  }
+  useDealt() { if (!this.custom) return; this.custom = null; this._rebuild(this.pos); this.save(); }
+  _edited() { this.custom.cues.sort((a, b) => a.s - b.s || a.b - b.b); this._rebuild(this.pos); this.save(); this.pDirty = true; }
+  plCues(s) { return this.custom ? this.custom.cues.filter(c => c.s === s) : []; }
+  plMove(c, d) { c.b = clamp(Math.round((c.b + d) * 100) / 100, 0, this.barsIn(c.s) - 1); this._edited(); }
+  plAct(c, d = 1) { const i = PL_ACTS.indexOf(c.a); c.a = PL_ACTS[(i + d + PL_ACTS.length) % PL_ACTS.length]; c.v = PL_VALS[c.a][0]; this._edited(); }
+  plVal(c, d = 1) { const L = PL_VALS[c.a], i = L.findIndex(v => v === c.v || (typeof v === 'number' && Math.abs(v - c.v) < 1e-6)); c.v = L[((i < 0 ? 0 : i) + d + L.length) % L.length]; this._edited(); }
+  plDel(c) { const i = this.custom.cues.indexOf(c); if (i >= 0) this.custom.cues.splice(i, 1); this._edited(); }
+  plAdd(s, b, a = 'gopro1') { const c = plCue({ s, b: clamp(b, 0, this.barsIn(s) - 1), a, v: PL_VALS[a][0] }); this.custom.cues.push(c); this._edited(); return c; }
+  plRename(n) { if (this.custom) { this.custom.name = String(n || '').trim().slice(0, 32) || this.custom.name; this.save(); this.pDirty = true; } }
+  plCueLabel(c) { return this.cueLabel(c); }
+  playlistObj() { return { app: 'DirroDJ', kind: 'dirrovjdude-playlist', v: 1, name: this.custom ? this.custom.name : 'DEALT MIX ' + this.seed, saved: new Date().toISOString(), bpms: { ...this.bpms },
+    cues: (this.custom ? this.custom.cues : []).map(c => ({ s: c.s, b: c.b, a: c.a, v: c.v })) }; }
+  loadPlaylist(j) {   // a playlist object (slot or file): replaces what he follows; returns the number of cues kept
+    if (!j || !Array.isArray(j.cues)) return 0;
+    const cues = j.cues.map(plCue).filter(Boolean); if (!cues.length) return 0;
+    if (j.bpms) for (const k of SECTIONS) { const [lo, hi] = BPM_LIM[k]; if (j.bpms[k]) this.bpms[k] = clamp(Math.round(+j.bpms[k]), lo, hi); }
+    this.custom = { name: String(j.name || 'PLAYLIST').slice(0, 32), cues }; this._edited(); return cues.length;
+  }
+  slots() { let a = null; try { a = JSON.parse(localStorage.getItem(PL_KEY) || 'null'); } catch {} a = Array.isArray(a) ? a : []; while (a.length < PL_SLOTS) a.push(null); return a.slice(0, PL_SLOTS); }
+  saveSlot(i) { if (!this.custom) this.editStart(); const a = this.slots(); a[i] = this.playlistObj(); try { localStorage.setItem(PL_KEY, JSON.stringify(a)); return true; } catch { return false; } }
+  loadSlot(i) { const j = this.slots()[i]; return j ? this.loadPlaylist(j) : 0; }
+  clearSlot(i) { const a = this.slots(); a[i] = null; try { localStorage.setItem(PL_KEY, JSON.stringify(a)); } catch {} }
   jumpTo(t) { this.pos = clamp(t, 0, MIX_S - 0.01); this.idx = this.mix.cues.findIndex(c => c.t >= this.pos); if (this.idx < 0) this.idx = this.mix.cues.length; if (this.anim && this.anim.kind !== 'back') this.anim = null; this.pDirty = true; }
   setSection(k) { const i = SECTIONS.indexOf(k); if (i >= 0) { this.jumpTo(i * SEC_S); this.save(); } }
   setAuto(v) { this.auto = !!v; this.save(); this.pDirty = true; }
@@ -661,6 +714,7 @@ export class VJDude {
     g.fillStyle = 'rgba(6,26,42,0.55)'; this._rr(g, 4, 4, W - 8, H - 8, 26); g.fill();
     g.strokeStyle = 'rgba(80,220,255,0.9)'; g.lineWidth = 4; this._rr(g, 4, 4, W - 8, H - 8, 26); g.stroke();
     g.fillStyle = '#7fe9ff'; g.font = '700 34px system-ui, sans-serif'; g.fillText('DIRROVJDUDE', 30, 52);
+    { let nm = this.custom ? '▶ ' + this.custom.name : 'DEALT MIX'; g.font = '600 17px system-ui, sans-serif'; g.fillStyle = this.custom ? '#ffd65a' : 'rgba(160,230,255,0.6)'; while (nm.length > 4 && g.measureText(nm).width > 330) nm = nm.slice(0, -2); g.fillText(nm, 30, 80); }   // #914
     const cur = this.secNow;
     SECTIONS.forEach((k, i) => this._btn(g, 380 + i * 205, 24, 195, 54, SEC_NAME[k], cur === k, 'sec:' + k));
     g.font = '600 24px system-ui, sans-serif'; g.textAlign = 'right'; g.fillStyle = 'rgba(160,230,255,0.85)';
@@ -778,4 +832,4 @@ export class VJDude {
   }
   _rr(g, x, y, w, h, r) { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); }
 }
-export { HOLD_MS, buildMix };
+export { HOLD_MS, buildMix, PL_VALS, PL_ACTS, SECTIONS as DUDE_SECTIONS, SEC_NAME as DUDE_SEC_NAME };

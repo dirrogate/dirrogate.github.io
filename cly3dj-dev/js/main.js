@@ -46,7 +46,7 @@ import { loadDeckTemplate, makeGlbDeck, GLB_CREDIT, applyGSAA } from './deck-glb
 import { instanceDecks, HIDE_LAYER } from './deck-inst.js';
 import { MovieProps, holoLibrary, SURF_SLOTS, PLATE_BUILTIN, COLORS, PRESETS, NEON_FONTS, FOG_COLORS, MATTES, GRAFF_BUILTIN, DECAL_GROUND, DECAL_WALL, GRAFF_TINTS, removeFile } from './movieprops.js';   // #478 VJ TOOLS > MOVIE PROPS
 import { FX, USER_LAYER } from './fx.js';
-import { VJDude } from './vjdude.js';
+import { VJDude, DUDE_SECTIONS, DUDE_SEC_NAME } from './vjdude.js';
 import { HoloScroller } from './holoscroll.js';   // #886 the Dirrogram hologram scroller in front of the cabin   // #884 DirroVJdude (stage 1: SAY)
 import { makeRgbdGrab } from './rgbdgrab.js';   // #520 GRAB RGB-D for DirroComics (asked from the VJ desk)   // #379 VISUALS > FX: FLOAT and WATER
 import * as store from './storage.js';
@@ -2196,6 +2196,23 @@ if (!CAMERA_ROLE) {
   }
   syncGpLed();
 }
+// #914 DirroVJdude playlist file: a SAVE PLAYLIST button on the 2D page (downloads from inside VR are unreliable on the Quest)
+let dplFileWant = false;
+function dplFileOffer() {
+  if (!vjdude || !vjdude.custom || document.getElementById('dplSave')) return;
+  const b = document.createElement('button'); b.id = 'dplSave'; b.textContent = `SAVE PLAYLIST "${vjdude.custom.name}" TO DOWNLOADS`;
+  Object.assign(b.style, { position: 'fixed', left: '50%', top: '64px', transform: 'translateX(-50%)', zIndex: 100000, padding: '14px 22px', font: '700 16px system-ui, sans-serif',
+    background: '#1f9d55', color: '#fff', border: 'none', borderRadius: '10px', boxShadow: '0 4px 18px rgba(0,0,0,0.5)', cursor: 'pointer' });
+  b.onclick = () => { dplFileWant = false; b.remove(); dplDownload(); };
+  document.body.appendChild(b);
+}
+function dplDownload() {
+  if (!vjdude || !vjdude.custom) return;
+  const d = new Date(), z = n => String(n).padStart(2, '0'), safe = vjdude.custom.name.replace(/[^A-Za-z0-9]+/g, '_').replace(/^_|_$/g, '').toLowerCase() || 'playlist';
+  const name = `dirrovjdude_playlist_${safe}_${d.getFullYear()}${z(d.getMonth() + 1)}${z(d.getDate())}-${z(d.getHours())}${z(d.getMinutes())}.json`;
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(vjdude.playlistObj(), null, 1)], { type: 'application/json' })); a.download = name;
+  document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000); toast('Saved to Downloads: ' + name, 4000);
+}
 function vjMovesOffer() {   // #893 a SAVE MOVES button on the 2D page: one tap = the recorded moves as a .json in Downloads
   if (!vjdude || !vjdude.movesNew || document.getElementById('vjMovesSave')) return;
   const b = document.createElement('button'); b.id = 'vjMovesSave';
@@ -2212,6 +2229,7 @@ function vjMovesOffer() {   // #893 a SAVE MOVES button on the 2D page: one tap 
 }
 renderer.xr.addEventListener('sessionend', () => {
   if (vjdude && vjdude.movesNew) setTimeout(vjMovesOffer, 700);   // #893
+  if (dplFileWant) setTimeout(dplFileOffer, 800);   // #914
   if (masterRec.pending.length) setTimeout(() => masterRec.offer(), 400);
   if (goproRec && goproRec.pending.length) setTimeout(() => goproRec.offer(), 550);
 });   // #598 / #795 files stopped in VR go to Downloads once out of it via SAVE buttons on the 2D page
@@ -7945,6 +7963,69 @@ function drawCinePage(T) {
   });
   if (P) note('Freeze-Frame Handover holds Video A\'s last frame, frees its decoder, then blends live Video B in (max 1 decoder on Quest 3). Add panos in VISUALS > PANO > + PANO LIST.', y0 + 4 + Math.ceil(cells.length / cc) * CR + 10);
 }
+// #914 DUDE PLAYLIST: the cues DirroVJdude follows, one part at a time. A dealt mix is read-only until EDIT THIS MIX copies it
+// into a playlist of your own (bar + action + value); 6 slots on this headset, files on the 2D page.
+const dpl = { s: 0, sel: null, page: 0, slot: 0, armSave: 0, armDel: 0, armClr: 0 };
+function drawDudePlPage(T) {
+  const { g, W, H, P, L, R, btn, head, note } = T, V = vjdude;
+  const y0 = head('DUDE PLAYLIST', 'setup');
+  if (!V) { note('DirroVJdude runs on the headset / desktop app.', y0 + 14); return; }
+  const cu = V.custom, now = performance.now(), sec = DUDE_SECTIONS[dpl.s], barS = 240 / V.bpms[sec];
+  if (dpl.sel && (!cu || !cu.cues.includes(dpl.sel))) dpl.sel = null;
+  const list = cu ? V.plCues(dpl.s).map(c => ({ b: c.b, c, label: V.plCueLabel(c) }))
+    : V.mix.cues.filter(c => Math.floor(c.t / 7200) === dpl.s).map(c => ({ b: Math.round((c.t - dpl.s * 7200) / barS), c: null, label: V.cueLabel(c) }));
+  const nextT = V.next ? V.next.t : -1;
+  const fs = P ? 15 : 13, gap = 4;
+  // part tabs + status
+  const tw = P ? (R - L - 8) / 3 : 100;
+  DUDE_SECTIONS.forEach((k, i) => btn(L + i * (tw + 4), y0, tw, 28, DUDE_SEC_NAME[k], dpl.s === i, () => { dpl.s = i; dpl.page = 0; dpl.sel = null; drawMixScreen(); }, false, fs));
+  g.textAlign = 'left'; g.textBaseline = 'middle'; g.font = '600 14px system-ui';
+  g.fillStyle = cu ? '#ffd65a' : '#8c96a8';
+  const st = (cu ? 'PLAYING: ' + cu.name : 'DEALT MIX · read-only, tap EDIT THIS MIX') + ` · ${V.bpms[sec]} BPM · ${list.length} cues`;
+  if (P) g.fillText(st.slice(0, 44), L + 2, y0 + 44); else g.fillText(st.slice(0, 50), L + 3 * (tw + 4) + 6, y0 + 14);
+  g.textBaseline = 'alphabetic';
+  // cue list
+  const ly = P ? y0 + 58 : y0 + 34, lw = P ? R - L : Math.round((R - L) * 0.5), rh = P ? 30 : 24;
+  const nRows = P ? 10 : Math.max(4, Math.floor((H - ly - 34) / rh)), pages = Math.max(1, Math.ceil(list.length / nRows));
+  if (dpl.sel) { const i = list.findIndex(r => r.c === dpl.sel); if (i >= 0) dpl.page = Math.floor(i / nRows); }
+  dpl.page = Math.min(dpl.page, pages - 1);
+  for (let r = 0; r < nRows; r++) {
+    const it = list[dpl.page * nRows + r]; if (!it) break;
+    const y = ly + r * rh, t = dpl.s * 7200 + it.b * barS, isNext = Math.abs(t - nextT) < 0.01;
+    const lab = `${isNext ? '▶ ' : ''}BAR ${String(Math.floor(it.b) + 1).padStart(4, ' ')}   ${it.label}`;
+    btn(L, y, lw, rh - 3, lab, !!(it.c && it.c === dpl.sel), () => {
+      if (it.c && it.c === dpl.sel) { V.jumpTo(Math.max(0, t - 1.2)); toast(`DirroVJdude jumps to bar ${Math.floor(it.b) + 1}`, 1500); }   // tap the picked cue again = he plays from here
+      else dpl.sel = it.c || null; drawMixScreen(); }, false, P ? 14 : 12);
+  }
+  const py = ly + nRows * rh + 2, pw = P ? (R - L - 8) / 3 : (lw - 8) / 3;
+  btn(L, py, pw, 26, '‹', false, dpl.page > 0 ? () => { dpl.page--; dpl.sel = null; drawMixScreen(); } : null, dpl.page <= 0, 16);
+  g.fillStyle = '#8c96a8'; g.font = '600 13px system-ui'; g.textAlign = 'center'; g.fillText(`${dpl.page + 1} / ${pages}`, L + pw * 1.5 + 4, py + 18); g.textAlign = 'left';
+  btn(L + 2 * (pw + 4), py, pw, 26, '›', false, dpl.page < pages - 1 ? () => { dpl.page++; dpl.sel = null; drawMixScreen(); } : null, dpl.page >= pages - 1, 16);
+  // edit + playlist buttons
+  const rx = P ? L : L + lw + 8, rw = R - rx, by0 = P ? py + 36 : ly, bh = P ? 40 : 28, row = i => by0 + i * (bh + gap);
+  const c = dpl.sel, can = !!(cu && c);
+  [-4, -1, 1, 4].forEach((d, i) => { const w = (rw - gap * 3) / 4; btn(rx + i * (w + gap), row(0), w, bh, (d > 0 ? '+' : '−') + Math.abs(d) + ' BAR', false, can ? () => { V.plMove(c, d); drawMixScreen(); } : null, !can, fs); });
+  { const w = (rw - gap) / 2;
+    btn(rx, row(1), w, bh, can ? 'ACTION ⟳' : 'ACTION', false, can ? () => { V.plAct(c, 1); drawMixScreen(); } : null, !can, fs);
+    btn(rx + w + gap, row(1), w, bh, can ? 'VALUE ⟳' : 'VALUE', false, can && V.acts[c.a] && c.v !== undefined ? () => { V.plVal(c, 1); drawMixScreen(); } : null, !(can && c.v !== undefined), fs);
+    const delArm = now - dpl.armDel < 3000;
+    btn(rx, row(2), w, bh, delArm ? 'TAP: DELETE' : 'DELETE', delArm, can ? () => { if (now - dpl.armDel < 3000) { V.plDel(c); dpl.sel = null; dpl.armDel = 0; } else dpl.armDel = now; drawMixScreen(); } : null, !can, fs);
+    btn(rx + w + gap, row(2), w, bh, '+ ADD CUE', false, cu ? () => { const b0 = c ? c.b + 8 : (list.length ? list[list.length - 1].b + 16 : 16); dpl.sel = V.plAdd(dpl.s, b0); drawMixScreen(); } : null, !cu, fs); }
+  { const w = (rw - gap * 2) / 3, slots = V.slots(), sl = slots[dpl.slot], saveArm = now - dpl.armSave < 3000;
+    btn(rx, row(3), w, bh, `SLOT ${dpl.slot + 1} ⟳`, !!sl, () => { dpl.slot = (dpl.slot + 1) % slots.length; drawMixScreen(); }, false, fs);
+    btn(rx + w + gap, row(3), w, bh, saveArm ? 'TAP: REPLACE' : 'SAVE', saveArm, () => {
+      if (sl && !saveArm) { dpl.armSave = now; drawMixScreen(); return; }
+      dpl.armSave = 0; const ok = V.saveSlot(dpl.slot); toast(ok ? `Saved in slot ${dpl.slot + 1}: ${V.custom.name}` : 'Could not save: storage full', 2500); drawMixScreen(); }, false, fs);
+    btn(rx + 2 * (w + gap), row(3), w, bh, 'LOAD', false, sl ? () => { const n = V.loadSlot(dpl.slot); dpl.sel = null; dpl.page = 0; toast(n ? `DirroVJdude follows "${V.custom.name}" (${n} cues)` : 'That slot has nothing he can play', 2500); drawMixScreen(); } : null, !sl, fs);
+    g.fillStyle = '#8c96a8'; g.font = '500 12px system-ui'; g.textAlign = 'left';
+    const sn = sl ? `slot ${dpl.slot + 1}: ${sl.name}` : `slot ${dpl.slot + 1}: empty`;
+    g.fillText(sn.slice(0, P ? 46 : 52), rx, row(5) + bh + 14);
+  }
+  { const w = (rw - gap) / 2;
+    btn(rx, row(4), w, bh, 'NAME…', false, cu ? () => openKbd('PLAYLIST NAME', cu.name, false, 32, t => V.plRename(t), 'dudepl') : null, !cu, fs);
+    btn(rx + w + gap, row(4), w, bh, 'FILE → DOWNLOADS', false, cu ? () => { if (renderer.xr.isPresenting) { dplFileWant = true; toast('Leave VR: a SAVE PLAYLIST button appears on the page', 3500); } else dplDownload(); } : null, !cu, fs - 1);
+    btn(rx, row(5), rw, bh, cu ? 'BACK TO A DEALT MIX' : 'EDIT THIS MIX', !cu, () => { if (cu) { V.useDealt(); toast('DirroVJdude follows a dealt mix again (your playlist stays in its slot if you saved it)', 3000); } else { V.editStart(); toast('Now a playlist you can change: pick a cue, then move it, change it or delete it', 3500); } dpl.sel = null; drawMixScreen(); }, false, fs); }
+}
 function drawPanoListPage(T) {
   const { g, W, H, P, L, R, btn, head, note } = T;
   const y0 = head('PANO LIST', 'cine', cine && cine.panoList.length ? { label: 'CLEAR ALL', on: false, act: () => { cine.clearPanoList(); drawMixScreen(); } } : null);
@@ -9681,6 +9762,7 @@ function drawToolsPage() {
   const page = toolsPage;
   if (page === 'acid') { drawAcidPage({ g, W, H, P, L, R, btn, head, note }); return; }   // Gemini_acid: Roland TB-303
   if (page === 'props') { drawPropsPage({ g, W, H, P, L, R, btn, head, note }); return; }   // #478
+  if (page === 'dudepl') { drawDudePlPage({ g, W, H, P, L, R, btn, head, note }); return; }   // #914
   if (page === 'voicecal') {   // Gemini_NEON #852 20 s personal MFCC voice calibration; #899 lips you can watch, ✓ NEXT / REDO per sound
     const y0 = head('VOICE LIP-SYNC CAL', 'setup'), ls = engine.lipsync;
     const cal = ls ? ls.cal : null, running = !!(cal && cal.on), hasProf = !!(ls && ls.hasProfile());
@@ -9761,7 +9843,8 @@ function drawToolsPage() {
       [`BEANIE: ${(djSet.style === 'real3' || djSet.style === 'cyber_plate') && !((djSet.beanieCol || 0) % CLOTHES_SHADES.length) ? 'SCAN NAVY' : CLOTHES_SHADES[(djSet.beanieCol || 0) % CLOTHES_SHADES.length].label}`, (djSet.beanieCol || 0) > 0, nextBeanieCol, false],
       [`TSHIRT: ${CLOTHES_SHADES[(djSet.shirtCol || 0) % CLOTHES_SHADES.length].label}`, (djSet.shirtCol || 0) > 0, nextShirtCol, false],
       [`LOOK: ${djSet.look === 'lit' ? 'LIT' : 'SCAN'}`, false, nextAvatarLook, djSet.style !== 'real3' && djSet.style !== 'cyber_plate'],   // #820 CYBERDIRRO only; #822 not lit up for SCAN (read as 'LIT on'), the label says the mode
-      [vjdude && vjdude.on ? 'VJDUDE: ON' : 'VJDUDE: OFF', !!(vjdude && vjdude.on), vjdudeTap, !vjdude],   // #884 tap = on / off, double tap = back to his start spot
+      [vjdude && vjdude.on ? 'VJDUDE: ON' : 'VJDUDE: OFF', !!(vjdude && vjdude.on), vjdudeTap, !vjdude],
+      [vjdude && vjdude.custom ? 'DUDE PLAYLIST ▸' : 'DUDE PLAYLIST', !!(vjdude && vjdude.custom), () => setTools('dudepl'), !vjdude],   // #914   // #884 tap = on / off, double tap = back to his start spot
       [engine.lipsync && engine.lipsync.hasProfile() ? 'VOICE CAL ✓' : 'VOICE CAL', !!(engine.lipsync && engine.lipsync.hasProfile()), () => setTools('voicecal'), false],
     ];
     const cols = P ? 2 : 5, gap = 8, bw = (R - L - gap * (cols - 1)) / cols, bh = P ? 76 : Math.min(86, Math.floor((H - y0 - 6) / Math.ceil(items.length / cols)) - gap);   // #878 landscape: 5 across, rows fit the screen (LOOK and VOICE CAL were off the bottom)
@@ -12635,6 +12718,11 @@ async function settingsFileLoad(f) {
     show();
   });
 }
+{ const b = document.getElementById('bPlLoad'), fi = document.getElementById('fPlLoad');   // #914 Load a DirroVJdude playlist file
+  if (b && fi) { b.onclick = () => fi.click(); fi.onchange = async () => {
+    const f = fi.files && fi.files[0]; fi.value = ''; if (!f || !vjdude) return;
+    try { const n = vjdude.loadPlaylist(JSON.parse(await f.text())); toast(n ? `DirroVJdude follows "${vjdude.custom.name}" (${n} cues). Save it in a slot on the DUDE PLAYLIST page to keep it.` : 'No DirroVJdude playlist in that file', 4000); }
+    catch (e) { toast('Could not read that file: ' + e.message, 3500); } }; } }
 { const b = document.getElementById('bMovesLoad'), fi = document.getElementById('fMovesLoad');   // #895 Load DirroVJdude moves…
   if (b && fi) { b.onclick = () => fi.click(); fi.onchange = async () => {
     const f = fi.files && fi.files[0]; fi.value = ''; if (!f || !vjdude) return;
