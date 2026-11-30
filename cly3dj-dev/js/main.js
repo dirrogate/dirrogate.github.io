@@ -4,6 +4,7 @@ import { mergeGeometries } from '../vendor/three/utils/BufferGeometryUtils.js'; 
 import { RoomEnvironment } from '../vendor/three/RoomEnvironment.js';
 import { parseLibrary, addUnsorted, emptyLibrary, attachSideBFiles } from './library.js';   // gemini_neon 2026-11-19: added attachSideBFiles
 import { readID3 } from './id3.js';
+import { writeID3Bpm, bpmText } from './id3write.js';   // #925 BPM into the track's ID3
 import { AudioEngine, PITCH_RANGE } from './audio.js';
 import { CAL_STEPS as VOICE_CAL_STEPS, CAL_VIS, VIS_NAMES, mouthOfVis } from './lipsync.js';   // Gemini_NEON #852 MFCC 15-viseme voice calibration
 import { REC, REC7, dimsOf, timeToRadius, radiusToTime, Screen, fitText, drawRecordSide, recordMaterial, setRecordSide, grooveAnisoMap } from './textures.js';
@@ -7165,6 +7166,26 @@ let pickItems = [], pickPg = 0;   // toolsPage is declared with videoPage (drawM
 const maker = { kind: 'blank', song: null, video: null, image: null, name: '', busy: false, msg: '', msgOk: true, size: 12, art: null, artLabelBmp: null };   // #393 art: { rel, front, label, back } blobs from FETCH ART   // #261 size: 12 or 7 (inches)
 // #225 the Record Maker's answers show on the tablet (toast() is a desktop-only overlay, invisible in the headset)
 let makerMsgT = 0;
+async function writeSongBpm(txt) {   // #925 BPM from the RECORD MAKER into the song file's own ID3 (TBPM): headset copy in OPFS, PC file through the test server
+  const sg = maker.song, v = parseFloat(String(txt || '').replace(',', '.'));
+  if (!sg) return;
+  if (!(v >= 40 && v <= 250)) { makerSay('BPM must be between 40 and 250', false, 4000); drawMixScreen(); return; }
+  makerSay('WRITING BPM ' + bpmText(v) + '…', true, 20000); drawMixScreen();
+  try {
+    if (sg.opfs) { const f = await store.readFile(sg.opfs); await store.writeFile(sg.opfs, writeID3Bpm(await f.arrayBuffer(), v)); }
+    else if (sg.url) {
+      const u = new URL(sg.url, location.href);
+      const r = await fetch(u.origin + '/vire/api/id3bpm', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path: u.pathname, bpm: v }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok || !j.ok) throw new Error(j.error || (r.status === 404 ? 'this server cannot write tags (use the test server, localhost:8100)' : 'server error ' + r.status));
+    } else throw new Error('no file for this song');
+    const rec = sg.rec, mine = t => t && ((sg.opfs && t.opfs === sg.opfs) || (sg.url && t.url === sg.url));
+    for (const t of rec ? [rec.sides.A, rec.sides.B] : []) if (mine(t)) { if (t.bpmSrc !== 'id3') t.rbBpm = t.bpm; t.bpm = v; t.bpmSrc = 'id3'; }
+    sg.bpm = v;
+    makerSay('✓ BPM ' + bpmText(v) + ' written into "' + cleanText(sg.title, 28) + '"', true, 5000);
+  } catch (e) { makerSay('BPM not written: ' + (e && e.message || e), false, 7000); }
+  drawMixScreen();
+}
 function makerSay(text, ok, ms = 5000) {
   maker.msg = text; maker.msgOk = ok; toast(text, ms);
   clearTimeout(makerMsgT); makerMsgT = setTimeout(() => { maker.msg = ''; if (toolsPage === 'maker') drawMixScreen(); }, ms);
@@ -11087,8 +11108,8 @@ function drawToolsPage() {
     row(y, 'NAME');
     btn(x0 + lw, y + bo, bw, 34, 'NAME…', false, () => openKbd('RECORD NAME', maker.name, false, 32, t => { maker.name = t.trim(); }, 'maker'));
     btn(x0 + lw + bw + 6, y + bo, bw, 34, 'FETCH ART…', !!maker.art, openArtPage, false, 15);   // #393 Discogs / MusicBrainz
-    g.fillStyle = maker.name ? '#ffffff' : '#56627a'; g.font = '600 17px system-ui'; g.textAlign = 'left'; g.textBaseline = 'middle';
-    fitText2(g, maker.name || '(no name yet)', x0 + lw + 2 * bw + 20, y + bo + 17, R - x0 - lw - 2 * bw - 20); g.textBaseline = 'alphabetic';
+    { const sg = maker.kind === 'song' && maker.song, cur = sg && sg.bpm > 0 ? bpmText(sg.bpm) : '';   /* #925 write a BPM into the picked song's ID3 tag */
+      btn(x0 + lw + 2 * (bw + 6), y + bo, bw, 34, cur ? 'BPM ' + cur + '…' : 'BPM…', false, sg ? () => openKbd('BPM FOR "' + cleanText(sg.title, 24) + '" (writes the MP3 tag)', cur, false, 6, t => writeSongBpm(t), 'maker') : null, !sg, 15); }
     y += 46 + bo;
     const sh = P ? 52 : Math.min(52, H - y - 6);
     if (maker.msg && !maker.busy) {   // #225 the answer, on the tablet; tap to clear
