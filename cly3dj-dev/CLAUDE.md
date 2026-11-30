@@ -3802,3 +3802,7 @@ Both BEAT 1 buttons are gone for good (owner: not coming back; deck B's slot is 
 ## #923 Hands / turntable push-in keeps more in focus (owner, 30 Nov)
 - Owner: the face push is perfect, the hands push still soft. main.js cabinPush sends pushFocus.k = 0.35 on a hands push (1 on the face); cinematics scales the pushed-in blur by k, so at the default isolation the hands, platters and mixer stay sharp with only the far background soft. Face push unchanged.
 - sw.js v388. No Node restart.
+
+## #924 Wide shot sharp whatever CIRCLE OF ISOLATION is set to (owner, 30 Nov)
+- Owner: the wide shot went slightly soft on the avatar after #923. #923 didn't touch the wide shot; since #921 the slider also set the wide blur (1..5) and VJ Dude moves it in his mix, so a high setting softened the wide. Now the wide blur is a fixed 1.5 (head and decks sharp, far dome barely soft); CIRCLE OF ISOLATION only acts on push-ins.
+- sw.js v389. No Node restart.
