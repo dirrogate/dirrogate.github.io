@@ -10,7 +10,8 @@
 //    to the saved copies for OFFLINE_HOLD (and refreshes them in the background).
 // Songs and videos are never cached here: streamed songs (/vire-music/, range requests) go straight to the
 // network, and songs imported on the headset live in the app's own storage (OPFS).
-const CACHE = 'vire-app-v386';   // #921 FOCUS slider -> CIRCLE OF ISOLATION
+const CACHE = 'vire-app-v387';   // #922 PREVIEW labels
+// was: const CACHE = 'vire-app-v386';   // #921 FOCUS slider -> CIRCLE OF ISOLATION
 // was: const CACHE = 'vire-app-v385';   // #920 DIRRODJ CAM wide focus on head + decks
 // was: const CACHE = 'vire-app-v384';   // #919 DIRRODJ CAM wide shot = infinite focus
 // was: const CACHE = 'vire-app-v383';   // #918 DirroDj📹 merged into DIRRODJ CAM (start there), cabin push-ins on face / hands

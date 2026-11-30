@@ -723,11 +723,19 @@ function stepMonitor(now) {
   const w = src && (src.videoWidth || src.width), h = src && (src.videoHeight || src.height);
   if (w && h) { const k = Math.min(W / w, H / h), dw = w * k, dh = h * k; try { g.drawImage(src, (W - dw) / 2, (H - dh) / 2, dw, dh); } catch (e) {} }
   const live = S.state === 'live', con = S.state === 'connecting';
-  const tag = live ? '● LIVE ' + S.elapsed() : con ? 'CONNECTING…' : 'REHEARSAL · OFF AIR';
-  g.font = '700 13px system-ui,sans-serif'; g.textBaseline = 'middle'; const tw = g.measureText(tag).width;
-  // #869 Move LIVE / REHEARSAL badge down to y=34 so it sits cleanly below the top-left Now Playing song readout
-  g.fillStyle = live ? 'rgba(200,20,30,0.85)' : 'rgba(0,0,0,0.6)'; g.fillRect(6, 34, tw + 14, 20); g.fillStyle = '#fff'; g.textAlign = 'left'; g.fillText(tag, 13, 44.5);
-  g.textAlign = 'right'; g.fillStyle = 'rgba(0,0,0,0.6)'; const sl = S.stu && S.stu.on ? 'DIRROVJ · ' + (S.stu.mode === 'show' ? 'SHOWTIME!' : 'WEBCAM+GEAR!') : STREAM_SRC[S.source] || '';   /* #734 */ const sw = g.measureText(sl).width; g.fillRect(W - sw - 20, 6, sw + 14, 20); g.fillStyle = '#dfe6f2'; g.fillText(sl, W - 13, 16.5);
+  if (live || con) {   /* #922 off air shows no badge (the rehearsal is obvious) */
+    const tag = live ? '● LIVE ' + S.elapsed() : 'CONNECTING…';
+    g.font = '700 13px system-ui,sans-serif'; g.textBaseline = 'middle'; g.textAlign = 'left'; const tw = g.measureText(tag).width;
+    g.fillStyle = live ? 'rgba(200,20,30,0.85)' : 'rgba(0,0,0,0.6)'; g.fillRect(6, 34, tw + 14, 20); g.fillStyle = '#fff'; g.fillText(tag, 13, 44.5);
+  }
+  /* #922 small SHOWTIME! label under the DirroDJ logo (top right), the camera / source on air under it in smaller type */
+  const camName = S.source === 'headset' ? 'HEADSET CAM' : S.source === 'show' ? ({ cabin: 'DIRRODJ CAM', gopro: 'GOPRO 1', gopro2: 'GOPRO 2' }[djSet.preset] || '') : '';
+  const top = S.stu && S.stu.on ? 'DIRROVJ' : S.source === 'show' || S.source === 'headset' ? 'SHOWTIME!' : STREAM_SRC[S.source] || '';
+  const sub = S.stu && S.stu.on ? (S.stu.mode === 'show' ? 'SHOWTIME!' + (camName ? ' · ' + camName : '') : 'WEBCAM+GEAR!') : camName;
+  g.textAlign = 'right'; g.textBaseline = 'middle'; g.shadowColor = 'rgba(0,0,0,0.85)'; g.shadowBlur = 3;
+  g.font = '800 10px system-ui,sans-serif'; g.fillStyle = '#ffffff'; if (top) g.fillText(top, W - 8, 29);
+  g.font = '600 8px system-ui,sans-serif'; g.fillStyle = '#c8d2e2'; if (sub) g.fillText(sub, W - 8, 40);
+  g.shadowBlur = 0; g.shadowColor = 'transparent';
   g.textBaseline = 'alphabetic'; monTex.needsUpdate = true;
 }
 function setPreview(on) {
