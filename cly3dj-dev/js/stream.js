@@ -193,6 +193,7 @@ export class Streamer {
     this.canvasTrack = null; this.cardT = 0; this.frameT = 0; this.busy = false; this.camN = -1; this.cardPic = null;   // #445 cardPic: a picture / GIF on the CARD instead of the main card
     this.fit = { ...FIT_DEF, ...(lsJ(FIT) || {}) };
     this.hres = ls.get('vire.hcamRes') === '1280' ? 1280 : 960;
+    this.shres = ls.get('vire.showRes') === '1280' ? 1280 : 960;   // #913 SHOWTIME! 3D layer: 960 x 540 (default) or full 1280 x 720
     this.hocc = ['soft', 'holo'].includes(ls.get('vire.hcamOcc')) ? ls.get('vire.hcamOcc') : 'off';   // #745 HEADSET CAM occlusion: off / soft / holo (real hands in front of the gear)
     this.hnear = Math.max(0.4, Math.min(1.5, +(ls.get('vire.hcamNear') || 0.85)));   // #745 HOLO: real things closer than this (metres) are 'you'   // #590 HEADSET CAM out: 960 (camera shape, 960 x 720) or 1280 (16:9 crop, 1280 x 720)
     this.testing = false;   // CAM FIT TEST: the MR picture runs off air, for lining up
@@ -476,6 +477,7 @@ export class Streamer {
   setFit(k, v) { if (k in FIT_DEF) { this.fit[k] = v; ls.set(FIT, JSON.stringify(this.fit)); if (k === 'gear') this._gearChanged(); this.env.onChange && this.env.onChange(); } }
   setHocc(v) { this.hocc = ['soft', 'holo'].includes(v) ? v : 'off'; ls.set('vire.hcamOcc', this.hocc); this.env.onChange && this.env.onChange(); }   // #745
   setHnear(v) { this.hnear = Math.max(0.4, Math.min(1.5, Math.round(v * 20) / 20)); ls.set('vire.hcamNear', String(this.hnear)); this.env.onChange && this.env.onChange(); }
+  setShres(w) { this.shres = w === 1280 ? 1280 : 960; ls.set('vire.showRes', String(this.shres)); this.env.onChange && this.env.onChange(); }   // #913 the layer is rebuilt at the new size on its next frame
   setHres(w) { this.hres = w === 1280 ? 1280 : 960; ls.set('vire.hcamRes', String(this.hres)); if (this.source === 'headset' && this.camStream) { this._mrSize(); this._caps(); } this.env.onChange && this.env.onChange(); }   // #590
   resetFit() { const g = this.fit.gear; this.fit = { ...FIT_DEF, gear: g }; ls.set(FIT, JSON.stringify(this.fit)); this.env.onChange && this.env.onChange(); }
   async _gearChanged() {   // HEADSET CAM on air: switch between the MR canvas and the raw camera
@@ -887,7 +889,9 @@ export class Streamer {
   }
   _layerFrame() {
     const r = this.env.renderer, src = this.env.showCam && this.env.showCam(); if (!src) return;
-    const W = 960, H = 540, O = this.showOpt;
+    const W = this.shres || 960, H = Math.round(W * 9 / 16), O = this.showOpt;   // #913
+    if (this.ly && this.ly.rt.width !== W && !this.busy) { const o = this.ly; this.ly = null; this.layerOk = false; o.rt.depthTexture && o.rt.depthTexture.dispose(); o.rt.dispose(); o.out.dispose(); o.mat.dispose(); }
+    if (this.ly && this.ly.rt.width !== W) return;   // a read-back of the old size is still in flight
     if (!this.ly) {
       const half = r.extensions.has('EXT_color_buffer_float') || r.extensions.has('EXT_color_buffer_half_float');
       const ly = this.ly = {};

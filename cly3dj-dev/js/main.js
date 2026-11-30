@@ -7919,6 +7919,7 @@ function drawCinePage(T) {
   const S = cine.S, cc = P ? 1 : 2, cg = 6, cw = (R - L - cg * (cc - 1)) / cc;
   let CR = P ? 36 : 33, chh = CR - 3;   // #878 landscape: rows shrink so the last ones (BLEND NEXT, PANO LIST) stay on the screen
   const cells = [
+    { b: 1, label: streamer && streamer.shres === 1280 ? 'SHOWTIME! LAYER: 1280 x 720' : 'SHOWTIME! LAYER: 960 x 540', on: !!(streamer && streamer.shres === 1280), dim: !streamer, act: () => { streamer.setShres(streamer.shres === 1280 ? 960 : 1280); toast(streamer.shres === 1280 ? 'SHOWTIME! drawn at 1280 x 720: sharper, about 1.8x the pixels. Watch the FPS readout.' : 'SHOWTIME! drawn at 960 x 540 (lighter).', 3500); drawMixScreen(); } },   // #913
     { b: 1, label: `BLACK PRO-MIST: ${S.mist.toUpperCase()}`, on: S.mist !== 'off', act: () => { cine.cycleMist(); drawMixScreen(); } },
     { s: 1, label: 'CGI EDGE SOFTEN', v: clamp(S.soften / 1.5, 0, 1), txt: S.soften.toFixed(2) + ' px', set: v => { cine.set('soften', +(v * 1.5).toFixed(2)); } },
     { s: 1, label: 'FILM / SENSOR GRAIN', v: clamp(S.grain / 0.04, 0, 1), txt: (S.grain * 100).toFixed(1) + '%', set: v => { cine.set('grain', +(v * 0.04).toFixed(4)); } },

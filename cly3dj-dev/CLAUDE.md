@@ -3751,3 +3751,7 @@ Both BEAT 1 buttons are gone for good (owner: not coming back; deck B's slot is 
 - CYCLOWALL (owner): it always comes out behind the DJ. The wall's home = the DJ's spot (mixer + 0.62 m along its facing), turned with the mixer + 180 deg, and every time it is switched on from off (any button, his CYCLOWALL cue, a saved state) it is put there first. Was: home in front of the mixer facing it (panels in front of the gear), and only openCycloWall placed it behind (fixed 180 deg, ignoring the mixer's turn).
 - Checked in the PC pane: wall placed behind (yaw follows the mixer), DIRRODJ CAM + MIAMI: look pass on the layer, depth texture resolved (values ~0.98), no GL errors. Not tried on the Quest (cost, the look of the rack).
 - sw.js v378. No Node restart. Backup backups/pre912/.
+
+## #913 SHOWTIME! LAYER: 960 x 540 / 1280 x 720 (owner, 30 Nov)
+- CINEMATICS page, first cell: SHOWTIME! LAYER: 960 x 540 (default) / 1280 x 720. stream.js `shres` ('vire.showRes'), `setShres()`; `_layerFrame` draws the 3D layer (gear, robot, dome, laser) at that size and rebuilds its targets when it changes (waits for an in-flight read-back). 1280 = about 1.8x the pixels to draw, read back and run through PRO-MIST / the CAM LOOKS. Overlays and the 1280 x 720 frame unchanged. Watch the FPS readout on the Quest.
+- sw.js v379. No Node restart. Backup backups/pre913/.
