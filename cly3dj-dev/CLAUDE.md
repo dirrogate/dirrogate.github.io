@@ -3769,3 +3769,8 @@ Both BEAT 1 buttons are gone for good (owner: not coming back; deck B's slot is 
 
 ## #915 'DEALT MIX' is called VJDUDE'S MIX (owner, 30 Nov)
 - Tablet DUDE PLAYLIST page (status line, BACK TO VJDUDE'S MIX, toast), his panel's label and the playlist file's default name. Code names (useDealt, seed) unchanged. sw.js v381. No Node restart.
+
+## #917 MIAMI LOOK on the DirroDj📹 source too (owner, 30 Nov)
+- Owner: VJ Dude pressed MIAMI with the cabin camera on, no grade on the PREVIEW. Found in the PC pane: the stream source was 'avacam' (DirroDj📹, the CYCLOWALL robot cam; every start begins on it since #736). The #912 looks were only in the SHOWTIME! layer path (_layerFrame), not _avacamFrame. Now _avacamFrame runs the same LookPass (MIAMI + its light vignette; no depth there, so no rack focus). Measured: average blue 85 -> 108 with MIAMI on (SHOWTIME! path 77 -> 104).
+- Not covered: DIRROVJ on with RENDER: LAPTOP (the laptop draws the scene; the look isn't sent there).
+- sw.js v382. No Node restart.

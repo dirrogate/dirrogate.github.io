@@ -627,8 +627,10 @@ export class Streamer {
     this.cpMat.uniforms.map.value = dc.rt.texture;
     const prevRT = r.getRenderTarget(), prevXR = r.xr.enabled;
     r.xr.enabled = false; r.setRenderTarget(this.rt); r.render(this.cpScene, this.cpCam); r.setRenderTarget(prevRT); r.xr.enabled = prevXR;
+    let readRT = this.rt;
+    { const C = this.env.cine; if (C && C.lookActive(false)) readRT = C.processLook(r, this.rt.texture, null, W, H, dc.cam || this.env.camera, false); }   // #917 MIAMI on DirroDj📹 too (no depth here: no rack focus)
     this.busy = true;
-    r.readRenderTargetPixelsAsync(this.rt, 0, 0, W, H, this.buf).then(() => {
+    r.readRenderTargetPixelsAsync(readRT, 0, 0, W, H, this.buf).then(() => {
       this.busy = false; if (!this.active || this.source !== 'avacam') return;
       this.g.putImageData(this.img, 0, 0); if (this.canvasTrack) this.canvasTrack.requestFrame();
     }).catch(() => { this.busy = false; });
