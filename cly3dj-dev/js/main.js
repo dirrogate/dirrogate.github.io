@@ -665,6 +665,7 @@ let pvLidT = 0;   // 0 = inside, 1 = out
 const _pvUp = new THREE.Vector3(), _tqi = new THREE.Quaternion();
 function pvWantDir() { return toolsPage === 'acid' ? 'up' : tabletDir(pvDir); }   // #621 the ACID page (and its cassette tray) is landscape only
 function tabletDir(cur) {   // which tablet edge points most upward, with a dead zone so it doesn't flicker at 45 deg (cur = current answer)
+  return 'up';   // #929 owner: never uses the tablet in portrait; landscape only (the portrait code below and in the pages stays, unreachable)
   if (TABLET.position.distanceTo(TDOCK.p) < 1e-4) return 'up';
   _pvUp.set(0, 1, 0).applyQuaternion(TABLET.getWorldQuaternion(_tqi).invert());
   const ang = Math.atan2(_pvUp.x, _pvUp.y) * 180 / Math.PI;   // 0 = upright landscape, +90 = +x edge up
@@ -6771,8 +6772,11 @@ function drawVideoPage() {
       S.forEach((q, i) => tSlider(g, rx + (i % 2) * (hw + 8), y1 + Math.floor(i / 2) * 44, hw, bh, q[0], q[1], q[2], q[3], !!q[4], 70));
       startSlider(g, rx + hw + 8, y1 + 88, hw, bh, F); endSlider(g, rx, y1 + 132, hw, bh, F);
     } else {
-      const r1 = by - 2 * bh - 18, r2 = by - bh - 10, w3 = (rw - 16) / 3, w4 = (rw - 24) / 4;
-      for (let i = 0; i < 3; i++) tSlider(g, rx + i * (w3 + 8), r1, w3, bh, S[i][0], S[i][1], S[i][2], S[i][3], false, 100);
+      const r1 = by - 2 * bh - 18, r2 = by - bh - 10, w4 = (rw - 24) / 4;
+      for (let i = 0; i < 3; i++) tSlider(g, rx + i * (w4 + 8), r1, w4, bh, S[i][0], S[i][1], S[i][2], S[i][3], false, 92);
+      { const bx4 = rx + 3 * (w4 + 8), hb = (w4 - 5) / 2, dl = settings.domeLight !== false;   // #929 DOME LIGHT and DOME 2D / 3D (same switches as PORTALS SETUP)
+        btn(bx4, r1, hb, bh, dl ? 'DOME LIGHT: ON' : 'DOME LIGHT', dl, () => { settings.domeLight = !dl; saveSettings(); domeLightTick(); toast(settings.domeLight ? 'DOME LIGHT on: the dome lights the scene' : 'DOME LIGHT off: lighting back to Settings', 2000); drawMixScreen(); });
+        btn(bx4 + hb + 5, r1, hb, bh, settings.dome3d ? 'DOME 3D' : 'DOME 2D', !!settings.dome3d, () => { settings.dome3d = !settings.dome3d; saveSettings(); skybox.set3D(settings.dome3d); toast(settings.dome3d ? 'DOME 3D: stereo panoramas in stereo' : 'DOME 2D: one picture for both eyes', 2000); drawMixScreen(); }); }
       for (let i = 3; i < 5; i++) tSlider(g, rx + (i - 3) * (w4 + 8), r2, w4, bh, S[i][0], S[i][1], S[i][2], S[i][3], !!S[i][4], 62);
       startSlider(g, rx + 2 * (w4 + 8), r2, w4, bh, F); endSlider(g, rx + 3 * (w4 + 8), r2, w4, bh, F);
     }

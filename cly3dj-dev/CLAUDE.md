@@ -3827,3 +3827,8 @@ Both BEAT 1 buttons are gone for good (owner: not coming back; deck B's slot is 
 ## #928 SETUP page: PORTALS SETUP, DOMES, SKYDOMES (owner, 1 Dec)
 - Three shortcut buttons after CAM FIT on SETUP: PORTALS SETUP (the PORTALS SETUP page, green while portals are on), DOMES (VISUALS > PANO, 'DOMES: ON' green while the dome shows), SKYDOMES (VISUALS > SKYDOME). 20 buttons: landscape 5 x 4; portrait rows now shrink to fit the screen (the list ran off the bottom). Checked in the pane both ways.
 - sw.js v393. No Node restart.
+
+## #929 Landscape-only tablet; DOME LIGHT and DOME 2D / 3D on VISUALS > PANO (owner, 1 Dec)
+- Owner never uses the tablet in portrait: tabletDir() now always returns 'up', so the screen and the PREVIEW lid stay landscape whatever way the tablet is held. The portrait drawing code is left in the pages but can no longer be reached.
+- VISUALS > PANO, first slider row: TURN / EXPOSURE / GAMMA narrowed to quarter width; the fourth quarter holds DOME LIGHT: ON / OFF and DOME 2D / 3D (same settings and handlers as PORTALS SETUP, which keeps its copies).
+- Checked in the PC pane (landscape PANO page, labels fit). sw.js v394. No Node restart. Backup backups/pre929/.
