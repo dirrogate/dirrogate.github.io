@@ -3835,3 +3835,7 @@ Both BEAT 1 buttons are gone for good (owner: not coming back; deck B's slot is 
 
 ## #930 No depth buffer on DIRRODJ CAM push-ins (owner, 1 Dec)
 - Owner: the black shading on the CYBERDIRRO PLATE face shows only while DIRRODJ CAM punches in / out, never on the wide shot. stream.js _layerFrame: needD = false, so the SHOWTIME! layer never renders into the depth-textured target (ly.rtD) and the look pass gets no depth. Cost: no depth-based rack-focus blur on the push-ins (the MIAMI grade and vignette stay). Backup backups/pre930/. sw.js v395. No Node restart.
+
+## #931 4:3 video panoramas = vertically squeezed over-under 3D 360 (owner, 1 Dec)
+- Owner's 5760 x 4320 over-under 3D 360 video played on the dome as one squashed picture with both eyes stacked: detectLayout only knew 1:1 / 4:1 / 2:1. New skybox.js detectVideoLayout(): a 4:3 video (aspect 1.25-1.42) is 'ou', each 8:3 eye stretched back over the full sphere by the dome (leftEyeCanvas already outputs 2:1 for the lighting copy). Video panos only (useSkyVideo and the PANO LIST crossfade pass vid = true to skyLayoutFor); a 4:3 still stays a plain picture. Pano type in Settings still overrides. The phone's virtual set (vset.js) not changed.
+- Stereo shows with DOME 3D on (VISUALS > PANO); DOME 2D shows the left eye. Syntax checked only. sw.js v396. No Node restart. Backup backups/pre931/.

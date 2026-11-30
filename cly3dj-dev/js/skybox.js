@@ -221,6 +221,9 @@ export function detectLayout(w, h) {
   if (a > 1.8 && a < 2.2) return 'mono';
   return null;
 }
+// #931 videos only: 4:3 (e.g. 5760 x 4320) = over-under 3D 360 with each eye squeezed vertically to 8:3; the dome stretches
+// each eye back over the full sphere. Not for stills (a 4:3 photo is far more likely a plain picture).
+export function detectVideoLayout(w, h) { const a = w / h; return a > 1.25 && a < 1.42 ? 'ou' : detectLayout(w, h); }
 // [left eye, right eye] as `so` vectors. Top of the texture is v = 1 (flipY).
 function halves(layout, swap) {
   const full = [1, 0, 1, 0];

@@ -53,7 +53,7 @@ import { makeRgbdGrab } from './rgbdgrab.js';   // #520 GRAB RGB-D for DirroComi
 import * as store from './storage.js';
 import * as loopDb from './loopbank.js';   // #470 loop slots and banks in private storage
 import { EnvLight } from './env.js';
-import { Skybox, detectLayout, leftEyeCanvas, brightestDir, savePano, loadPano, openPanoVideo, closePanoVideo } from './skybox.js';
+import { Skybox, detectLayout, detectVideoLayout, leftEyeCanvas, brightestDir, savePano, loadPano, openPanoVideo, closePanoVideo } from './skybox.js';
 import { SkyDome, SKY_WORLDS, SKY_CYCLES, SKY_GRADES, SKY_GROUNDS, SKY_SPEEDS } from './skydome.js';
 import { SkyTraffic } from './traffic.js';
 import * as media from './medialib.js';
@@ -12502,10 +12502,10 @@ async function applyEnv() {
 // #821 EAC (YouTube 3x2 equi-angular cubemap): a name with 'eac' / 'snapyt', or Pano type EAC; drawn as one mono picture, the dome shader unfolds it
 function isEacName(n) { return /(^|[^a-z])eac|snapyt/i.test(n || ''); }   // 'eac' starting a word (_eac, -eac, EAC360; not beach / peace), or a snapyt download (#822)
 function wantEac() { const t = settings.skyType; return t === 'eac' || (t === 'auto' && isEacName(settings.skyFile)); }
-function skyLayoutFor(w, h) {
+function skyLayoutFor(w, h, vid = false) {   // #931 vid: a video pano (4:3 = squeezed over-under 3D)
   const t = settings.skyType;
   if (t === 'eac' || (t === 'auto' && isEacName(settings.skyFile))) return { layout: 'mono', swap: false };   // #821
-  if (t === 'auto') { const l = detectLayout(w, h); return l ? { layout: l, swap: false } : null; }
+  if (t === 'auto') { const l = vid ? detectVideoLayout(w, h) : detectLayout(w, h); return l ? { layout: l, swap: false } : null; }
   return { layout: t.replace('-swap', ''), swap: t.endsWith('-swap') };
 }
 // Use a picked (or stored) image file: the lighting copy (left eye, <= 2048 wide) and, for panoramas, the full-size sky.
@@ -12583,7 +12583,7 @@ async function blendToPano(folder, name, durSec = 7.5) {
     if (folder === 'Video pano') {
       const { video, snap } = await openPanoVideo(f);
       skyVid = video; video._vname = f.name;
-      const L = skyLayoutFor(video.videoWidth, video.videoHeight) || { layout: 'mono', swap: false };
+      const L = skyLayoutFor(video.videoWidth, video.videoHeight, true) || { layout: 'mono', swap: false };
       const c = leftEyeCanvas(snap, L.layout, L.swap, 2048);
       try { localStorage.setItem('vire.envimage', c.toDataURL('image/jpeg', 0.85)); } catch {}
       envLight.setImage(c); skyKeyLight = brightestDir(c); skyAvg = panoAvg(c);
@@ -12632,7 +12632,7 @@ async function useSkyMedia(folder, name) {
 async function useSkyVideo(f) {
   closeSkyVideo(); skyFactory = false;   // #538
   const { video, snap } = await openPanoVideo(f); skyVid = video; video._vname = f.name;   // #832
-  const L = skyLayoutFor(video.videoWidth, video.videoHeight) || { layout: 'mono', swap: false };
+  const L = skyLayoutFor(video.videoWidth, video.videoHeight, true) || { layout: 'mono', swap: false };
   const c = leftEyeCanvas(snap, L.layout, L.swap, 2048);
   try { localStorage.setItem('vire.envimage', c.toDataURL('image/jpeg', 0.85)); } catch {}
   envLight.setImage(c); skyKeyLight = brightestDir(c); skyAvg = panoAvg(c);
