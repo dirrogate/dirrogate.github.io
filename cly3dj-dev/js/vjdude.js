@@ -241,7 +241,7 @@ export class VJDude {
   plAdd(s, b, a = 'gopro1') { const c = plCue({ s, b: clamp(b, 0, this.barsIn(s) - 1), a, v: PL_VALS[a][0] }); this.custom.cues.push(c); this._edited(); return c; }
   plRename(n) { if (this.custom) { this.custom.name = String(n || '').trim().slice(0, 32) || this.custom.name; this.save(); this.pDirty = true; } }
   plCueLabel(c) { return this.cueLabel(c); }
-  playlistObj() { return { app: 'DirroDJ', kind: 'dirrovjdude-playlist', v: 1, name: this.custom ? this.custom.name : 'DEALT MIX ' + this.seed, saved: new Date().toISOString(), bpms: { ...this.bpms },
+  playlistObj() { return { app: 'DirroDJ', kind: 'dirrovjdude-playlist', v: 1, name: this.custom ? this.custom.name : "VJDUDE'S MIX " + this.seed, saved: new Date().toISOString(), bpms: { ...this.bpms },
     cues: (this.custom ? this.custom.cues : []).map(c => ({ s: c.s, b: c.b, a: c.a, v: c.v })) }; }
   loadPlaylist(j) {   // a playlist object (slot or file): replaces what he follows; returns the number of cues kept
     if (!j || !Array.isArray(j.cues)) return 0;
@@ -714,7 +714,7 @@ export class VJDude {
     g.fillStyle = 'rgba(6,26,42,0.55)'; this._rr(g, 4, 4, W - 8, H - 8, 26); g.fill();
     g.strokeStyle = 'rgba(80,220,255,0.9)'; g.lineWidth = 4; this._rr(g, 4, 4, W - 8, H - 8, 26); g.stroke();
     g.fillStyle = '#7fe9ff'; g.font = '700 34px system-ui, sans-serif'; g.fillText('DIRROVJDUDE', 30, 52);
-    { let nm = this.custom ? '▶ ' + this.custom.name : 'DEALT MIX'; g.font = '600 17px system-ui, sans-serif'; g.fillStyle = this.custom ? '#ffd65a' : 'rgba(160,230,255,0.6)'; while (nm.length > 4 && g.measureText(nm).width > 330) nm = nm.slice(0, -2); g.fillText(nm, 30, 80); }   // #914
+    { let nm = this.custom ? '▶ ' + this.custom.name : "VJDUDE'S MIX"; g.font = '600 17px system-ui, sans-serif'; g.fillStyle = this.custom ? '#ffd65a' : 'rgba(160,230,255,0.6)'; while (nm.length > 4 && g.measureText(nm).width > 330) nm = nm.slice(0, -2); g.fillText(nm, 30, 80); }   // #914
     const cur = this.secNow;
     SECTIONS.forEach((k, i) => this._btn(g, 380 + i * 205, 24, 195, 54, SEC_NAME[k], cur === k, 'sec:' + k));
     g.font = '600 24px system-ui, sans-serif'; g.textAlign = 'right'; g.fillStyle = 'rgba(160,230,255,0.85)';

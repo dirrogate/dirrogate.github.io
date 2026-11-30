@@ -10,7 +10,8 @@
 //    to the saved copies for OFFLINE_HOLD (and refreshes them in the background).
 // Songs and videos are never cached here: streamed songs (/vire-music/, range requests) go straight to the
 // network, and songs imported on the headset live in the app's own storage (OPFS).
-const CACHE = 'vire-app-v380';   // #914 DUDE PLAYLIST (hand-built playlists, 6 slots, files), his FOCUS / EXPOSURE sliders back
+const CACHE = 'vire-app-v381';   // #915 DEALT MIX renamed VJDUDE'S MIX
+// was: const CACHE = 'vire-app-v380';   // #914 DUDE PLAYLIST (hand-built playlists, 6 slots, files), his FOCUS / EXPOSURE sliders back
 // was: const CACHE = 'vire-app-v379';   // #913 SHOWTIME! LAYER 960 / 1280 setting
 // was: const CACHE = 'vire-app-v378';   // #912 CAM LOOKS (MIAMI, DIRRODJ CAM rack focus), CYCLOWALL always behind the DJ
 // was: const CACHE = 'vire-app-v377';   // #911 DirroVJdude: no dome-turn cues

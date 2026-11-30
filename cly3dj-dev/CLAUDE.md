@@ -3762,3 +3762,6 @@ Both BEAT 1 buttons are gone for good (owner: not coming back; deck B's slot is 
 - Tablet SETUP > DUDE PLAYLIST (page 'dudepl', both orientations): part tabs, the part's cues by bar (▶ = his next; tap a picked cue again = he jumps there), ‹ ›; EDIT THIS MIX copies the dealt mix into a playlist; then −4 / −1 / +1 / +4 BAR, ACTION ⟳, VALUE ⟳, DELETE (two taps), + ADD CUE (8 bars after the picked one); SLOT 1-6 ⟳ / SAVE (two taps to replace) / LOAD ('vire.vjPlaylists'); NAME…; FILE → DOWNLOADS (in VR: a SAVE PLAYLIST button on the 2D page after leaving VR); BACK TO A DEALT MIX. 2D page: Load DirroVJdude playlist… (next to Load moves). File: { app: 'DirroDJ', kind: 'dirrovjdude-playlist', v: 1, name, bpms, cues }.
 - Checked in the PC pane (localhost:8000): edit, move, action, value, add / delete, slot save / load, dealt again; page drawn landscape and portrait; panel draws FOCUS / EXPOSURE / T-bar again. Test slot cleared. Not tried on the Quest.
 - sw.js v380. No Node restart. Backup backups/pre913/ (vjdude.js, main.js, index.html as before #914).
+
+## #915 'DEALT MIX' is called VJDUDE'S MIX (owner, 30 Nov)
+- Tablet DUDE PLAYLIST page (status line, BACK TO VJDUDE'S MIX, toast), his panel's label and the playlist file's default name. Code names (useDealt, seed) unchanged. sw.js v381. No Node restart.

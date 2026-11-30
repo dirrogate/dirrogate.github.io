@@ -7981,7 +7981,7 @@ function drawDudePlPage(T) {
   DUDE_SECTIONS.forEach((k, i) => btn(L + i * (tw + 4), y0, tw, 28, DUDE_SEC_NAME[k], dpl.s === i, () => { dpl.s = i; dpl.page = 0; dpl.sel = null; drawMixScreen(); }, false, fs));
   g.textAlign = 'left'; g.textBaseline = 'middle'; g.font = '600 14px system-ui';
   g.fillStyle = cu ? '#ffd65a' : '#8c96a8';
-  const st = (cu ? 'PLAYING: ' + cu.name : 'DEALT MIX · read-only, tap EDIT THIS MIX') + ` · ${V.bpms[sec]} BPM · ${list.length} cues`;
+  const st = (cu ? 'PLAYING: ' + cu.name : "VJDUDE'S MIX · read-only, tap EDIT THIS MIX") + ` · ${V.bpms[sec]} BPM · ${list.length} cues`;
   if (P) g.fillText(st.slice(0, 44), L + 2, y0 + 44); else g.fillText(st.slice(0, 50), L + 3 * (tw + 4) + 6, y0 + 14);
   g.textBaseline = 'alphabetic';
   // cue list
@@ -8024,7 +8024,7 @@ function drawDudePlPage(T) {
   { const w = (rw - gap) / 2;
     btn(rx, row(4), w, bh, 'NAME…', false, cu ? () => openKbd('PLAYLIST NAME', cu.name, false, 32, t => V.plRename(t), 'dudepl') : null, !cu, fs);
     btn(rx + w + gap, row(4), w, bh, 'FILE → DOWNLOADS', false, cu ? () => { if (renderer.xr.isPresenting) { dplFileWant = true; toast('Leave VR: a SAVE PLAYLIST button appears on the page', 3500); } else dplDownload(); } : null, !cu, fs - 1);
-    btn(rx, row(5), rw, bh, cu ? 'BACK TO A DEALT MIX' : 'EDIT THIS MIX', !cu, () => { if (cu) { V.useDealt(); toast('DirroVJdude follows a dealt mix again (your playlist stays in its slot if you saved it)', 3000); } else { V.editStart(); toast('Now a playlist you can change: pick a cue, then move it, change it or delete it', 3500); } dpl.sel = null; drawMixScreen(); }, false, fs); }
+    btn(rx, row(5), rw, bh, cu ? "BACK TO VJDUDE'S MIX" : 'EDIT THIS MIX', !cu, () => { if (cu) { V.useDealt(); toast('DirroVJdude follows his own mix again (your playlist stays in its slot if you saved it)', 3000); } else { V.editStart(); toast('Now a playlist you can change: pick a cue, then move it, change it or delete it', 3500); } dpl.sel = null; drawMixScreen(); }, false, fs); }
 }
 function drawPanoListPage(T) {
   const { g, W, H, P, L, R, btn, head, note } = T;
