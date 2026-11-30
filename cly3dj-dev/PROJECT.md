@@ -1,6 +1,6 @@
 # DirroDJ (formerly Cly3DJ): project overview
 
-Updated 30 Nov 2026 (decision log up to #910 in `ViRe_Custom/CLAUDE.md`; #530–#537, #606, #787–#809, #837–#871 were added by Gemini_NEON sessions). Written so a new Claude session (for example on Claude cloud) can pick the project up from here: read this file, then the newest entries at the bottom of `CLAUDE.md`.
+Updated 1 Dec 2026 (decision log up to #932 in `ViRe_Custom/CLAUDE.md`; #530–#537, #606, #787–#809, #837–#871 were added by Gemini_NEON sessions). Written so a new Claude session (for example on Claude cloud) can pick the project up from here: read this file, then the newest entries at the bottom of `CLAUDE.md`.
 
 DirroDJ (renamed from Cly3DJ on 25 Oct 2026, #463; the dev folder keeps the name `cly3dj-dev`, code and storage keys stay `vire`) is a two-deck vinyl DJ setup for the Meta Quest 3, running in the browser (WebXR). It keeps the old-school vinyl workflow and adds modern help, but never a flat-out auto sync. It started from Vinyl Reality Lite as a visual reference; it is our own app, built with three.js, and copies nothing from Vinyl Reality.
 
@@ -264,6 +264,21 @@ A Samsung M33 (S22 / S24 planned) films the DJ with the virtual gear composited 
 - **REC MASTER takes (#637, #796):** the TAKES key (left of REC MASTER on the main page) lists the last 3 WAVs and GOPRO 2 MP4s kept in the browser's storage; after leaving VR a big SAVE n RECORDINGS TO DOWNLOADS button on the 2D page does the download (a tap = a gesture the Quest Browser honours). Files land in the Quest's Download folder (Files app > Downloads; PC over USB: Internal shared storage\Download; MTP may need a replug to list new files).
 - **ACID micro-cassette deck (#631 to #636):** 3D six-spline transport heads in black plastic: short at the plate's spindles with the well empty, they glide under the cassette's hub holes and extrude through its white gear wheels when a tape is in, turning with the sequencer and the finger. CASSETTE TRAY key (tap = tray, hold = eject, no trigger needed) moved under the plate line in the PATTERN CLEAR / RUN-STOP column; PLAY/STOP, LOCK, SAVE spread down the well.
 - **Tablet sliders (#629, #630):** sliders move only while the trigger is held (touch then squeeze works); buttons that need a release (TRAY) are exempt (#633).
+
+## Status (1 Dec)
+
+- **Release:** everything from #911 to #932 is in `cly3dj-dev` only (sw.js `vire-app-v397`), waiting for the owner's push and a go before `cly3dj`.
+- **Tablet is landscape only (#929):** `tabletDir()` always returns 'up'; the screen and the PREVIEW lid never turn to portrait. Portrait drawing code is still in the pages but unreachable; don't add portrait layouts to new pages.
+- **DirroVJdude (#911 to #915):** no dome-turn cues, CAM LOOKS (MIAMI grade, DIRRODJ CAM hand-held), CYCLOWALL always behind the DJ, DUDE PLAYLIST (hand-built, 6 slots), VJDUDE'S MIX, SHOWTIME! LAYER 960 x 540 / 1280 x 720 (#913).
+- **DIRRODJ CAM (#917 to #924, #927, #930):** DirroDj📹 merged into DIRRODJ CAM, which starts there and pushes in on the DJ's face and hands. The wide shot is focused on the head and decks and stays sharp. VJ Dude's FOCUS slider is now CIRCLE OF ISOLATION (the owner's own term), which sets how soft the background goes on a push-in. #930: no depth buffer at all on the push-ins any more (black shading on the CYBERDIRRO PLATE face during punch in / out), so the push-ins lose the depth blur; MIAMI grade, vignette, Black Pro-Mist, grain and corner CA still apply.
+- **Tablet PREVIEW labels (#922):** no REHEARSAL badge; SHOWTIME! and the current camera in small type under the logo.
+- **RECORD MAKER BPM (#925):** BPM… on the NAME row writes TBPM into the song's ID3 (headset songs in OPFS; PC songs through `POST /vire/api/id3bpm` on the test server, which needs a restart for it). New `js/id3write.js`.
+- **Crate (#926):** a search result pops up from its sleeve in the headset (a row tap only selects there); GRIP on the middle of a sleeve lifts it out with the fingertip ball.
+- **SETUP shortcuts (#928):** PORTALS SETUP, DOMES (VISUALS > PANO), SKYDOMES.
+- **PANO page (#929):** DOME LIGHT: ON / OFF and DOME 2D / 3D beside GAMMA (copies still in PORTALS SETUP).
+- **4:3 video panos (#931):** a 4:3 video (e.g. 5760 x 4320) is read as over-under 3D 360 with each eye squeezed vertically; the dome stretches it back. Videos only; DOME 3D shows it in stereo. Quest Browser decodes above 4K only in H.265 / AV1.
+- **Placement laser (#932):** B laser + GRIP also carries the flight case (any height, TRAY included, with the gear on it), the record crate, the Twitch chat panel (while on) and the tablet remote (docks within 8 cm of its slot).
+- **Not yet tried on the Quest:** #925 to #932.
 
 ## Status (22 Nov)
 
