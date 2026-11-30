@@ -646,7 +646,7 @@ export function demoPose(rig, gear, t) {
 // The DJ CAM: renders the stage (with the avatar) from the active GoPro angle into a 16:9 texture
 export const CAM_PRESETS = {
   // #530 gemini_argon_: FRONT and FADERS removed; only the two movable GoPro angles remain here
-  gopro: { label: 'GOPRO', fov: 46 }, gopro2: { label: 'GOPRO2', fov: 62 },
+  gopro: { label: 'GOPRO', fov: 46 }, gopro2: { label: 'GOPRO2', fov: 62 }, cabin: { label: 'DIRRODJ CAM', fov: 46 },   // #908 the whole cabin from the front
 };
 export class DjCam {
   constructor(renderer, rig) {
@@ -665,10 +665,17 @@ export class DjCam {
     const now = performance.now(), k = this.zT ? Math.min(1, (now - this.zT) / 2000) : 1; this.zT = now;
     this.zs = this.zs == null ? dj.z : this.zs + (dj.z - this.zs) * k;
     const m = gear.mixer, top = gear.top, z = this.zs;
-    const P = {
+    let P = {
       gopro: [[m.x, top + 0.3, m.z - 0.55], [m.x, top + 0.36, z]],
       gopro2: [[m.x, top + 1.4, m.z], [m.x, top, m.z]],
     }[this.preset] || [[m.x, top + 0.3, m.z - 0.55], [m.x, top + 0.36, z]];
+    if (this.preset === 'cabin') {   // #908 DIRRODJ CAM: the whole cabin from the audience side, framed to hold the holoscroller (3.4 m), the DJ, the dude and the decks
+      const f = this.fit || {}, sy = f.y != null ? f.y : 1.15, sz = m.z - (f.out != null ? f.out : 0.5), hw = Math.max(1.85, (f.w || 3.4) / 2 + 0.15);
+      const lo = Math.min(0.25, sy - 0.3), hi = Math.max(2.05, sy + 0.35), cy = (lo + hi) / 2, cx = m.x + (f.dx || -0.12);
+      const asp = this.cam.aspect || 16 / 9, tv = Math.tan(23 * Math.PI / 180), dW = hw / (tv * asp), dH = (hi - lo) / 2 / tv - 1.1;
+      const d = Math.max(dW, dH, 1.6);
+      P[0] = [cx, cy + 0.05, sz - d]; P[1] = [cx, cy - 0.02, m.z];
+    }
     this.cam.position.set(P[0][0], P[0][1], P[0][2]);
     this.cam.updateMatrixWorld();
     this.cam.lookAt(this.rig.localToWorld(new THREE.Vector3(...P[1])));

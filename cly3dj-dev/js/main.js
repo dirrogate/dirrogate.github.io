@@ -2369,7 +2369,7 @@ function propHides(hide, O, ownCam) {   // #372 the object toggles (OBJECTS page
   for (const gp of [gopro, gopro2]) if (gp && (!O.gopro || (ownCam && gp.on))) hide(gp.obj);   // a prop other cameras film; hidden only from its own camera
   if (chatPanel && !O.panel) hide(chatPanel.obj);   // #377 two objects, two toggles
   if (chalkboard && !O.chalk) hide(chalkboard.obj);
-  if (!O.scroll) { hide(scroller.mesh); if (holoScr) hide(holoScr.obj); }
+  if (!O.scroll) { hide(scroller.mesh); if (holoScr) { hide(holoScr.obj); hide(holoScr.wallStrip); } }
   if (!O.gear) {
     hide(deckGroups[0]); hide(deckGroups[1]);
     if (deckInst) for (const p of deckInst.pairs) hide(p.im);
@@ -9776,6 +9776,7 @@ function drawToolsPage() {
       ['CAMERA', [
         ['GOPRO 1', gpOut('gopro'), () => { toShow(); goproPick('gopro'); drawMixScreen(); }, !gopro, gopro ? () => goproReset('gopro') : null],
         ['GOPRO 2', gpOut('gopro2'), () => { toShow(); goproPick('gopro2'); drawMixScreen(); }, !gopro2, gopro2 ? () => goproReset('gopro2') : null],
+        ['DIRRODJ CAM', !hs && !card && S.source === 'show' && djSet.preset === 'cabin', () => { toShow(); setDjPreset('cabin'); drawMixScreen(); }, !djcam],   // #908 the whole cabin from the front, holoscroller in frame
         [(() => { const ga = gpActive(); return ga && !hs ? GOPRO_ZOOMS[ga.zoom].label : 'ZOOM'; })(), false, () => { const ga = gpActive(); if (ga) { ga.nextZoom(); drawMixScreen(); } }, !gpActive() || hs],
         ['HEADSET CAM', hs, () => { if (S.stu.on && S.stu.mode !== 'show') S.setStudio('mode', 'show'); S.setSource('headset'); drawMixScreen(); }, false, () => setTools('streamfit')],
         ['CARD ⁺¹', card, () => { S.setSource('card'); setTools('card'); }, false]]],
@@ -11780,7 +11781,7 @@ function frameBody() {
   stepSay();
   if (vjdude) vjdude.tick(dt, xr && xr.tips && renderer.xr.isPresenting ? xr.tips() : [], renderer.xr.isPresenting, dudeMimic());   // #884 #887 mimic
   if (vjdude && vjdude.on && streamer && streamer.stuLink && performance.now() - deskRemote.watchT > 2500) { deskRemote.watchT = performance.now(); streamer.stuLink.ctl({ k: 'qdesk', act: 'watch' }); }   // #886 keep the desk's T-bar coming for his panel
-  if (holoScr) holoScr.tick(dt, scroller, beat ? beat.pulse || 0 : 0);   // #886
+  if (holoScr) holoScr.tick(dt, scroller, beat ? beat.pulse || 0 : 0, facetWall);   // #886 #908 also on the CYCLOWALL
   for (const lb of milkLabels()) lb.tick();   // #394 label ink: upload / save
   stepPlJump(dt);   // #394 playlist records jumping into a milk crate
   stepScrDir();    // #198 portrait menu
@@ -12031,7 +12032,7 @@ function stepDjCam(dt) {
   if (avatar && avatar.setVrTemples) avatar.setVrTemples(!!(eyewear && eyewear.style === 'vr' && eyewear.worn), dt);   // #810 arms under the beanie
   const dj = rig.worldToLocal(pose.head.p.clone()); djLastRig = dj.clone();   // #731
   const gcam = gpActive(), dcut = gcam && vjdude ? vjdude.cutPose() : null;   // #887 the dude's cut wins while he works
-  if (dcut) dudeCutToDjcam(dcut); else if (gcam) goproToDjcam(gcam); else djcam.aimAt(gear, dj);   // #337 the GoPro, when it is out, is the camera
+  if (dcut) dudeCutToDjcam(dcut); else if (gcam) goproToDjcam(gcam); else { djcam.fit = { y: holoScr ? holoScr.y : 1.15, out: 0.5, w: 3.4 }; djcam.aimAt(gear, dj); }   // #908 fit for DIRRODJ CAM   // #337 the GoPro, when it is out, is the camera
   const gp2Live = !!(gopro2 && gopro2.on);
   const gp2Rec = !!(goproRec && goproRec.on);
   if (gp2Rec && !gp2Live) goproRec.stop();   // auto-stop recording if GOPRO 2 is hidden/switched away
@@ -12185,7 +12186,7 @@ const xr = CAMERA_ROLE ? null : setupXR({   // #161: the phone has no hands or c
   renderer, scene, crateRig, crate, mixer, decks, MOVABLE, saveLayout, mixVal, heldPitch, sleeveMap, crateState,
   stage, cases, resizeCase, deckGroups, clampStack, settleStack, gearLocked, gearLockMsg, snapYaw: isDeckKey, mixFeel: () => MIXFEEL, targetLightOn: () => !!settings.targetLight,   // #605   // #378
   REC, DECK, CRATE, ARM,
-  castRay, interactive, pointerDown, pointerMove, pointerUp, tabletGrab, tabletHold, tabletRelease, tabletScale, saveTablet, scrDir: () => scrDir, gopro, get props() { return [gopro, gopro2, eyewear, laser, ...(boardTools ? boardTools.props() : []), chatPanel, chalkboard, vjdude, ...(portals ? portals.active() : []), facetWall, ...(fx ? fx.props() : []), ...(mprops ? mprops.props() : [])].filter(Boolean); },   // #806 + eyewear; #379 + FLOAT balls, WATER   // #337 #340 #345 #346 (every portal frame that is out)
+  castRay, interactive, pointerDown, pointerMove, pointerUp, tabletGrab, tabletHold, tabletRelease, tabletScale, saveTablet, scrDir: () => scrDir, gopro, get props() { return [gopro, gopro2, eyewear, laser, ...(boardTools ? boardTools.props() : []), chatPanel, chalkboard, vjdude, holoScr, ...(portals ? portals.active() : []), facetWall, ...(fx ? fx.props() : []), ...(mprops ? mprops.props() : [])].filter(Boolean); },   // #806 + eyewear; #379 + FLOAT balls, WATER   // #337 #340 #345 #346 (every portal frame that is out)
   setMix, pressControl, setPitch, setPower, pitchFromLocalZ, sliderFromLocal, setLastTouched: i => { lastTouched = i; },
   trayScreen: () => (acidTray.open ? pvScreen : null), trayPress, trayDrag, trayRelease,   // #619
   reelAt: acidReelAt, reelTurn: acidReelTurn, reelEnd: () => acidNudge(0), cassGrab, cassRelease,   // #621
@@ -12225,7 +12226,7 @@ const xr = CAMERA_ROLE ? null : setupXR({   // #161: the phone has no hands or c
   },
   // #884 SAY: right GRIP held in empty air (no grab) and let go = open the dude's draft (inside the squeezeend event: a user gesture)
   sayArm: on => { if (vjdude) vjdude.setArm(!!on); },
-  sayOpen: () => sayOpen(),
+  sayOpen: () => sayOpen(), vjdude,
   // #881 A on the right controller: HEADSET CAM on the output / off again (back to the camera it replaced). Was the #404 GoPro summon.
   onA: () => hcamToggle(),   // #881 / #886 HEADSET CAM on the output, and back
 
@@ -12872,7 +12873,7 @@ async function applySpect() {
             say: t => spect && spect.cxSay(t), sendFile: (b, n) => spect.sendCx(b, n), toast });
           rgbd.start(m); return;
         }
-        if (!streamer || !streamer.vjAllowed || !m.t) return; const c = cleanText(String(m.t), 120); if (c.trim()) { scroller.start(c); toast('DirroVJ: on the sine scroller', 1500); }
+        if (!streamer || !streamer.vjAllowed || !m.t) return; const c = cleanText(String(m.t), 120); if (c.trim()) { scroller.start(c); toast('DirroVJ: on the holoscroller', 1500); }
       },
       getSleeves: () => sleeves.filter(s => !s.gone).map(s => { const t = s.rec.sides.A || s.rec.sides.B; return { sl: s, key: t ? coverKey(t) : '', title: s.rec.title || '', artist: s.rec.artist || '', size: s.rec.size === 7 ? 7 : 12 }; }),   // #503 sleeves out of the crate, mirrored
       getAv: phoneRobotState,   // #278

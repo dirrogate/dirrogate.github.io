@@ -128,7 +128,7 @@ export class GoPro {
 
     // Front mirrored selfie preview screen (-Z face, exact Blender SCREEN_SELFIE placement)
     this.frontVfMat = null;
-    if (this.selfie) {
+    {   // #908 both GoPros get the front selfie screen (was GOPRO 2 only)
       this.frontVfMat = new THREE.ShaderMaterial({
         uniforms: { map: { value: null }, hdr: { value: 0 }, flip: { value: 0 }, mirror: { value: 1 }, on: { value: 0 }, rec: { value: 0 } },
         vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',

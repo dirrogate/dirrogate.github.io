@@ -122,9 +122,10 @@ export class VJDude {
     this.dtex = new THREE.CanvasTexture(c); this.dtex.colorSpace = THREE.SRGBColorSpace;
     const m = new THREE.MeshBasicMaterial({ map: this.dtex, transparent: true, depthWrite: false, depthTest: false, side: THREE.DoubleSide, toneMapped: false });
     this.card = new THREE.Mesh(new THREE.PlaneGeometry(DRAFT.w, DRAFT.h), m);
-    this.card.position.set(PANEL.w / 2 + DRAFT.w / 2 + 0.03, -0.05, 0.03); this.card.renderOrder = 8;
+    // #908 (owner: out of reach) the draft card hangs beside the dude on the DJ's side, about 0.55 m from the DJ, facing him
+    this.card.position.set(0.62, 1.22, 0.06); this.card.rotation.set(-0.12, Math.PI / 2, 0, 'YXZ'); this.card.renderOrder = 8;
     this.card.layers.set(USER_LAYER); this.card.visible = false; this.card.name = 'vjdudeDraft';
-    this.panel.add(this.card);
+    this.obj.add(this.card);
     this.dDirty = true; this.btns = [];
   }
   _buildDot() {
@@ -555,7 +556,7 @@ export class VJDude {
           if (Math.abs(l.z) < best) { best = Math.abs(l.z); dotP = [l.x, l.y, l.z]; }
           const b = this.btns.find(b => px >= b.x && px <= b.x + b.w && py >= b.y && py <= b.y + b.h);
           if (b && l.z < 0.04) hov = b.id;
-          if (b && l.z < 0.006 && !this.armed.get(key)) { this.armed.set(key, true); this._press(b.id); }
+          if (b && l.z < 0.014 && !this.armed.get(key)) { this.armed.set(key, true); this._press(b.id); }   // #908 1.4 cm: a fingertip stopping at the card counts (6 mm was rarely reached)
           if (!b || l.z > 0.03) this.armed.set(key, false);
           continue;
         }
@@ -628,6 +629,20 @@ export class VJDude {
     const v = id === 'tbar' ? k : A.min + (A.max - A.min) * k;
     const now = performance.now(); if (this._slideT && now - this._slideT < 90) return; this._slideT = now;
     this._fire(id, v);
+  }
+  // #908 a controller trigger aimed at the draft card from anywhere presses the button under the ray
+  rayPress(ray) {
+    if (!this.card.visible || !this.obj.visible) return false;
+    this.card.updateMatrixWorld();
+    const n = new THREE.Vector3(0, 0, 1).applyQuaternion(this.card.getWorldQuaternion(new THREE.Quaternion()));
+    const c = this.card.getWorldPosition(new THREE.Vector3()), dn = ray.direction.dot(n);
+    if (Math.abs(dn) < 1e-4) return false;
+    const t = c.clone().sub(ray.origin).dot(n) / dn; if (t < 0 || t > 8) return false;
+    const P = ray.origin.clone().addScaledVector(ray.direction, t), l = this.card.worldToLocal(P);
+    const px = (l.x / DRAFT.w + 0.5) * DRAFT.cw, py = (0.5 - l.y / DRAFT.h) * DRAFT.ch;
+    const b = this.btns.find(b => px >= b.x && px <= b.x + b.w && py >= b.y && py <= b.y + b.h);
+    if (!b) return false;
+    this.hover = b.id; this.dDirty = true; this._press(b.id); return true;
   }
   _press(id) {
     if (id === 'send') { const t = this.draft.trim(); if (!t) return; this.clearDraft(); this.onSend && this.onSend(t); }

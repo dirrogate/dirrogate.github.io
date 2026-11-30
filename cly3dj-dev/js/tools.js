@@ -115,7 +115,7 @@ export class Scroller {
   }
   save() { try { localStorage.setItem('vire.scroller', JSON.stringify({ text: this.text, wave: this.wave, speed: this.speed, yPos: this.yPos })); } catch {} }
   setYPos(v) { this.yPos = Math.max(0, Math.min(1, +v || 0)); this.mesh.position.y = 0.65 + this.yPos * 2.1; this.save(); }
-  start(text) { if (text != null) this.text = text; this.save(); this.on = true; this.x = this.canvas.width; this.mesh.visible = true; }
+  start(text) { if (text != null) this.text = text; this.save(); this.on = true; this.x = this.canvas.width; this.mesh.visible = false; }   // #908 the sine scroller is retired: its text runs on the holoscroller
   stop() { this.on = false; this.mesh.visible = false; }
   tick(dt) {
     if (!this.on) return;

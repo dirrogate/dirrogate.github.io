@@ -376,6 +376,7 @@ export class CyberCinematics {
     this.barPhase = 0;       // continuous musical bar counter
     this.lastMacroDof = 0;   // computed 0..1 from GoPro distance to booth
     this._gpPass = new CinePass();
+    this._showPass = new CinePass();   // #908 SHOWTIME! layer has its own pass: sharing _gpPass made the GoPro screens show the stream frame every other frame (and re-made the targets when the sizes differed)
     this._hcPass = new CinePass();
     this._tint = new THREE.Color(1, 1, 1);
     this._colA = new THREE.Color();
@@ -625,9 +626,10 @@ export class CyberCinematics {
     });
   }
 
-  processGoProRT(renderer, srcTex, w, h, hdr = true, flip = false) {
-    this.processGoPro(renderer, srcTex, w, h, hdr, flip);
-    return this._gpPass.lastRT;
+  processGoProRT(renderer, srcTex, w, h, hdr = true, flip = false) {   // #908 used by the SHOWTIME! layer: its own pass
+    const pass = this._gpPass; this._gpPass = this._showPass;
+    try { this.processGoPro(renderer, srcTex, w, h, hdr, flip); return this._showPass.lastRT; }
+    finally { this._gpPass = pass; }
   }
 
   // Process HEADSET CAM composited texture -> returns RT (or null when bypassed)

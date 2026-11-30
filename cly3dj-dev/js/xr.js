@@ -109,6 +109,7 @@ export function setupXR(ctx) {
     // (middle finger) still grabs and moves everything else. A grab ends only when its own button is let go.
     const down = btn => {
       st.held = st.held || {}; st.held[btn] = true;   // #291 button state as the events see it (the gamepad snapshot can lag a frame)
+      if (btn === 'trigger' && !st.isHand && ctx.vjdude && ctx.vjdude.rayPress) { syncRay(st); if (ctx.vjdude.rayPress(st.pointer.ray)) { buzz(st, 0.3, 15); return; } }   // #908 trigger aimed at the dude's draft card (laser or plain ray) presses SEND / DROP / the text box
       if (ctx.mprops && ctx.mprops.placer.active(st)) return;   // #479 the right controller is the placement laser: its trigger / grip are read there
       if (btn === 'trigger' && st.sayT0) { st.sayT0 = 0; if (ctx.sayArm) ctx.sayArm(false); }   // #887 grip + trigger = the dude's MIMIC gesture, never SAY
       if (btn === 'trigger' && ctx.calTap && ctx.calTap()) { buzz(st, 0.3, 15); return; }   // #829 RELEASE TIMING calibration: trigger taps with the clicks
