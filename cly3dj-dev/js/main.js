@@ -3680,14 +3680,14 @@ function sleeveGrabTest(P) {
     if (Math.abs(l.x) < sl.sz.H / 2 + 0.02 && Math.abs(l.y) < sl.sz.H / 2 + 0.02 && Math.abs(l.z) < 0.04) return { sl };
   }
   { const mh = milkSleeveHit(P); if (mh) return mh; }   // #398 a sleeve standing in a milk crate (its top edge)
-  if (!crateLidOpen() || !crateDisc.visible) return null;
-  const r = currentList()[crateState.sel]; if (!r || r.missing || sleeveOf(r)) return null;
+  if (!crateLidOpen()) return null;   /* #926 no longer needs the record riding out (it hides while finger-walking) */
+  const r = currentList()[crateState.sel]; if (!r || r.missing || sleeveOf(r) || copiesOut(r) >= COPIES || (held && held.rec === r)) return null;
   const pose = selectedSlotPose(); if (!pose) return null;
   const cl = crate.worldToLocal(P.clone());
   // #274 (owner): grab the selected sleeve anywhere up to 1.5 cm above its top edge and the sleeve comes out with the
   // record inside; only the part of the record riding out above that is the record on its own (step 4 in xr.js)
   const top = pose.p.y + sleeveDims(r).H / 2;
-  return Math.abs(cl.x) < sleeveDims(r).H / 2 + 0.02 && Math.abs(cl.z - pose.p.z) < 0.035 && cl.y > -0.01 && cl.y < top + 0.015 ? { crate: true } : null;   // #242 edges and lower corners too
+  return Math.abs(cl.x) < sleeveDims(r).H / 2 + 0.02 && Math.abs(cl.z - pose.p.z) < 0.055 && cl.y > -0.01 && cl.y < top + 0.015 ? { crate: true } : null;   // #926 5.5 cm either side (the touch point is the index fingertip now)   // #242 edges and lower corners too
 }
 function sleeveGrab(anchor, P) {
   const hit = P ? sleeveGrabTest(P) : { crate: true }; if (!hit) return false;
@@ -5549,7 +5549,7 @@ function crateScreenPress(uv) {
       return;   // a short tap on the selected one pulls it on release
     }
     crateHold = null;
-    if (idx === crateState.sel) pullSelected();
+    if (idx === crateState.sel) { if (!renderer.xr.isPresenting) pullSelected(); else layoutSleeves(); }   /* #926 in the headset a row tap only selects (the record pops up in its sleeve); take it with the grip */
     else if (idx < currentList().length) { crateState.sel = idx; drawCrateScreen(); layoutSleeves(); }
   }
 }
@@ -5558,7 +5558,7 @@ let crateHold = null, crateHoldSeq = 0, crateDel = null, crateMsg = null;
 const CDEL_W = 210;
 function crateScreenRelease() {
   const h = crateHold; crateHold = null;
-  if (h && h.pull) pullSelected();
+  if (h && h.pull && !renderer.xr.isPresenting) pullSelected();   // #926 headset: the grip takes it
 }
 function crateSay(text, ok, ms = 4000) {
   crateMsg = { text, ok, until: performance.now() + ms }; toast(text, ms); drawCrateScreen();
