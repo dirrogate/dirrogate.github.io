@@ -3680,3 +3680,8 @@ Both BEAT 1 buttons are gone for good (owner: not coming back; deck B's slot is 
 - VR glasses cut into CYBERDIRRO PLATE's nose: its glasses fit fwd 0.016 -> 0.021 (5 mm further out from the face). DIRRO REAL 3 unchanged.
 - Lower-lip check (GLB analysed in numpy, no renders): R3_SkinLow is double-sided; the lower lip covers about 2/3 of the lower teeth even at full jawOpen; 10 to 16 lower-teeth vertices poke through the inner lower lip and ~50 sit within 1.5 mm of it (z-fighting: the jaggy polygons). Fix to be done in Blender with the owner watching (#901).
 - Not seen on the Quest. sw.js v366. No Node restart. Backup backups/pre900/.
+
+## #901 CYBERDIRRO PLATE lower lip and teeth (owner, 30 Nov; done live in Blender with the owner)
+- blender/avatar_photo/cyberdirro_plate.blend (backup cyberdirro_plate_pre901.blend): lower teeth (the 2,511 vertices that move with jawOpen) 4 mm further back inside the mouth, in Basis and jawOpen. My automatic push-down of 39 inner-lip vertices dragged upper-lip polygons too and was undone; the owner fixed the ragged inner lower lip himself in the jawOpen shape key (proportional G Z / smooth).
+- Exported with the same settings (selected armature + 7 meshes, WebP, morph normals, no animation): web/models/avatar/cyberdirro_plate.glb, 3.89 MB, same meshes / 67 joints / morphs / materials. Also copied to dirroclub_website/gram/models/avatar/ (upload the whole site folder). Old GLB in backups/pre901/.
+- Check on the GLB: lower teeth points poking through the lip 16 / 10 / 12 -> 0 / 0 / 3 (closed / talking / wide open), within 1.5 mm 47 / 50 / 39 -> 13 / 14 / 11; loads in three r169 in the PC pane. Not seen on the Quest. sw.js v367. No Node restart.
