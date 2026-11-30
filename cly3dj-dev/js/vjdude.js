@@ -110,6 +110,9 @@ export class VJDude {
     // #889 one face, reading the right way for HIM (he stands on its -z side); from the DJ / audience side it reads in reverse
     this.ptex.wrapS = THREE.RepeatWrapping; this.ptex.repeat.x = -1; this.ptex.offset.x = 1;
     const m = new THREE.MeshBasicMaterial({ map: this.ptex, transparent: true, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
+    // #909 (owner: HEADSET CAM showed the reverse side) the front face (DJ / audience / cameras) reads the right way too
+    m.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\n  #ifdef USE_MAP\n  if (gl_FrontFacing) diffuseColor = vec4(diffuse, opacity) * texture2D(map, vec2(1.0 - vMapUv.x, vMapUv.y));\n  #endif'); };
+    m.customProgramCacheKey = () => 'vjdudePanel2face';
     const geo = new THREE.PlaneGeometry(PANEL.w, PANEL.h);
     this.panel = new THREE.Mesh(geo, m);
     this.panel.position.copy(PANEL.p); this.panel.rotation.y = PANEL.yaw; this.panel.renderOrder = 6; this.panel.name = 'vjdudePanel';
@@ -389,8 +392,7 @@ export class VJDude {
     let dj = null; try { dj = this.opts.djHead ? this.opts.djHead() : null; } catch {}
     const ds = side(dj);
     if (ds !== this._djSide) {   // the draft card goes to the DJ's face
-      this._djSide = ds; this.card.rotation.y = ds < 0 ? Math.PI : 0;
-      this.card.position.set((PANEL.w / 2 + DRAFT.w / 2 + 0.03) * ds, -0.05, 0.03 * ds);
+      this._djSide = ds;   // #908 the draft card hangs beside the dude now (not on the panel)
     }
   }
   _vx(px) { return this._side < 0 ? PANEL.cw - px : px; }   // his finger goes where the viewer sees the control
@@ -562,7 +564,7 @@ export class VJDude {
         }
       }
       const l = this.panel.worldToLocal(t.p.clone());
-      l.x = -l.x; if (this._djSide < 0) l.z = -l.z;   // #889 the canvas is mirrored on the panel; poking from his side counts too
+      if (this._djSide < 0) { l.x = -l.x; l.z = -l.z; }   // #909 the front face now reads the right way (no mirror); #889 the canvas is mirrored on the panel; poking from his side counts too
       const px = (l.x / PANEL.w + 0.5) * PANEL.cw, py = (0.5 - l.y / PANEL.h) * PANEL.ch;
       const inside = px > 0 && px < PANEL.cw && py > 0 && py < PANEL.ch;
       if (this.djDrag && this.djDrag.st === key) {
