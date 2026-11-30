@@ -1421,8 +1421,8 @@ const DUDE_ACTS = {
   turn: { label: 'DOME TURN', short: 'TURN', kind: 'slider', min: 0, max: 359, get: () => dome.turn, fire: v => setDomeTurn(v), fmt: v => Math.round(v) + '°' },
   ev: { label: 'DOME EV', short: 'EXPOSURE', kind: 'slider', min: -3, max: 1, get: () => dome.ev, fire: v => setDomeEv(v), fmt: v => (v > 0 ? '+' : '') + (+v).toFixed(1) },
   miami: { label: 'MIAMI LOOK', short: 'MIAMI', kind: 'pad', lit: () => !!(cine && cine.S.look === 'miami'), next: () => !(cine && cine.S.look === 'miami'), fire: v => { if (cine) cine.setLook(v ? 'miami' : 'off'); drawMixScreen(); }, fmt: onOff },   // #912 CAM LOOK
-  focus: { label: 'FOCUS', short: 'FOCUS', kind: 'slider', min: 0, max: 1, when: () => djSet.preset === 'cabin' && !gpActive(),   // #912 DIRRODJ CAM rack focus (the rack itself eases slowly in cinematics)
-    get: () => (cine ? cine.S.focus : 0.35), fire: v => { if (cine) cine.setFocus(v); }, fmt: v => (cine ? cine.focusM(v) : 1).toFixed(1) + 'm' },
+  focus: { label: 'CIRCLE OF ISOLATION', short: 'ISOLATION', kind: 'slider', min: 0, max: 1, when: () => djSet.preset === 'cabin' && !gpActive(),   // #912 DIRRODJ CAM rack focus (the rack itself eases slowly in cinematics)
+    get: () => (cine ? cine.S.focus : 0.35), fire: v => { if (cine) cine.setFocus(v); }, fmt: v => Math.round(v * 100) + '%' },   /* #921 */
   tbar: { label: 'T-BAR', kind: 'tbar', min: 0, max: 1, ready: () => !!(streamer && streamer.stuLink), get: () => (deskRemote.st && deskRemote.st.x) || 0,
     fire: v => { const l = streamer && streamer.stuLink; v = Math.max(0, Math.min(1, +v || 0)); if (deskRemote.st) deskRemote.st.x = v; if (l) l.ctl({ k: 'qdesk', act: 'xf', v: Math.round(v * 100) / 100 }); }, fmt: v => (v < 0.5 ? 'A' : 'B') },
 };

@@ -593,13 +593,13 @@ export class CyberCinematics {
   setLook(v) { this.S.look = v === 'miami' ? 'miami' : 'off'; this.save(); }
   setFocus(f) { this.S.focus = Math.max(0, Math.min(1, +f || 0)); this.save(); }
   _lookTick(dt) {   // the rack itself is slow whatever the slider does: ~2 s to settle
-    const tgt = this.focusM(this.S.focus);
-    this.focusCur = this.focusCur == null ? tgt : this.focusCur * Math.exp(-dt / 0.75) + tgt * (1 - Math.exp(-dt / 0.75));
+    const iso = Math.max(0, Math.min(1, this.S.focus ?? 0.35));   /* #921 the FOCUS slider is now CIRCLE OF ISOLATION: how far the background falls out of focus round the sharp subject (eased, ~2 s) */
+    this.isoCur = this.isoCur == null ? iso : this.isoCur * Math.exp(-dt / 0.75) + iso * (1 - Math.exp(-dt / 0.75));
     const m = this.S.look === 'miami' ? 1 : 0; this.miamiCur += (m - this.miamiCur) * (1 - Math.exp(-dt / 0.6));   // fades in / out over ~1.5 s
   }
   lookActive(rack) { return rack || this.miamiCur > 0.002 || this.S.look === 'miami'; }
   processLook(renderer, tex, depthTex, w, h, cam, rack) {
-    return this._lookPass.run(renderer, tex, rack ? depthTex : null, w, h, { near: cam.near, far: cam.far, focus: this.pushFocus ? 1 / ((1 - this.pushFocus.w) / (this.pushFocus.wd || this.focusCur || 2) + this.pushFocus.w / this.pushFocus.d) : this.focusCur || 2, aper: rack && this.pushFocus ? 2.5 + 8.5 * this.pushFocus.w : 0,   /* #920 owner: wide = focus on the DJ's head and the decks, deep (the cabin stays sharp, the far dome a touch soft); pushed in = shallow on the face / hands */
+    return this._lookPass.run(renderer, tex, rack ? depthTex : null, w, h, { near: cam.near, far: cam.far, focus: this.pushFocus ? 1 / ((1 - this.pushFocus.w) / (this.pushFocus.wd || 2) + this.pushFocus.w / this.pushFocus.d) : 2, aper: rack && this.pushFocus ? (1 + 4 * (this.isoCur ?? 0.35)) * (1 - this.pushFocus.w) + (3 + 17 * (this.isoCur ?? 0.35)) * this.pushFocus.w : 0,   /* #921 circle of isolation: wide 1..5, pushed in 3..20 px per dioptre */   /* #920 owner: wide = focus on the DJ's head and the decks, deep (the cabin stays sharp, the far dome a touch soft); pushed in = shallow on the face / hands */
       miami: this.miamiCur, vig: rack ? 0.22 : this.miamiCur * 0.12 });
   }
   enabledFor() {

@@ -3790,3 +3790,7 @@ Both BEAT 1 buttons are gone for good (owner: not coming back; deck B's slot is 
 ## #920 DIRRODJ CAM wide focus on the DJ's head and the decks (owner, 30 Nov)
 - Owner: "always maintain focus on the main Avatar's head and decks when in wide" (instead of #919's no-blur wide). main.js cabinPush: every frame the wide focus distance = camera to the point half way between the DJ's head (headset pose; a stand-in over the mixer without one) and the deck tops (gear.mixer, gear.top); cine.pushFocus = { d, w, wd }. cinematics processLook: focus blends wd -> push target in dioptres by the push weight; blur strength 2.5 at wide (about 0.8 px on the far dome at 3 m, head and decks fully sharp) up to 11 when pushed in.
 - sw.js v385. No Node restart. Backup backups/pre920/.
+
+## #921 VJ Dude's FOCUS slider is now CIRCLE OF ISOLATION (owner, 30 Nov)
+- Owner's term (coined by him in 2010, in the Technicolor / McFarland "3-D A to Z" dictionary: the area of sharp focus round the subject set against a de-focused background). The slider (same saved value cine.S.focus, 0..1, default 0.35) no longer moves the focus distance (that follows the head and decks, #920, and the face / hands on a push). It sets how far the background falls out of focus: blur strength wide 1..5 px per dioptre, pushed in 3..20, eased about 2 s. Panel label ISOLATION, playlist / tablet name CIRCLE OF ISOLATION, readout in %. Back in VJ Dude's own mix (the #919 removal undone). Only on DIRRODJ CAM.
+- sw.js v386. No Node restart. Backup backups/pre921/.
