@@ -3823,3 +3823,7 @@ Both BEAT 1 buttons are gone for good (owner: not coming back; deck B's slot is 
 - stream.js _layerFrame: the plain MSAA target (as before #912) for every shot; a second target with the depth texture (ly.rtD, made on first use) only while cine.pushFocus.w > 0.01 (a push-in). Wide DIRRODJ CAM keeps its vignette, no depth blur (was 1.5, invisible). Pane: wide = plain target, forced face push = rtD used, picture fine.
 - Face shading: asked the owner to try PORTALS SETUP > DOME LIGHT off / another sky; not changed.
 - sw.js v392. No Node restart. Backup backups/pre927/.
+
+## #928 SETUP page: PORTALS SETUP, DOMES, SKYDOMES (owner, 1 Dec)
+- Three shortcut buttons after CAM FIT on SETUP: PORTALS SETUP (the PORTALS SETUP page, green while portals are on), DOMES (VISUALS > PANO, 'DOMES: ON' green while the dome shows), SKYDOMES (VISUALS > SKYDOME). 20 buttons: landscape 5 x 4; portrait rows now shrink to fit the screen (the list ran off the bottom). Checked in the pane both ways.
+- sw.js v393. No Node restart.

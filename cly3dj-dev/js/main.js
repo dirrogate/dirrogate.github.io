@@ -9864,6 +9864,9 @@ function drawToolsPage() {
       [streamer ? (streamer.tvUp ? 'DIRROTV: ON' : 'DIRROTV') : 'DIRROTV', !!(streamer && streamer.tvUp), () => setTools('tv'), !streamer],
       [vjOnAir(streamer) ? 'DIRROVJ: ON' : 'DIRROVJ LINK', vjOnAir(streamer), () => setTools('studio'), !streamer],
       ['CAM FIT', false, () => setTools('streamfit'), !streamer],
+      ['PORTALS SETUP', !!(portals && portals.on), () => setTools('portals'), !portals],   // #928 shortcuts to the room-look pages
+      [dome.on ? 'DOMES: ON' : 'DOMES', !!dome.on, () => { setTools(null); videoPage = true; vpFolder = 'Pano'; vpLoad(); drawMixScreen(); }, false],
+      ['SKYDOMES', false, () => { setTools(null); videoPage = true; vpFolder = 'Skydome'; vpLoad(); drawMixScreen(); }, false],
       ['MEDIA SYNC', false, () => { setTools(null); videoPage = true; vpFolder = 'Sync'; vpLoad(); drawMixScreen(); }, false],
       [perf.on ? `PERFCAP ● ${fmt((Date.now() - perf.P.wall) / 1000)}` : 'PERFCAP', perf.on, () => setTools('perfcap'), false],
       [mprops && mprops.props().length ? `MOVIE PROPS (${mprops.props().length})` : 'MOVIE PROPS', !!(mprops && mprops.props().length), () => setTools('props'), !mprops],
@@ -9877,9 +9880,9 @@ function drawToolsPage() {
       [vjdude && vjdude.custom ? 'DUDE PLAYLIST ▸' : 'DUDE PLAYLIST', !!(vjdude && vjdude.custom), () => setTools('dudepl'), !vjdude],   // #914   // #884 tap = on / off, double tap = back to his start spot
       [engine.lipsync && engine.lipsync.hasProfile() ? 'VOICE CAL ✓' : 'VOICE CAL', !!(engine.lipsync && engine.lipsync.hasProfile()), () => setTools('voicecal'), false],
     ];
-    const cols = P ? 2 : 5, gap = 8, bw = (R - L - gap * (cols - 1)) / cols, bh = P ? 76 : Math.min(86, Math.floor((H - y0 - 6) / Math.ceil(items.length / cols)) - gap);   // #878 landscape: 5 across, rows fit the screen (LOOK and VOICE CAL were off the bottom)
+    const cols = P ? 2 : 5, gap = 8, bw = (R - L - gap * (cols - 1)) / cols, bh = Math.min(P ? 76 : 86, Math.floor((H - y0 - 6) / Math.ceil(items.length / cols)) - gap);   /* #928 portrait rows fit too */   // #878 landscape: 5 across, rows fit the screen (LOOK and VOICE CAL were off the bottom)
     items.forEach(([l, on, a, dim], i) => btn(L + (i % cols) * (bw + gap), y0 + 6 + Math.floor(i / cols) * (bh + gap), bw, bh, l, on, dim ? null : a, dim, P ? 18 : 18));
-    const ny = y0 + 6 + Math.ceil(items.length / cols) * (bh + gap) + 14; if (!P && ny > H - 10) return;
+    const ny = y0 + 6 + Math.ceil(items.length / cols) * (bh + gap) + 14; if (ny > H - 10) return;
     note(P ? 'DIRROGRAM: the audience phones. DIRROTV: venue screens. DIRROVJ LINK: the laptop (code, render, desk). CAM FIT: line HEADSET CAM up. MEDIA SYNC: copy pictures / videos between the Quest and a phone.' : 'DIRROGRAM = audience phones · DIRROTV = venue screens · DIRROVJ LINK = the laptop · MEDIA SYNC = copy media with a phone', ny);
     return;
   }
