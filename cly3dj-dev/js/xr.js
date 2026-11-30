@@ -112,7 +112,7 @@ export function setupXR(ctx) {
       if (ctx.mprops && ctx.mprops.placer.active(st)) return;   // #479 the right controller is the placement laser: its trigger / grip are read there
       if (btn === 'trigger' && st.sayT0) { st.sayT0 = 0; if (ctx.sayArm) ctx.sayArm(false); }   // #887 grip + trigger = the dude's MIMIC gesture, never SAY
       if (btn === 'trigger' && ctx.calTap && ctx.calTap()) { buzz(st, 0.3, 15); return; }   // #829 RELEASE TIMING calibration: trigger taps with the clicks
-      if (ctx.crateMicSelect(st.isHand ? st.pinchPt : st.tip)) { buzz(st, 0.4, 20); return; }
+      if (ctx.crateMicSelect(st.isHand ? st.pinchPt : st.tip, st.isHand ? 'pinch' : btn)) { buzz(st, 0.4, 20); return; }
       if (!st.isHand) { const hl = ctlTipLocal(st); if (hl) { st.grip.updateMatrixWorld(); st.grip.localToWorld(st.tip.copy(hl)); } }   // #283 / #284 grab from the touch point now, not last frame's
       if (!st.isHand && !st.direct && grabStart(st, st.tip, btn)) st.btn = btn;   // #422 (owner) the #416 grab restored: one fixed touch point
       // #884 SAY: the right GRIP pressed in empty air (nothing grabbed) starts the hold timer
@@ -280,6 +280,7 @@ export function setupXR(ctx) {
     }
     // 0a0. #337 the GOPRO: grip (hands: pinch) on the little camera picks it up; it keeps its pose relative to the hand
     // #340 the same for the floating chat panel: ctx.props = objects with hit / grab / hold / release / obj
+    const palmP = !st.isHand && btn === 'grip' && st.grip ? st.grip.getWorldPosition(new THREE.Vector3()) : null;   // #907
     for (const pr of (ctx.props || [ctx.gopro])) {
       if (!pr) continue;
       // #341 resizable props (the chalkboard): a second grip while the other hand holds it = stretch; trigger / pinch on its corner tab = drag to size
@@ -301,7 +302,7 @@ export function setupXR(ctx) {
         const c = pr.obj.getWorldPosition(new THREE.Vector3());
         st.direct = { kind: 'propScale', prop: pr, c0: c, d0: Math.max(0.02, c.distanceTo(P)), s0: pr.obj.scale.x }; buzz(st, 0.4, 25); return true;
       }
-      if (!((btn === 'grip' || st.isHand) && pr.hit(P))) continue;
+      if (!((btn === 'grip' || st.isHand) && (pr.hit(P) || (palmP && pr.hit(palmP))))) continue;   // #907 a controller GRIP also counts at the palm: the ball sits on the index tip, ~9 cm past a hand closed round the GoPro handle
       updateAnchor(st); const o = pr.obj; o.updateMatrixWorld();
       st.direct = { kind: 'gopro', prop: pr, off: pr.penOff ? pr.penOff.clone() : new THREE.Matrix4().copy(st.anchor.matrixWorld).invert().multiply(o.matrixWorld) };   // #395 a marker: held like a pen
       pr.grab(st); buzz(st, 0.4, 25); return true;

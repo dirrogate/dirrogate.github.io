@@ -2792,8 +2792,9 @@ function openNativeKeyboard() {
   return ok;
 }
 // XR: a trigger press or pinch at the mic button (a real user gesture, so the system keyboard may open)
-function crateMicSelect(P) {
-  if (sysKbPending) { sysKbPending = false; if (openSysKb()) return true; }   // #387 the tablet KEYBOARD page asked for the Meta keyboard; this trigger / pinch is the user gesture it needs
+function crateMicSelect(P, btn) {
+  if (sysKbPending && performance.now() - sysKbPendingT > 10000) sysKbPending = false;   // #907 a waiting keyboard request lapses after 10 s
+  if (sysKbPending && btn !== 'grip') { sysKbPending = false; if (openSysKb()) return true; }   // #907 never the grip: a GoPro grip opened dictation   // #387 the tablet KEYBOARD page asked for the Meta keyboard; this trigger / pinch is the user gesture it needs
   if (!crateLidOpen() || !search.btns.length) return false;
   const scr = crate.userData.screen, l = scr.worldToLocal(P.clone());
   const sw = scr.geometry.parameters.width, sh = scr.geometry.parameters.height, c = crateScreen.canvas;
@@ -7187,7 +7188,7 @@ async function loadPick(folder) { pickItems = (await media.list(folder)).map(i =
 function openKbd(title, text, emoji, max, done, back) { Object.assign(kbd, { title, text: text || '', emoji, max, done, back }); setTools('kbd'); }
 // #387 the Meta system keyboard (with voice dictation) for the tablet KEYBOARD page: a real <input> focused from a user gesture,
 // like the crate search. Its text is mirrored into kbd.text; Enter in it = ENTER on the page.
-let sysKbPending = false;
+let sysKbPending = false, sysKbPendingT = 0;
 let sysKbTarget = 'kbd';   // #870b 'kbd' (tablet KEYBOARD page) | 'chat' (popout 3D Twitch ChatPanel board)
 const sysKbInput = document.createElement('input');
 Object.assign(sysKbInput, { type: 'text', autocomplete: 'off', spellcheck: false, enterKeyHint: 'done' });
@@ -7230,7 +7231,7 @@ function openSysKb() {
 function sysKbTap(target) {   // the button: try now (works with a trigger tap); a fingertip poke is not always a gesture, so keep it armed for the next trigger / pinch
   if (target) sysKbTarget = target;
   if (openSysKb()) { sysKbPending = false; return; }
-  sysKbPending = true; toast('Pull the trigger or pinch anywhere to open the headset keyboard', 3500);
+  sysKbPending = true; sysKbPendingT = performance.now(); toast('Pull the trigger or pinch anywhere to open the headset keyboard', 3500);
 }
 // #884 SAY: the dude's draft. Opened by holding the right GRIP in empty air and letting go (xr.js), or by tapping the draft text.
 // While the field is open the DJ's MIC is taken off the master, so the dictation never reaches the PA or the stream.
@@ -11793,18 +11794,8 @@ function frameBody() {
   }
   for (const gp of [gopro, gopro2]) if (gp) {   // #337 (#389 both cameras)
     gp.tick(dt);
-    const showLive = streamer && streamer.live && streamer.source === 'show';
     gp.setTally(!!(streamer && streamer.state === 'live' && (streamer.source === 'show' || streamer.source === 'avacam')));
     if (cine && gp.on) gp.updateLed(cine.S.mist, cine.dofFor(gp === gopro2 ? 2 : 1), goproRec && goproRec.on ? goproRec.secs : 0);
-    if (gp.on) {
-      const wantLiveTex = showLive && streamer.ly && streamer.layerOk
-        ? (streamer.ly.readRT || streamer.ly.out).texture
-        : (ledMode === 'cam' || gp.aiming || gp === gopro2 || (streamer && streamer.needsCamRT) || performance.now() - djcamLastT < 600) && djcam   // #900 GOPRO 1's screen went black every frame the DJ CAM didn't draw (only every 3rd / 6th), while GOPRO 2 kept it drawing: flicker
-          ? (cineLastTex || djcam.rt.texture)
-          : null;
-      const isRawHdr = !showLive && !cineLastTex;
-      gp.setView(wantLiveTex, isRawHdr, showLive);
-    }
   }
   camCalStep();   // #415
   stepRealWorld(dt);   // #411 depth occlusion on / off, room planes for the laser
@@ -11886,7 +11877,8 @@ function frameBody() {
   stepDirroMorph(dt);
   if (engine.lipsync && engine.lipsync.cal.on) engine.lipsync.stepCal(dt);
   if (engine.lipsync && toolsPage === 'voicecal' && Math.floor(t / 66) !== Math.floor((t - dt * 1000) / 66)) drawMixScreen();   // #899 the lips move ~15 fps while the page is open
-  if ((ledMode === 'cam' || (streamer && streamer.wantsCam) || (gopro && gopro.aiming) || (gopro2 && gopro2.on) || (goproRec && goproRec.on)) && djcam) stepDjCam(dt);   // #826 GOPRO 2 out = its selfie screen keeps filming (it froze 3 s after release: only 'aiming' ran the camera)   // #220 (#331 also while the stream shows AVACAM)
+  if ((ledMode === 'cam' || (streamer && streamer.wantsCam) || (gopro && gopro.on) || (gopro2 && gopro2.on) || (goproRec && goproRec.on)) && djcam) stepDjCam(dt);   // #907 GOPRO 1 out too: its screens went dark 600 ms after letting go
+  gpScreens();   // #907 the only place the GoPro screens get their picture   // #826 GOPRO 2 out = its selfie screen keeps filming (it froze 3 s after release: only 'aiming' ran the camera)   // #220 (#331 also while the stream shows AVACAM)
   stepArmSleeves();   // #347
   if (streamer) streamer.tick();   // #331
   const domeSolid = skybox.group.visible && !(portals && (portals.holeN > 0 || portals.revN > 0)) && !(realDepth && realDepth.on && realDepth.ok);
@@ -12002,6 +11994,19 @@ function eyewearHudInfo() {
     playing: !!(st.needle && Math.abs(st.rate || 0) > 0.2),
   };
 }
+// #907 (owner: the GoPro screens flicker in and out) one writer, once per frame, after the DJ CAM step. Before, the per-frame
+// loop and stepDjCam both set them: while SHOWTIME! was live the loop showed the stream layer (stored upside down) and the
+// DJ CAM frames the GoPro picture, so they alternated; GOPRO 1 alone went dark 600 ms after letting go.
+let cineLastHdr = false;
+function gpScreens() {
+  const fresh = djcam && performance.now() - djcamLastT < 1000;
+  const live = streamer && streamer.live && streamer.source === 'show' && streamer.ly && streamer.layerOk;
+  for (const gp of [gopro, gopro2]) if (gp && gp.on) {
+    if (fresh) gp.setView(cineLastTex || djcam.rt.texture, cineLastTex ? cineLastHdr : djcam.rt.texture.type !== THREE.UnsignedByteType, false);
+    else if (live) gp.setView((streamer.ly.readRT || streamer.ly.out).texture, false, true);
+    else gp.setView(null);
+  }
+}
 function stepDjCam(dt) {
   const gear = djGear(), xrOn = renderer.xr.isPresenting;
   const pose = xrOn ? xrPose(renderer, xr && xr.inputs) : demoPose(rig, gear, (performance.now() - _djT0) / 1000);
@@ -12030,9 +12035,9 @@ function stepDjCam(dt) {
   const gp2Live = !!(gopro2 && gopro2.on);
   const gp2Rec = !!(goproRec && goproRec.on);
   if (gp2Rec && !gp2Live) goproRec.stop();   // auto-stop recording if GOPRO 2 is hidden/switched away
-  if (gp2Live || gp2Rec || ledMode === 'cam' || !streamer || streamer.needsCamRT || ((gopro && gopro.aiming) && !(streamer.live && streamer.source === 'show'))) {
+  if (gp2Live || gp2Rec || ledMode === 'cam' || !streamer || streamer.needsCamRT || (gopro && gopro.on)) {
     // #828 only GOPRO 2's selfie screen wants the picture (not recording, no stream / CYCLOWALL / aiming GOPRO 1): half rate (headset every 6th frame, ~12 fps)
-    const selfieOnly = gp2Live && !gp2Rec && ledMode !== 'cam' && !(streamer && (streamer.needsCamRT || streamer.wantsCam)) && !(gopro && gopro.aiming);
+    const selfieOnly = (gp2Live || (gopro && gopro.on)) && !gp2Rec && ledMode !== 'cam' && !(streamer && (streamer.needsCamRT || streamer.wantsCam)) && !(gopro && gopro.aiming);
     const every = (xrOn ? (testState.cam2 ? 2 : 3) : 2) * (selfieOnly ? 2 : 1);
     const did = roboRender(pose, gear, dt, () => djcam.render(scene, dt, every, djPrep));
     if (did) {
@@ -12042,8 +12047,7 @@ function stepDjCam(dt) {
       const outHdr = !cine && isHdr;
       cineLastTex = cine ? outTex : null;
       if (ledMode === 'cam' && !(gp2Live && gp2Rec)) camToWall();
-      if (gp2Live) gopro2.setView(outTex, outHdr, false);
-      if (gopro && gopro.on) gopro.setView(outTex, outHdr, false);
+      cineLastHdr = outHdr;   // #907 gpScreens() puts it on the screens
       if (gp2Rec) goproRec.pushFrame(renderer, outTex, outHdr);
     }
   }   // #258 CAM 2ND FRAME test (#336: SHOW renders its own layer from this camera; #795 GOPRO 2 selfie preview & 720p30 H.264 rec)
