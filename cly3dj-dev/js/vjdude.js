@@ -82,13 +82,13 @@ function buildMix(bpms, seed) {
   };
   sec('sundowner', [['dome', true], ['cyclo', false], ['laser', false], ['mist', '1/4'], ['ev', 0], ['miami', true], ['gopro1']],   // #912 MIAMI look for the sunset
     { gap: [[32, 3], [16, 1]], mist: [['1/4', 3], ['1/2', 1]], ev: [-1, 0] },
-    [['pano', 3], ['gopro1', 2], ['gopro2', 2], ['ev', 1], ['mist', 1], ['tbar', 1], ['focus', 3], ['miami', 1]]);
+    [['pano', 3], ['gopro1', 2], ['gopro2', 2], ['ev', 1], ['mist', 1], ['tbar', 1], ['miami', 1]]);
   sec('night', [['cyclo', true], ['laser', false], ['mist', '1/4'], ['ev', 0], ['miami', false], ['gopro2']],
     { gap: [[16, 3], [32, 1]], mist: [['1/4', 2], ['off', 2]], ev: [-0.5, 0.25], laserOn: 0.55, cycloOn: 0.8 },
-    [['gopro1', 3], ['gopro2', 3], ['headset', 1], ['laser', 2], ['cyclo', 1], ['tbar', 2], ['pano', 1], ['focus', 3]]);
+    [['gopro1', 3], ['gopro2', 3], ['headset', 1], ['laser', 2], ['cyclo', 1], ['tbar', 2], ['pano', 1]]);
   sec('late', [['cyclo', true], ['laser', true], ['mist', 'off'], ['ev', 0.25], ['miami', false], ['gopro2']],   // the peak: lasers, fast cuts, bright
     { gap: [[16, 3], [8, 2]], mist: [['off', 3], ['1/4', 1]], ev: [0, 0.5], laserOn: 0.85, cycloOn: 0.9 },
-    [['gopro1', 3], ['gopro2', 3], ['headset', 2], ['tbar', 3], ['laser', 2], ['pano', 2], ['cyclo', 1], ['ev', 1], ['focus', 2]]);
+    [['gopro1', 3], ['gopro2', 3], ['headset', 2], ['tbar', 3], ['laser', 2], ['pano', 2], ['cyclo', 1], ['ev', 1]]);
   cues.sort((a, b) => a.t - b.t);   // #911 owner: he never turns the dome (a turn sweep spins the panorama = dizzy) and never touches GEAR (no gear cue exists)
   return { cues };
 }

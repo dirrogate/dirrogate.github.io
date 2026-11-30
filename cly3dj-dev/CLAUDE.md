@@ -3781,3 +3781,8 @@ Both BEAT 1 buttons are gone for good (owner: not coming back; deck B's slot is 
 - Rack focus during a push: cinematics processLook blends the focus (in dioptres) from the FOCUS slider's distance to the live camera-to-face / hands distance by the push weight (cine.pushFocus), so the face / hands stay sharp all the way in and out; wide again = the slider's focus.
 - Checked in the PC pane: starts on SHOWTIME! / DIRRODJ CAM with both GoPros away; a forced push moved the camera 2.3 m in and held, no errors. Test hook vire._cabin. Not tried on the Quest.
 - sw.js v383. No Node restart. Backup backups/pre918/.
+
+## #919 DIRRODJ CAM wide shot in infinite focus (owner, 30 Nov)
+- Owner's screenshot: at start the wide shot was soft all over. Cause: the #912 rack focus ran on DIRRODJ CAM all the time at the FOCUS slider's distance (default 0.35 = ~1.9 m), so the cabin (3 m+ away) and the dome were out of focus. Now the blur strength is the push weight (cinematics processLook aper = 11 x cine.pushFocus.w): wide = everything sharp; only while pushed in (#918) does the background go soft, focus on the face / hands. The 0.22 vignette stays.
+- FOCUS no longer does anything on the wide shot, so it is out of VJ Dude's dealt-mix menus (his panel still shows the slider; a playlist with FOCUS cues just has no effect).
+- sw.js v384. No Node restart. Backup backups/pre919/.
