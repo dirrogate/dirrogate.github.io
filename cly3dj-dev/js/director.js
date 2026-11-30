@@ -230,7 +230,7 @@ export class Avatar {
     if (mt.userData.r3t) return; mt.userData.r3t = true;
     let z0 = -1, z1 = 1;
     if (geo && geo.attributes && geo.attributes.position) { if (!geo.boundingBox) geo.computeBoundingBox(); z0 = geo.boundingBox.min.z; z1 = geo.boundingBox.max.z; }
-    mt.roughness = 0.55; mt.metalness = 0; mt.envMapIntensity = 1.0;
+    mt.roughness = 0.60; mt.metalness = 0; mt.envMapIntensity = 0.85;   // #906 -15 % shine
     const u = { uTZ: { value: new THREE.Vector2(z0, z1) } };
     mt.onBeforeCompile = (sh) => {
       sh.uniforms.uTZ = u.uTZ;
@@ -238,12 +238,12 @@ export class Avatar {
       sh.fragmentShader = 'uniform vec2 uTZ;\nvarying float vTZ;\n' + sh.fragmentShader
         .replace('#include <map_fragment>', `#include <map_fragment>
         float tOcc = mix(0.38, 1.0, smoothstep(0.0, 0.85, (vTZ - uTZ.x) / max(1e-4, uTZ.y - uTZ.x)));
-        diffuseColor.rgb *= vec3(0.80, 0.75, 0.67) * tOcc;
+        diffuseColor.rgb *= vec3(0.68, 0.6375, 0.5695) * tOcc;   /* #906 -15 % */
         vec3 r3Base = diffuseColor.rgb; float r3Skin = 1.0;`)
-        .replace('#include <opaque_fragment>', R3_UNLIT_OUT + '\n outgoingLight += totalSpecular * tOcc * uScan * 1.4;\n#include <opaque_fragment>');
+        .replace('#include <opaque_fragment>', R3_UNLIT_OUT + '\n outgoingLight += totalSpecular * tOcc * uScan * 1.19;   /* #906 -15 % */\n#include <opaque_fragment>');
       this._r3Uniforms(sh);
     };
-    mt.customProgramCacheKey = () => 'r3teeth1'; mt.needsUpdate = true;
+    mt.customProgramCacheKey = () => 'r3teeth2'; mt.needsUpdate = true;
   }
   _plateGhostHem(mesh, mt) {
     const geo = mesh.geometry; if (!geo || !geo.attributes.position) return;
