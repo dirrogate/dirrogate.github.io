@@ -3699,3 +3699,4 @@ Both BEAT 1 buttons are gone for good (owner: not coming back; deck B's slot is 
 
 ## #904 CYBERDIRRO PLATE without morph normals (owner, 30 Nov: wants the SCAN look, drop the shading data on as much as possible)
 - Re-exported with export_morph_normal=False (no shape key carries normal deltas any more, old or new) and sparse shape keys: 6.1 MB -> 2.8 MB (smaller than the 3.9 MB before #902). The face keeps its resting-face shading while a shape is on; on the SCAN look (75 % baked photo light) that is hardly visible. sw.js v370. No Node restart.
+- #904b: cyberdirro_plate.glb removed from dirroclub_website/gram (Dirrogram phones only load avatar_robot_v2.glb; it was copied there in #862 / #901 / #903 for nothing). Moved to _to_delete/gram_cyberdirro_904/.
