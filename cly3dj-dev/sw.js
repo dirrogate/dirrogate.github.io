@@ -10,7 +10,8 @@
 //    to the saved copies for OFFLINE_HOLD (and refreshes them in the background).
 // Songs and videos are never cached here: streamed songs (/vire-music/, range requests) go straight to the
 // network, and songs imported on the headset live in the app's own storage (OPFS).
-const CACHE = 'vire-app-v403';   // #938 calm upward-floating dust motes + occasional random sideways gusts
+const CACHE = 'vire-app-v404';   // #939 GoPro 8 mm near plane for macro shots; motes 45% softer & 15% faster
+// was: const CACHE = 'vire-app-v403';   // #938 calm upward-floating dust motes + occasional random sideways gusts
 // was: const CACHE = 'vire-app-v402';   // #937 half-width WARP FX toggle + 1..10 WARP slider on CINEMATICS
 // was: const CACHE = 'vire-app-v401';   // #936 subtler VINYL WARP FX (~60% less warp amplitude)
 // was: const CACHE = 'vire-app-v400';   // #935 VINYL WARP FX on CINEMATICS (warped vinyl + tonearm/cantilever ride)

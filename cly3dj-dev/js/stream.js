@@ -902,7 +902,7 @@ export class Streamer {
       ly.rt = new THREE.WebGLRenderTarget(W, H, { type: half ? THREE.HalfFloatType : THREE.UnsignedByteType, samples: 4 }); ly.rt.vireAces = true;
       ly.rtOpts = { type: ly.rt.texture.type, samples: 4 };   /* #927 the depth-texture target (ly.rtD) is made only when a push-in needs the rack focus */
       ly.out = new THREE.WebGLRenderTarget(W, H, { depthBuffer: false });
-      ly.cam = new THREE.PerspectiveCamera(50, W / H, 0.05, 40); ly.cam.updateMatrixWorld = () => {};
+      ly.cam = new THREE.PerspectiveCamera(50, W / H, 0.008, 40); ly.cam.updateMatrixWorld = () => {};   // #939 8 mm near plane (was 5 cm) for GoPro macro close-ups
       ly.mat = new THREE.ShaderMaterial({ uniforms: { map: { value: ly.rt.texture } }, vertexShader: COPY_VS, fragmentShader: SHOW_FS, depthTest: false, depthWrite: false });
       ly.scene = new THREE.Scene(); const q = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), ly.mat); q.frustumCulled = false; ly.scene.add(q);
       ly.oc = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);

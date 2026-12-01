@@ -191,8 +191,8 @@ varying float vAlpha;
 varying float vWarm;
 void main() {
   vec3 p = position;
-  // Always floats gently UP (never reverses down; no uTime * oscillating-speed slingshot)
-  float rise = (uMode > 1.5 && uMode < 2.5) ? (0.040 + 0.035 * aSeed) : (0.018 + 0.020 * aSeed);
+  // #938/#939 Always floats gently UP (~15% faster than #938; never reverses down)
+  float rise = (uMode > 1.5 && uMode < 2.5) ? (0.046 + 0.040 * aSeed) : (0.021 + 0.023 * aSeed);
   float h = mod(p.y + uTime * rise, 2.35);
   p.y = h;
   // Subtle non-cyclic air wander + sporadic integrated sideways gusts (varies per mote & height)
@@ -680,13 +680,13 @@ export class CyberCinematics {
         } else {
           G.wait -= dt;
           if (G.wait <= 0) {
-            const a = Math.random() * Math.PI * 2, spd = 0.08 + Math.random() * 0.14;
+            const a = Math.random() * Math.PI * 2, spd = 0.092 + Math.random() * 0.16;   // #939 ~15% faster gusts
             G.vx = Math.cos(a) * spd; G.vz = Math.sin(a) * spd;
             G.t = 0; G.dur = 2.5 + Math.random() * 2.5;
           }
         }
         u.uMode.value = m === 'embers' ? 2 : m === 'mist' ? 3 : 1;
-        u.uOpacity.value = this.S.moteDensity * (this.S.haze ? 0.72 : 0.50);
+        u.uOpacity.value = this.S.moteDensity * (this.S.haze ? 0.40 : 0.27);   // #939 ~45% more transparent to blend into atmosphere
         if (m === 'embers') { u.uColA.value.set('#ff8a3d'); u.uColB.value.set('#ff3b1f'); }
         else if (m === 'mist') { u.uColA.value.set('#a8e6ff'); u.uColB.value.set('#e2f6ff'); }
         else { u.uColA.value.set('#ffe2b0'); u.uColB.value.set('#ffb46b'); }

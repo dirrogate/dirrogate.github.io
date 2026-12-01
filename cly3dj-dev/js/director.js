@@ -651,7 +651,7 @@ export const CAM_PRESETS = {
 export class DjCam {
   constructor(renderer, rig) {
     this.renderer = renderer; this.rig = rig;
-    this.cam = new THREE.PerspectiveCamera(46, 16 / 9, 0.05, 40); this.cam.layers.enable(AV_LAYER); rig.add(this.cam);
+    this.cam = new THREE.PerspectiveCamera(46, 16 / 9, 0.008, 40); this.cam.layers.enable(AV_LAYER); rig.add(this.cam);   // #939 8 mm near plane (was 5 cm) for macro close-ups
     this.cam.layers.enable(1);   // #934 DOME 3D in the headset puts the dome's left eye on layer 1 (skybox.setStereo): the GoPro screens / GOPRO 2 rec / CYCLOWALL cam show it (same as #933 for the PREVIEW)
     const half = renderer.extensions.has('EXT_color_buffer_float') || renderer.extensions.has('EXT_color_buffer_half_float');
     this.rt = new THREE.WebGLRenderTarget(1024, 576, { type: half ? THREE.HalfFloatType : THREE.UnsignedByteType, samples: 4 });

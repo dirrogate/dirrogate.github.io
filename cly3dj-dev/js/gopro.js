@@ -154,7 +154,7 @@ export class GoPro {
     this.updateLed(this.mistLabel, this.dofLabel, 0);
 
     g.traverse(o => { if (o.isMesh) o.userData.gopro = true; });
-    this.cam = new THREE.PerspectiveCamera(ZOOMS.normal.fov, 16 / 9, 0.05, 40);
+    this.cam = new THREE.PerspectiveCamera(ZOOMS.normal.fov, 16 / 9, 0.008, 40);   // #939 8 mm near plane (was 5 cm) for macro vinyl / needle close-ups
     this.sp = new THREE.Vector3(); this.sq = new THREE.Quaternion(); this.smooth = false;
     this.isGoPro = true; this.mp = { save: () => this.save() };   // #591 the placement laser (movieprops.js Placer) picks it up
     this._load();
