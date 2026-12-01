@@ -7,7 +7,7 @@ import { readID3 } from './id3.js';
 import { writeID3Bpm, bpmText } from './id3write.js';   // #925 BPM into the track's ID3
 import { AudioEngine, PITCH_RANGE } from './audio.js';
 import { CAL_STEPS as VOICE_CAL_STEPS, CAL_VIS, VIS_NAMES, mouthOfVis } from './lipsync.js';   // Gemini_NEON #852 MFCC 15-viseme voice calibration
-import { REC, REC7, dimsOf, timeToRadius, radiusToTime, Screen, fitText, drawRecordSide, recordMaterial, setRecordSide, grooveAnisoMap } from './textures.js';
+import { REC, REC7, dimsOf, timeToRadius, radiusToTime, Screen, fitText, drawRecordSide, recordMaterial, setRecordSide, setVinylWarp, grooveAnisoMap } from './textures.js';
 import { setupXR } from './xr.js';
 import { setGloveWipe } from './ctlhands.js';   // #846 synchronized 1.5s HOLOHAND <-> GHOST GLOVE wipe
 import { makeNeonSign, bakeNeonImpostor, neonGlowTexture, GLOW_E, NEON, upgradeNeon } from './neon.js';
@@ -4843,6 +4843,13 @@ function armRelease(d) {
     a.targetYaw = a.yaw; a.parking = false; a.pendingR = r;
   } else { a.targetYaw = a.yaw; a.parking = r > D.R; }
 }
+// #935 Reel FX: optional warped-vinyl surfing + tonearm gimbal pivot + cantilever shock-absorber lag (session-only, OFF at every start)
+let vinylWarpOn = false;
+const VINYL_WARP_AMP = 0.0022;
+function setVinylWarpOn(on) {
+  vinylWarpOn = !!on;
+  setVinylWarp(vinylWarpOn ? VINYL_WARP_AMP : 0);
+}
 function updateArm(d, dt) {
   const a = d.arm, u = d.g.userData;
   const st = engine.state.decks[d.i];
@@ -4855,11 +4862,14 @@ function updateArm(d, dt) {
   }
   if (a.manual) {
     a.yaw = a.manualYaw; a.lift = a.dragDown ? 0 : Math.min(1, a.lift + dt * 6);
+    a.warpY = 0; if (u.arm.userData.cantilever) u.arm.userData.cantilever.rotation.x = 0;
     u.arm.userData.yaw.rotation.y = a.yaw; u.arm.userData.pitch.rotation.x = armTilt(u, a.lift); return;
   }
+  let warpR = null;
   if (st.needle && d.loaded) {
     // stylus rides the groove
     let r = timeToRadius(engine.pos(d.i), d.duration, recD(d));
+    warpR = r;
     if (d.wob) {   // #260 the off-centre 45 swings the arm in and out once a turn, and the music wows with it
       const ph = stylusAngle(d); r += d.wob * Math.cos(d.recAngle - ph);
       const depth = Math.round(d.wob / Math.max(0.03, r) * 1000) / 1000;
@@ -4897,7 +4907,23 @@ function updateArm(d, dt) {
     }
   }
   u.arm.userData.yaw.rotation.y = a.yaw;
-  u.arm.userData.pitch.rotation.x = armTilt(u, a.lift);
+  let pitchAdd = 0;
+  const cant = u.arm.userData.cantilever;
+  if (vinylWarpOn && warpR != null && d.record && a.lift < 0.02) {
+    // #935 exact vinyl warp height under the stylus; tonearm follows with inertia lag, cantilever absorbs the difference
+    const ph = stylusAngle(d), sideB = d.record.sideUp === 'B';
+    const ang = sideB ? Math.PI - (ph - d.recAngle) : (ph - d.recAngle);
+    const rn = Math.min(1, warpR / recD(d).R);
+    const surfY = (sideB ? -1 : 1) * (Math.sin(ang) + 0.35 * Math.sin(2 * ang + 0.9)) * rn * rn * VINYL_WARP_AMP;
+    const k = 1 - Math.exp(-Math.min(0.05, dt) * 26);
+    a.warpY = (a.warpY || 0) + (surfY - (a.warpY || 0)) * k;
+    pitchAdd = -Math.atan2(a.warpY, ARM.L);
+    if (cant) cant.rotation.x = clamp(-Math.atan2(surfY - a.warpY, 0.0065) * 1.4, -0.28, 0.28);
+  } else {
+    a.warpY = 0;
+    if (cant) cant.rotation.x = 0;
+  }
+  u.arm.userData.pitch.rotation.x = armTilt(u, a.lift) + pitchAdd;
 }
 
 // ------------------------------------------------------------------ SYNC (CLAUDE.md #2, #8, #12)
@@ -7982,6 +8008,7 @@ function drawCinePage(T) {
     { b: 1, label: `BOOTH MOTES: ${S.motes.toUpperCase()}`, on: S.motes !== 'off', act: () => { cine.cycleMotes(); drawMixScreen(); } },
     { s: 1, label: 'MOTE DENSITY', v: clamp(S.moteDensity, 0, 1), txt: Math.round(S.moteDensity * 100) + '%', set: v => { cine.set('moteDensity', +v.toFixed(2)); } },
     { b: 1, label: S.haze ? 'BOOTH HAZE BOOST: ON' : 'BOOTH HAZE BOOST: OFF', on: S.haze, act: () => { cine.set('haze', !S.haze); drawMixScreen(); } },
+    { b: 1, label: vinylWarpOn ? 'VINYL WARP FX: ON' : 'VINYL WARP FX: OFF', on: vinylWarpOn, act: () => { setVinylWarpOn(!vinylWarpOn); toast(vinylWarpOn ? 'VINYL WARP FX ON (Reel mode): warped vinyl + tonearm/cantilever ride' : 'VINYL WARP FX OFF', 2200); drawMixScreen(); } },   // #935
     { b: 1, label: S.panoRot ? `PANO DRIFT: ${S.panoRot}B (${S.panoRot * 4}b)` : 'PANO DRIFT: OFF', on: S.panoRot > 0, act: () => { const i = PANO_ROTS.indexOf(S.panoRot); cine.set('panoRot', PANO_ROTS[(i + 1) % PANO_ROTS.length]); drawMixScreen(); } },
     { b: 1, label: `32-BAR GRADE: ${S.panoGrade.toUpperCase()}`, on: S.panoGrade !== 'off', act: () => { const i = PANO_GRADES.indexOf(S.panoGrade); cine.set('panoGrade', PANO_GRADES[(i + 1) % PANO_GRADES.length]); drawMixScreen(); } },
     { b: 1, label: S.panoBreathe ? '8-BAR BREATHE: ON' : '8-BAR BREATHE: OFF', on: S.panoBreathe, act: () => { cine.set('panoBreathe', !S.panoBreathe); drawMixScreen(); } },

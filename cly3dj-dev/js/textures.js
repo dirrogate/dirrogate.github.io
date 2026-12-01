@@ -152,14 +152,42 @@ export function drawRecordSide({ env, duration, cues, labelImg, title, artist, b
 // #455 RECORD GROOVES slider: one shared uniform scales ring contrast and the sheen on every record (1 = as shipped)
 const GRV_K = { value: 1 };
 export function setGrooveK(k) { GRV_K.value = k; }
+// #935 Reel FX: optional warped-vinyl vertex displacement (0 = off at every start, zero cost during normal DJ sets)
+const WARP_U = { value: 0 };
+export function setVinylWarp(amp) { WARP_U.value = amp; }
+export function applyVinylWarp(mat, recR = REC.R) {
+  const u = { uWarp: WARP_U, uRecR: { value: recR } };
+  mat.userData.warpU = u;
+  mat.onBeforeCompile = sh => {
+    Object.assign(sh.uniforms, u);
+    sh.vertexShader = sh.vertexShader
+      .replace('void main() {', 'uniform float uWarp; uniform float uRecR;\nvoid main() {')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+if (uWarp > 0.0) { float vWr = length(position.xz), vWrn = clamp(vWr / max(0.05, uRecR), 0.0, 1.0), vWa0 = atan(position.z, position.x);
+  transformed.y += (sin(vWa0) + 0.35 * sin(2.0 * vWa0 + 0.9)) * vWrn * vWrn * uWarp; }`);
+  };
+  mat.customProgramCacheKey = () => 'vire-record-edge';
+  return mat;
+}
 export function recordMaterial(extra = {}) {
-  const u = { uStrip: { value: null }, uLabelN: { value: REC.LABEL / REC.R }, uHoleN: { value: 0 }, uCueN: { value: 0 }, uGrv: { value: new THREE.Vector2(0.3, 0.95) }, uGrvK: GRV_K,
+  const u = { uStrip: { value: null }, uLabelN: { value: REC.LABEL / REC.R }, uHoleN: { value: 0 }, uCueN: { value: 0 }, uGrv: { value: new THREE.Vector2(0.3, 0.95) }, uGrvK: GRV_K, uWarp: WARP_U, uRecR: { value: REC.R },
     uCue: { value: Array.from({ length: 16 }, () => new THREE.Vector2()) }, uCueC: { value: Array.from({ length: 16 }, () => new THREE.Color()) } };
   const m = new THREE.MeshPhysicalMaterial({ color: 0xffffff, metalness: 0, roughness: 0.86, clearcoat: 0, anisotropy: 0, specularIntensity: 0.15, envMapIntensity: 0.14, ...extra });
   m.userData.rec = u;
   m.onBeforeCompile = sh => {
     Object.assign(sh.uniforms, u);
-    sh.vertexShader = sh.vertexShader.replace('void main() {', 'varying vec2 vDiscUv; varying vec3 vVW; varying vec3 vVC;\nvoid main() {').replace('#include <uv_vertex>', '#include <uv_vertex>\nvDiscUv = uv; vVW = (modelMatrix * vec4(position, 1.0)).xyz; vVC = modelMatrix[3].xyz;');
+    sh.vertexShader = sh.vertexShader
+      .replace('void main() {', 'uniform float uWarp; uniform float uRecR; varying vec2 vDiscUv; varying vec3 vVW; varying vec3 vVC;\nvoid main() {')
+      .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
+if (uWarp > 0.0) { float vWr = length(position.xz), vWrn = clamp(vWr / max(0.05, uRecR), 0.0, 1.0), vWa0 = atan(position.z, position.x);
+  float vS = sin(vWa0) + 0.35 * sin(2.0 * vWa0 + 0.9), vC = cos(vWa0) + 0.70 * cos(2.0 * vWa0 + 0.9);
+  float vDwdR = vS * 2.0 * vWrn * uWarp / max(0.05, uRecR), vDwdA = vC * vWrn * vWrn * uWarp / max(0.02, vWr);
+  float vCa = cos(vWa0), vSa = sin(vWa0);
+  objectNormal = normalize(objectNormal + vec3(-(vDwdR * vCa - vDwdA * vSa), 0.0, -(vDwdR * vSa + vDwdA * vCa))); }`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+if (uWarp > 0.0) { float vWr2 = length(position.xz), vWrn2 = clamp(vWr2 / max(0.05, uRecR), 0.0, 1.0), vWa2 = atan(position.z, position.x);
+  transformed.y += (sin(vWa2) + 0.35 * sin(2.0 * vWa2 + 0.9)) * vWrn2 * vWrn2 * uWarp; }`)
+      .replace('#include <uv_vertex>', '#include <uv_vertex>\nvDiscUv = uv; vVW = (modelMatrix * vec4(position, 1.0)).xyz; vVC = modelMatrix[3].xyz;');
     sh.fragmentShader = sh.fragmentShader.replace('void main() {', `uniform float uGrvK; uniform vec2 uGrv; uniform sampler2D uStrip; uniform float uLabelN; uniform float uHoleN; uniform int uCueN; uniform vec2 uCue[16]; uniform vec3 uCueC[16];
 varying vec2 vDiscUv; varying vec3 vVW; varying vec3 vVC;
 float vh(float n) { return fract(sin(n * 127.1) * 43758.5453); }

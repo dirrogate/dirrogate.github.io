@@ -24,7 +24,7 @@ export async function loadBaked(url) {
 }
 import { mergeStatic } from './merge.js';
 import { logoHeightCanvas } from './neon.js';
-import { REC, REC7, dimsOf, LABEL_BUMP_R, labelBumpMap, labelBumpMapAsync, grooveAnisoMap, drawRecordSide, recordMaterial, setRecordSide, glowTexture, strobeDotTexture, brushedTexture, mixerFaceTextures, satinSteel } from './textures.js';
+import { REC, REC7, dimsOf, LABEL_BUMP_R, labelBumpMap, labelBumpMapAsync, grooveAnisoMap, drawRecordSide, recordMaterial, applyVinylWarp, setRecordSide, glowTexture, strobeDotTexture, brushedTexture, mixerFaceTextures, satinSteel } from './textures.js';
 
 export const W33 = 2 * Math.PI * (100 / 3) / 60; // rad/s at 33 1/3
 
@@ -299,8 +299,9 @@ export class Record3D {
     const aniso = grooveAnisoMap();
     // ~15% gloss (owner, #58); never add rings for gloss. #137: colour + roughness from the ring strip (recordMaterial)
     const mk = () => recordMaterial({ normalScale: new THREE.Vector2(1.0, 1.0), anisotropyMap: aniso });
-    this.edgeMat = new THREE.MeshStandardMaterial({ color: 0x0a0a0a, roughness: 0.4 });
+    this.edgeMat = applyVinylWarp(new THREE.MeshStandardMaterial({ color: 0x0a0a0a, roughness: 0.4 }), D.R);
     this.matA = mk(); this.matB = mk();
+    this.matA.userData.rec.uRecR.value = D.R; this.matB.userData.rec.uRecR.value = D.R;
     this.mesh = new THREE.Mesh(geo, [this.edgeMat, this.matA, this.matB]);
     this.mesh.castShadow = true; padCull(this.mesh);   // #440 wider cull margin at the headset's edges
     this.mesh.userData.record = this;
@@ -399,11 +400,15 @@ export const PARTS = {
     cart.position.set(0, -0.009, 0.022); head.add(cart);
     const cartStripe = box(0.0122, 0.003, 0.0202, new THREE.MeshStandardMaterial({ color: 0xc0302a, roughness: 0.4 }));
     cartStripe.position.set(0, -0.0055, 0.022); head.add(cartStripe);
+    // #935 macro cantilever + diamond stylus tip (pivots on shock-absorber compression when VINYL WARP is on)
+    const cantilever = new THREE.Group(); cantilever.position.set(0, -0.0155, 0.024); head.add(cantilever);
+    const cantRod = cyl(0.00045, 0.00038, 0.0068, MAT.chrome, 8); cantRod.rotation.x = Math.PI / 2 + 0.32; cantRod.position.set(0, -0.001, 0.0032); cantilever.add(cantRod);
+    const stylusTip = new THREE.Mesh(new THREE.ConeGeometry(0.00048, 0.0015, 6), MAT.chrome); stylusTip.rotation.x = Math.PI; stylusTip.position.set(0, -0.0026, 0.0062); cantilever.add(stylusTip);
     // rest post and cue lever
     const rest = cyl(0.003, 0.003, 0.03, MAT.aluDark, 12); rest.position.set(0, -0.022, 0.17); g.add(rest);
     const restCup = box(0.012, 0.004, 0.008, MAT.black); restCup.position.set(0, -0.006, 0.17); g.add(restCup);
     const lever = box(0.006, 0.006, 0.02, MAT.aluDark); lever.position.set(0.038, -0.022, 0.03); g.add(lever);
-    g.userData = { yaw, pitch };
+    g.userData = { yaw, pitch, cantilever };
     return g;
   },
 };
