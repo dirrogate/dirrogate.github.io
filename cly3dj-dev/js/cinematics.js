@@ -180,32 +180,36 @@ void main() {
   gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
 }`;
 
-// Booth Dust Motes / Warm Embers shader: calm ground-up rising particles with smooth floor/ceiling fade
+// #938 Booth Dust Motes / Warm Embers shader: slow monotonic upward float + sporadic random sideways gusts
 const MOTE_VS = `
 attribute float aSeed;
 attribute float aSize;
 uniform float uTime;
-uniform float uSpeed;
-uniform float uMode; // 1=dust, 2=embers, 3=mist
+uniform vec2 uWind;   // cumulative integrated sideways gust drift (m)
+uniform float uMode;  // 1=dust, 2=embers, 3=mist
 varying float vAlpha;
 varying float vWarm;
 void main() {
   vec3 p = position;
-  float rise = (uMode > 1.5 && uMode < 2.5) ? (0.09 + 0.06 * aSeed) : (0.045 + 0.035 * aSeed);
-  float h = mod(p.y + uTime * uSpeed * rise, 2.35);
+  // Always floats gently UP (never reverses down; no uTime * oscillating-speed slingshot)
+  float rise = (uMode > 1.5 && uMode < 2.5) ? (0.040 + 0.035 * aSeed) : (0.018 + 0.020 * aSeed);
+  float h = mod(p.y + uTime * rise, 2.35);
   p.y = h;
-  // Very gentle laminar horizontal sway (no erratic jitter)
-  float drift = uTime * 0.14 + aSeed * 12.566;
-  p.x += sin(drift) * 0.045;
-  p.z += cos(drift * 0.85) * 0.045;
+  // Subtle non-cyclic air wander + sporadic integrated sideways gusts (varies per mote & height)
+  float gustGain = (0.55 + 0.90 * aSeed) * (0.65 + 0.35 * smoothstep(0.0, 2.0, h));
+  float t1 = uTime * (0.065 + 0.025 * aSeed) + aSeed * 19.31;
+  float t2 = uTime * (0.107 + 0.031 * (1.0 - aSeed)) + aSeed * 7.13;
+  p.x = mod(p.x + uWind.x * gustGain + sin(t1) * 0.035 + sin(t2) * 0.018 + 1.7, 3.4) - 1.7;
+  p.z = mod(p.z + uWind.y * gustGain + cos(t1 * 0.83) * 0.035 + cos(t2 * 1.17) * 0.018 + 1.6, 3.2) - 1.6;
   vec4 mv = modelViewMatrix * vec4(p, 1.0);
   float dist = max(-mv.z, 0.35);
   float bokeh = 1.0 + smoothstep(1.6, 4.2, dist) * 1.1;
   gl_PointSize = clamp((aSize * bokeh * 135.0) / dist, 1.8, 18.0);
   float yFade = smoothstep(0.0, 0.42, h) * smoothstep(2.35, 1.70, h);
+  float xFade = smoothstep(1.7, 1.25, abs(p.x)) * smoothstep(1.6, 1.15, abs(p.z));
   float dFade = smoothstep(0.35, 0.85, dist) * smoothstep(5.0, 2.5, dist);
-  float breathe = 0.65 + 0.35 * sin(uTime * 0.45 + aSeed * 25.0);
-  vAlpha = yFade * dFade * breathe;
+  float breathe = 0.70 + 0.30 * sin(uTime * 0.28 + aSeed * 25.0);
+  vAlpha = yFade * xFade * dFade * breathe;
   vWarm = aSeed;
   gl_Position = projectionMatrix * mv;
 }`;
@@ -624,11 +628,13 @@ export class CyberCinematics {
     geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     geo.setAttribute('aSeed', new THREE.BufferAttribute(seed, 1));
     geo.setAttribute('aSize', new THREE.BufferAttribute(size, 1));
+    this._wind = new THREE.Vector2(0, 0);
+    this._gust = { wait: 4 + Math.random() * 6, t: 0, dur: 0, vx: 0, vz: 0 };
     const mat = this._moteMat = new THREE.ShaderMaterial({
       vertexShader: MOTE_VS, fragmentShader: MOTE_FS,
       transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false,
       uniforms: {
-        uTime: { value: 0 }, uSpeed: { value: 1 }, uMode: { value: 1 },
+        uTime: { value: 0 }, uWind: { value: this._wind }, uMode: { value: 1 },
         uColA: { value: new THREE.Color('#ffdca8') }, uColB: { value: new THREE.Color('#ff9d5c') },
         uOpacity: { value: 0.45 },
       }
@@ -661,7 +667,24 @@ export class CyberCinematics {
       if (on) {
         const u = this._moteMat.uniforms;
         u.uTime.value = this.time;
-        u.uSpeed.value = 0.75 + 0.25 * Math.sin(this.barPhase * Math.PI * 0.25);   // gentle 8-bar swell
+        // #938 occasional random sideways air gusts (6-14 s calm, then a soft 2.5-5 s breeze in a random direction)
+        const G = this._gust;
+        if (G.dur > 0) {
+          G.t += dt;
+          if (G.t >= G.dur) { G.dur = 0; G.wait = 6 + Math.random() * 8; }
+          else {
+            const env = Math.sin((G.t / G.dur) * Math.PI);
+            this._wind.x += G.vx * env * env * dt;
+            this._wind.y += G.vz * env * env * dt;
+          }
+        } else {
+          G.wait -= dt;
+          if (G.wait <= 0) {
+            const a = Math.random() * Math.PI * 2, spd = 0.08 + Math.random() * 0.14;
+            G.vx = Math.cos(a) * spd; G.vz = Math.sin(a) * spd;
+            G.t = 0; G.dur = 2.5 + Math.random() * 2.5;
+          }
+        }
         u.uMode.value = m === 'embers' ? 2 : m === 'mist' ? 3 : 1;
         u.uOpacity.value = this.S.moteDensity * (this.S.haze ? 0.72 : 0.50);
         if (m === 'embers') { u.uColA.value.set('#ff8a3d'); u.uColB.value.set('#ff3b1f'); }

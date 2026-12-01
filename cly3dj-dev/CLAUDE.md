@@ -3872,3 +3872,9 @@ Both BEAT 1 buttons are gone for good (owner: not coming back; deck B's slot is 
 - Owner: halve the horizontal width of the VINYL WARP FX button and place a `WARP` slider (levels 1 to 10) right beside it in the same cell.
 - main.js: `vinylWarpLvl` (1..10, default 4; `vinylWarpAmp() = vinylWarpOn ? vinylWarpLvl * 0.00022 : 0`, so level 1 = 0.00022 ultra-subtle, level 4 = 0.00088 matching #936, level 10 = 0.0022 matching #935). `drawCinePage` splits that cell in half (`WARP FX: ON / OFF` on the left, `WARP 1/10..10/10` slider on the right, zero extra rows). Still session-only, default OFF at every start.
 - Syntax checked. sw.js v402. No Node restart. Backup backups/pre937/.
+
+## #938 Natural upward-floating booth dust motes + occasional random sideways gusts (owner, 1 Dec)
+- Owner: dust/motes looked unnatural — cyclic up-and-down path and way too fast; wants them floating slowly upward with occasional random sideways gusts.
+- Root cause in cinematics.js: `MOTE_VS` computed `mod(p.y + uTime * uSpeed * rise, 2.35)` while `tick()` oscillated `uSpeed = 0.75 + 0.25 * sin(...)`. Multiplying growing `uTime` by a sine-varying `uSpeed` has derivative `uSpeed + uTime * d(uSpeed)/dt`, so after ~30 s the particles slingshotted rapidly UP then reversed DOWN, getting faster the longer the session ran.
+- cinematics.js: removed `uSpeed` oscillation; `h = mod(p.y + uTime * rise, 2.35)` now always rises monotonically at a slow, natural speed (dust/mist `0.018..0.038 m/s`, embers `0.040..0.075 m/s`). Replaced the single-frequency horizontal circle with slow non-repeating 2-frequency wander plus sporadic random sideways air gusts (`this._gust` in `tick()`: 6–14 s calm, then a soft 2.5–5 s sin²-eased breeze integrated into `uWind`, scaled per mote and height and wrapped cleanly inside the booth volume with edge fade).
+- Syntax checked. sw.js v403. No Node restart. Backup backups/pre938/.
