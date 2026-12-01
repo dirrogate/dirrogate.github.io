@@ -3867,3 +3867,8 @@ Both BEAT 1 buttons are gone for good (owner: not coming back; deck B's slot is 
 - Owner: #935's warp was too bumpy a ride, needs to be at least 50% less.
 - main.js: `VINYL_WARP_AMP` lowered from `0.0022` to `0.0009` (~60% reduction: ~±1.1 mm at the outer rim, ~±0.7 mm mid-groove — gentle heat-warp surf). Because `uWarp` and `updateArm` both read `VINYL_WARP_AMP`, the vinyl surface, tonearm pitch, and cantilever compression all scale down together automatically.
 - Syntax checked. sw.js v401. No Node restart. Backup backups/pre936/.
+
+## #937 Half-width WARP FX toggle + 1..10 WARP slider on CYBERCINEMATICS (owner, 1 Dec)
+- Owner: halve the horizontal width of the VINYL WARP FX button and place a `WARP` slider (levels 1 to 10) right beside it in the same cell.
+- main.js: `vinylWarpLvl` (1..10, default 4; `vinylWarpAmp() = vinylWarpOn ? vinylWarpLvl * 0.00022 : 0`, so level 1 = 0.00022 ultra-subtle, level 4 = 0.00088 matching #936, level 10 = 0.0022 matching #935). `drawCinePage` splits that cell in half (`WARP FX: ON / OFF` on the left, `WARP 1/10..10/10` slider on the right, zero extra rows). Still session-only, default OFF at every start.
+- Syntax checked. sw.js v402. No Node restart. Backup backups/pre937/.

@@ -4843,12 +4843,16 @@ function armRelease(d) {
     a.targetYaw = a.yaw; a.parking = false; a.pendingR = r;
   } else { a.targetYaw = a.yaw; a.parking = r > D.R; }
 }
-// #935 Reel FX: optional warped-vinyl surfing + tonearm gimbal pivot + cantilever shock-absorber lag (session-only, OFF at every start)
-let vinylWarpOn = false;
-const VINYL_WARP_AMP = 0.0009;   // #936 owner: ~60% subtler than #935's 0.0022 (gentle heat-warp surf, not bumpy)
+// #935/#937 Reel FX: optional warped-vinyl surfing + tonearm gimbal pivot + cantilever shock-absorber lag (session-only, OFF at every start)
+let vinylWarpOn = false, vinylWarpLvl = 4;   // #937 1..10 level (1 = 0.00022 subtle, 4 = 0.00088 gentle, 10 = 0.0022 heavy)
+const vinylWarpAmp = () => vinylWarpOn ? vinylWarpLvl * 0.00022 : 0;
 function setVinylWarpOn(on) {
   vinylWarpOn = !!on;
-  setVinylWarp(vinylWarpOn ? VINYL_WARP_AMP : 0);
+  setVinylWarp(vinylWarpAmp());
+}
+function setVinylWarpLvl(lvl) {
+  vinylWarpLvl = clamp(Math.round(lvl), 1, 10);
+  setVinylWarp(vinylWarpAmp());
 }
 function updateArm(d, dt) {
   const a = d.arm, u = d.g.userData;
@@ -4914,7 +4918,7 @@ function updateArm(d, dt) {
     const ph = stylusAngle(d), sideB = d.record.sideUp === 'B';
     const ang = sideB ? Math.PI - (ph - d.recAngle) : (ph - d.recAngle);
     const rn = Math.min(1, warpR / recD(d).R);
-    const surfY = (sideB ? -1 : 1) * (Math.sin(ang) + 0.35 * Math.sin(2 * ang + 0.9)) * rn * rn * VINYL_WARP_AMP;
+    const surfY = (sideB ? -1 : 1) * (Math.sin(ang) + 0.35 * Math.sin(2 * ang + 0.9)) * rn * rn * vinylWarpAmp();
     const k = 1 - Math.exp(-Math.min(0.05, dt) * 26);
     a.warpY = (a.warpY || 0) + (surfY - (a.warpY || 0)) * k;
     pitchAdd = -Math.atan2(a.warpY, ARM.L);
@@ -8008,7 +8012,8 @@ function drawCinePage(T) {
     { b: 1, label: `BOOTH MOTES: ${S.motes.toUpperCase()}`, on: S.motes !== 'off', act: () => { cine.cycleMotes(); drawMixScreen(); } },
     { s: 1, label: 'MOTE DENSITY', v: clamp(S.moteDensity, 0, 1), txt: Math.round(S.moteDensity * 100) + '%', set: v => { cine.set('moteDensity', +v.toFixed(2)); } },
     { b: 1, label: S.haze ? 'BOOTH HAZE BOOST: ON' : 'BOOTH HAZE BOOST: OFF', on: S.haze, act: () => { cine.set('haze', !S.haze); drawMixScreen(); } },
-    { b: 1, label: vinylWarpOn ? 'VINYL WARP FX: ON' : 'VINYL WARP FX: OFF', on: vinylWarpOn, act: () => { setVinylWarpOn(!vinylWarpOn); toast(vinylWarpOn ? 'VINYL WARP FX ON (Reel mode): warped vinyl + tonearm/cantilever ride' : 'VINYL WARP FX OFF', 2200); drawMixScreen(); } },   // #935
+    { split: 1, label: vinylWarpOn ? 'WARP FX: ON' : 'WARP FX: OFF', on: vinylWarpOn, act: () => { setVinylWarpOn(!vinylWarpOn); toast(vinylWarpOn ? `VINYL WARP FX ON (level ${vinylWarpLvl}/10)` : 'VINYL WARP FX OFF', 2000); drawMixScreen(); },
+      sLabel: 'WARP', v: (vinylWarpLvl - 1) / 9, txt: `${vinylWarpLvl}/10`, set: v => { setVinylWarpLvl(1 + v * 9); } },   // #935/#937 half-width toggle + 1..10 slider
     { b: 1, label: S.panoRot ? `PANO DRIFT: ${S.panoRot}B (${S.panoRot * 4}b)` : 'PANO DRIFT: OFF', on: S.panoRot > 0, act: () => { const i = PANO_ROTS.indexOf(S.panoRot); cine.set('panoRot', PANO_ROTS[(i + 1) % PANO_ROTS.length]); drawMixScreen(); } },
     { b: 1, label: `32-BAR GRADE: ${S.panoGrade.toUpperCase()}`, on: S.panoGrade !== 'off', act: () => { const i = PANO_GRADES.indexOf(S.panoGrade); cine.set('panoGrade', PANO_GRADES[(i + 1) % PANO_GRADES.length]); drawMixScreen(); } },
     { b: 1, label: S.panoBreathe ? '8-BAR BREATHE: ON' : '8-BAR BREATHE: OFF', on: S.panoBreathe, act: () => { cine.set('panoBreathe', !S.panoBreathe); drawMixScreen(); } },
@@ -8019,7 +8024,11 @@ function drawCinePage(T) {
   if (!P) { CR = Math.min(33, Math.floor((H - y0 - 6) / Math.ceil(cells.length / cc))); chh = CR - 3; }
   cells.forEach((c, i) => {
     const x = L + (i % cc) * (cw + cg), y = y0 + 4 + Math.floor(i / cc) * CR;
-    if (c.s) tSlider(g, x, y, cw, chh, c.label, c.v, c.txt, c.set);
+    if (c.split) {
+      const hw = (cw - 6) / 2;
+      btn(x, y, hw, chh, c.label, c.on, c.act, false, P ? 14 : 12);
+      tSlider(g, x + hw + 6, y, hw, chh, c.sLabel, c.v, c.txt, c.set);
+    } else if (c.s) tSlider(g, x, y, cw, chh, c.label, c.v, c.txt, c.set);
     else btn(x, y, cw, chh, c.label, c.on, c.dim ? null : c.act, !!c.dim, P ? 15 : 13);
   });
   if (P) note('Freeze-Frame Handover holds Video A\'s last frame, frees its decoder, then blends live Video B in (max 1 decoder on Quest 3). Add panos in VISUALS > PANO > + PANO LIST.', y0 + 4 + Math.ceil(cells.length / cc) * CR + 10);

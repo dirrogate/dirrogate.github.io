@@ -1,6 +1,6 @@
 # DirroDJ (formerly Cly3DJ): project overview
 
-Updated 1 Dec 2026 (decision log up to #936 in `ViRe_Custom/CLAUDE.md`; #530–#537, #606, #787–#809, #837–#871 were added by Gemini_NEON sessions). Written so a new Claude session (for example on Claude cloud) can pick the project up from here: read this file, then the newest entries at the bottom of `CLAUDE.md`.
+Updated 1 Dec 2026 (decision log up to #937 in `ViRe_Custom/CLAUDE.md`; #530–#537, #606, #787–#809, #837–#871 were added by Gemini_NEON sessions). Written so a new Claude session (for example on Claude cloud) can pick the project up from here: read this file, then the newest entries at the bottom of `CLAUDE.md`.
 
 DirroDJ (renamed from Cly3DJ on 25 Oct 2026, #463; the dev folder keeps the name `cly3dj-dev`, code and storage keys stay `vire`) is a two-deck vinyl DJ setup for the Meta Quest 3, running in the browser (WebXR). It keeps the old-school vinyl workflow and adds modern help, but never a flat-out auto sync. It started from Vinyl Reality Lite as a visual reference; it is our own app, built with three.js, and copies nothing from Vinyl Reality.
 
@@ -267,7 +267,7 @@ A Samsung M33 (S22 / S24 planned) films the DJ with the virtual gear composited 
 
 ## Status (1 Dec)
 
-- **Release:** everything from #911 to #936 is in `cly3dj-dev` only (sw.js `vire-app-v401`), waiting for the owner's push and a go before `cly3dj`.
+- **Release:** everything from #911 to #937 is in `cly3dj-dev` only (sw.js `vire-app-v402`), waiting for the owner's push and a go before `cly3dj`.
 - **Tablet is landscape only (#929):** `tabletDir()` always returns 'up'; the screen and the PREVIEW lid never turn to portrait. Portrait drawing code is still in the pages but unreachable; don't add portrait layouts to new pages.
 - **DirroVJdude (#911 to #915):** no dome-turn cues, CAM LOOKS (MIAMI grade, DIRRODJ CAM hand-held), CYCLOWALL always behind the DJ, DUDE PLAYLIST (hand-built, 6 slots), VJDUDE'S MIX, SHOWTIME! LAYER 960 x 540 / 1280 x 720 (#913).
 - **DIRRODJ CAM (#917 to #924, #927, #930):** DirroDj📹 merged into DIRRODJ CAM, which starts there and pushes in on the DJ's face and hands. The wide shot is focused on the head and decks and stays sharp. VJ Dude's FOCUS slider is now CIRCLE OF ISOLATION (the owner's own term), which sets how soft the background goes on a push-in. #930: no depth buffer at all on the push-ins any more (black shading on the CYBERDIRRO PLATE face during punch in / out), so the push-ins lose the depth blur; MIAMI grade, vignette, Black Pro-Mist, grain and corner CA still apply.
@@ -278,8 +278,8 @@ A Samsung M33 (S22 / S24 planned) films the DJ with the virtual gear composited 
 - **PANO page (#929):** DOME LIGHT: ON / OFF and DOME 2D / 3D beside GAMMA (copies still in PORTALS SETUP).
 - **4:3 video panos (#931):** a 4:3 video (e.g. 5760 x 4320) is read as over-under 3D 360 with each eye squeezed vertically; the dome stretches it back. Videos only; DOME 3D shows it in stereo. #933: the tablet PREVIEW (GoPros, DIRRODJ CAM) shows the left eye of any stereo dome in DOME 3D (stream.js adds three's left-eye layer 1 to the SHOWTIME! camera); #934: the GoPro screens, GOPRO 2 recording and CYCLOWALL camera mode too (director.js DjCam camera sees layer 1). Quest Browser decodes above 4K only in H.265 / AV1.
 - **Placement laser (#932):** B laser + GRIP also carries the flight case (any height, TRAY included, with the gear on it), the record crate, the Twitch chat panel (while on) and the tablet remote (docks within 8 cm of its slot).
-- **VINYL WARP FX (#935, #936):** session-only toggle (default OFF) on CYBERCINEMATICS for macro Instagram reels — GPU vertex-warped vinyl + lagged tonearm gimbal surfing + cantilever shock-absorber compression (`textures.js`, `models.js`, `main.js`).
-- **Not yet tried on the Quest:** #925 to #936.
+- **VINYL WARP FX (#935–#937):** session-only toggle (default OFF) on CYBERCINEMATICS for macro Instagram reels — GPU vertex-warped vinyl + lagged tonearm gimbal surfing + cantilever shock-absorber compression (`textures.js`, `models.js`, `main.js`).
+- **Not yet tried on the Quest:** #925 to #937.
 
 ## Status (22 Nov)
 
