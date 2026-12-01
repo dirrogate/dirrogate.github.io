@@ -109,7 +109,8 @@ export class VJDude {
     // the mix
     this.bpms = { sundowner: 124, night: 124, late: 140 }; this.seed = 1; this.pos = 0; this.custom = null;   // #914 custom = { name, cues: [{ s, b, a, v }] } a hand-built playlist, else the dealt mix   // pos = seconds into the 2-hour mix
     this._side = -1; this._djSide = 1; this.bph = 0; this._kick = 0; this._gest = { kind: 'rest', beat: 0 }; this._free = [0, 0]; this._pump = [0, 0];   // #890 idle fist pumps
-    this.mrec = null; this._mw = 0; this.movesNew = 0; this._loadMoves();   // #889 _side -1: the canvas is mirrored on the panel, his side reads it this.auto = true; this.cuts = true; this.scroll = 0;
+    this.mrec = null; this._mw = 0; this.movesNew = 0; this._loadMoves();   // #889 _side -1: the canvas is mirrored on the panel, his side reads it
+    this.auto = true; this.cuts = true; this.scroll = 0;   // #933 were swallowed by the comment above since #889 (first run: auto / cuts off, scroll undefined)
     this.anim = null;   // his reach { cue, id, kind, t, lead, v0, v1, fired } or a back-off { kind: 'back', t }
     this.djDrag = null; this.flash = new Map();
     this.cut = null;    // { until } while the camera should be on him

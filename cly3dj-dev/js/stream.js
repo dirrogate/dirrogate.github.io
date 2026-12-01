@@ -914,6 +914,10 @@ export class Streamer {
     if (cam.fov !== src.fov) { cam.fov = src.fov; cam.updateProjectionMatrix(); }
     // layer 0 holds every prop (gear, neon, ...): showPrep hides the ones that are switched off; the robot has its own layer
     cam.layers.mask = ((O.gear || O.gopro || O.panel || O.chalk || O.neon || O.backdrop === 'dome') ? 1 : 0) | (O.robot && this.env.avLayer != null ? 1 << this.env.avLayer : 0);
+    // #933 owner: a stereo pano (e.g. the 5760 x 4320 over-under video, #931) vanished from the PREVIEW with DOME 3D on in the headset:
+    // skybox.setStereo moves the dome's left-eye mesh to layer 1 and the right-eye mesh to layer 2. Add layer 1 so the PREVIEW shows the left eye.
+    // Nothing else uses layers 1 / 2 (three's XR eye cameras); with DOME 2D or a mono pano the dome stays on layer 0 as before.
+    if (O.backdrop === 'dome') cam.layers.mask |= 2;
     this._wallShot = false;
     if (this.stuLocal) { const st = performance.now(); this._stuPose(cam, W, H, st); this.layerOk = false; this._stuPack(null, st); return; }   // #504 no scene render here: DirroVJ draws it
     const sc = this.env.scene, prevRT = r.getRenderTarget(), prevXR = r.xr.enabled, prevSh = r.shadowMap.autoUpdate, prevCol = r.getClearColor(_c1), prevA = r.getClearAlpha();
