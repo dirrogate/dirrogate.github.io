@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { Muxer, FileSystemWritableFileStreamTarget } from '../vendor/mp4muxer/mp4-muxer.mjs';
 
-const DIR = 'vire-rec', KEEP = 3, W = 1280, H = 720, FPS = 30;
+const DIR = 'vire-rec', KEEP = 3, W = 1280, H = 720, FPS = 24;   // #940 24 fps cinema rate (exact 72 Hz / 3 on Quest 3)
 const pad = n => String(n).padStart(2, '0');
 const stamp = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}_${pad(d.getHours())}-${pad(d.getMinutes())}-${pad(d.getSeconds())}`;
 
@@ -149,7 +149,7 @@ export class GoProRec {
       this._ensureBlit();
       this._muxer = muxer; this._ve = ve; this._w = writable;
       this.name = name; this.t0 = performance.now(); this.frames = 0; this.on = true;
-      this.toast('● GOPRO 2 REC started (720p30' + (this._ae ? ' + master audio)' : ')'), 2600);
+      this.toast('● GOPRO 2 REC started (720p24' + (this._ae ? ' + master audio)' : ')'), 2600);
       return true;
     } catch (e) {
       this.toast('GOPRO 2 REC could not start: ' + (e.message || e), 4500);

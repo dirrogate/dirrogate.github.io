@@ -3884,3 +3884,9 @@ Both BEAT 1 buttons are gone for good (owner: not coming back; deck B's slot is 
 - gopro.js (`this.cam`), director.js (`DjCam.cam`), stream.js (`_layerFrame` `ly.cam`): lowered near clipping plane from `0.05` (5 cm) to `0.008` (8 mm), `far` stays `40` m (5000:1 ratio, safe for 24-bit depth buffer). Both GoPro screens, GOPRO 2 recordings, and tablet PREVIEW / SHOWTIME! can now get within 8 mm of the turntable/cartridge/vinyl without slicing into geometry.
 - cinematics.js: mote opacity lowered ~45% (`0.72/0.50` → `0.40/0.27`); upward rise speed and random sideways gust speed increased ~15% (dust/mist `0.021..0.044 m/s`, embers `0.046..0.086 m/s`, gusts `0.092..0.252 m/s`).
 - Syntax checked. sw.js v404. No Node restart. Backup backups/pre939/.
+
+## #940 GOPRO 2 720p24 cinema rate + time-based 24 fps gate (owner, 2 Dec)
+- Owner: GOPRO 2 recordings came out at 12.222 fps avg / 16.667 fps max (MediaInfo) because `every = 3` blindly divided 36–50 Hz Quest ASW/load FPS by 3; prefers 24 fps cinema rate (exact 72 Hz / 3 on Quest 3, lighter load).
+- goprorec.js: `FPS` changed from `30` to `24` (720p24 hardware H.264, keyframe every 2 s = 48 frames, frame duration `1e6 / 24`, toast updated to `720p24`).
+- director.js (`DjCam.render`): added optional `minMs = 0` parameter; when `minMs > 0`, gates by elapsed time (`t0 - this.lastMs >= minMs`) instead of frame-count modulo (`every`). main.js (`stepDjCam`) passes `gp2Rec ? 39 : 0` (39 ms hits every 3rd 72 Hz frame = exact 24.0 fps, and still captures ~18–24 fps if Quest dips to 36–50 Hz instead of collapsing to 12 fps). Non-recording behaviour unchanged.
+- Syntax checked. sw.js v405. No Node restart. Backup backups/pre940/.

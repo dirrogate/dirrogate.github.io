@@ -687,12 +687,16 @@ export class DjCam {
     if (this.preset === 'cabin') { const t = performance.now() / 1000; this.cam.rotateZ(0.0035 * Math.sin(t * 0.41 + 0.7) + 0.002 * Math.sin(t * 1.13)); }   // #912 a little roll
     const fov = (CAM_PRESETS[this.preset] || CAM_PRESETS.gopro).fov; if (this.cam.fov !== fov) { this.cam.fov = fov; this.cam.updateProjectionMatrix(); }
   }
-  // every: render one frame in `every` (90 Hz headset / 3 = 30 fps). prep() hides what the cam mustn't see and returns
-  // an undo function.
-  render(scene, dt, every, prep) {
+  // every: render one frame in `every` (90 Hz headset / 3 = 30 fps); when minMs > 0 (#940 GOPRO 2 24 fps rec),
+  // gate by elapsed time instead of frame count so 36-50 Hz ASW dips don't divide the recording down to 12 fps.
+  render(scene, dt, every, prep, minMs = 0) {
     this.t += dt;
-    if (++this.n % every) return false;
-    const r = this.renderer, t0 = performance.now();
+    const t0 = performance.now();
+    if (minMs > 0) {
+      if (t0 - this.lastMs < minMs) return false;
+    } else if (++this.n % every) return false;
+    this.lastMs = t0;
+    const r = this.renderer;
     const prevRT = r.getRenderTarget(), prevXR = r.xr.enabled, prevSh = r.shadowMap.autoUpdate;
     const undo = prep ? prep() : null;
     try {

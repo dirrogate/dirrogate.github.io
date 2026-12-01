@@ -12204,7 +12204,7 @@ function stepDjCam(dt) {
     // #828 only GOPRO 2's selfie screen wants the picture (not recording, no stream / CYCLOWALL / aiming GOPRO 1): half rate (headset every 6th frame, ~12 fps)
     const selfieOnly = (gp2Live || (gopro && gopro.on)) && !gp2Rec && ledMode !== 'cam' && !(streamer && (streamer.needsCamRT || streamer.wantsCam)) && !(gopro && gopro.aiming);
     const every = (xrOn ? (testState.cam2 ? 2 : 3) : 2) * (selfieOnly ? 2 : 1);
-    const did = roboRender(pose, gear, dt, () => djcam.render(scene, dt, every, djPrep));
+    const did = roboRender(pose, gear, dt, () => djcam.render(scene, dt, every, djPrep, gp2Rec ? 39 : 0));   // #940 24 fps time-based gate while GOPRO 2 records (39 ms hits every 3rd 72 Hz frame cleanly)
     if (did) {
       djcamLastT = performance.now();
       const isHdr = djcam.rt.texture.type !== THREE.UnsignedByteType;
