@@ -4845,7 +4845,7 @@ function armRelease(d) {
 }
 // #935 Reel FX: optional warped-vinyl surfing + tonearm gimbal pivot + cantilever shock-absorber lag (session-only, OFF at every start)
 let vinylWarpOn = false;
-const VINYL_WARP_AMP = 0.0022;
+const VINYL_WARP_AMP = 0.0009;   // #936 owner: ~60% subtler than #935's 0.0022 (gentle heat-warp surf, not bumpy)
 function setVinylWarpOn(on) {
   vinylWarpOn = !!on;
   setVinylWarp(vinylWarpOn ? VINYL_WARP_AMP : 0);

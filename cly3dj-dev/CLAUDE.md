@@ -3862,3 +3862,8 @@ Both BEAT 1 buttons are gone for good (owner: not coming back; deck B's slot is 
 - models.js: `Record3D` applies `applyVinylWarp` to `edgeMat` and sets `uRecR` to `D.R` (both 12" and 7" stay watertight); `PARTS.tonearm()` adds a tiny silver `cantilever` rod + diamond stylus cone (~20 tris) under `head` (`userData.cantilever`).
 - main.js: session-only `vinylWarpOn = false` (`VINYL_WARP_AMP = 0.0022`), toggled by `VINYL WARP FX: ON / OFF` on CYBERCINEMATICS (`drawCinePage`). In `updateArm()`, when ON and the needle is down (`a.lift < 0.02`), computes the exact warp height under the stylus (Side A and Side B), tracks `a.warpY` with a ~20 ms inertia lag (`pitch.rotation.x` offset), and drives `cantilever.rotation.x` from `surfY - a.warpY` for shock-absorber compression. Works identically in ORIGINAL and VREAL deck modes.
 - Syntax checked only, not tried on the Quest. sw.js v400. No Node restart. Backup backups/pre935/.
+
+## #936 Subtler VINYL WARP FX (~60% less warp amplitude) (owner, 1 Dec)
+- Owner: #935's warp was too bumpy a ride, needs to be at least 50% less.
+- main.js: `VINYL_WARP_AMP` lowered from `0.0022` to `0.0009` (~60% reduction: ~±1.1 mm at the outer rim, ~±0.7 mm mid-groove — gentle heat-warp surf). Because `uWarp` and `updateArm` both read `VINYL_WARP_AMP`, the vinyl surface, tonearm pitch, and cantilever compression all scale down together automatically.
+- Syntax checked. sw.js v401. No Node restart. Backup backups/pre936/.
