@@ -719,7 +719,7 @@ function setMonitor(on) {
 function stepMonitor(now) {
   if (!monOn || !streamer || now - monT < 140) return; monT = now;
   const S = streamer, g = monG, W = 384, H = 216;
-  let src = S.source === 'phone' ? liveVideo : S.source === 'headset' && !S.fit.gear ? S.camVideo : S.canvas;
+  let src = S.source === 'phone' ? liveVideo : (S.source === 'headset' && !S.fit.gear && arMode) ? S.camVideo : S.canvas;   // #942 FULL VR HEADSET CAM renders to S.canvas (no physical passthrough cam)
   if (S.stuRun) src = pvTex.image || null;   // #380 S8 STUDIO: what the S8 puts out (its preview pictures, sent while PREVIEW is on)
   g.fillStyle = '#05070c'; g.fillRect(0, 0, W, H);
   const w = src && (src.videoWidth || src.width), h = src && (src.videoHeight || src.height);
@@ -2258,7 +2258,7 @@ function vidRecTap() {
 // #331 LIVE STREAM: master bus (never CUE) + a picture source, straight to Twitch from the headset (stream.js)
 streamer = CAMERA_ROLE ? null : new Streamer({
   smsList: () => (dirro && dirro.sms) || [],   // #507 HoloSMS for DirroVJ's scroller desk
-  engine, renderer, djcam, scene, camera, realDepth: () => realDepth,   // #745 HEADSET CAM soft occlusion   // #333 scene / camera for the MR headset picture
+  engine, renderer, djcam, scene, camera, inAR: () => !!arMode, realDepth: () => realDepth,   // #942 inAR: HEADSET CAM uses virtual VR eye in FULL VR, physical cam only in Passthrough   // #745 HEADSET CAM soft occlusion   // #333 scene / camera for the MR headset picture
   // #336 SHOW / VIDEOWALL
   avLayer: AV_LAYER, showCam: () => djcam && djcam.cam, scroller: () => (ledMode === 'meta' && vd.mp.fs ? null : scroller), chat: () => chat,   /* #761 the flat scroller hides while the floor scroller runs */   // #340
   showState: () => vjShowState(),   // #523 SHOWTIME! state for DirroVJ's desk
