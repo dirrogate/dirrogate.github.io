@@ -22,6 +22,10 @@ const startTitle = document.getElementById('startTitle');
 const startHolo = document.getElementById('startHolo');
 const startPitch = document.getElementById('startPitch');
 const vStartPitch = document.getElementById('vStartPitch');
+const startAvPlateBtn = document.getElementById('startAvPlate');
+const startAvBeanieBtn = document.getElementById('startAvBeanie');
+const avPlateBtn = document.getElementById('avPlate');
+const avBeanieBtn = document.getElementById('avBeanie');
 const startPortBtn = document.getElementById('startPort');
 const startLandBtn = document.getElementById('startLand');
 const fmtPortBtn = document.getElementById('fmtPort');
@@ -71,6 +75,7 @@ function toast(msg, ms = 2400) {
 }
 
 const S = Object.assign({
+  avatar: 'plate',      // 'plate' (cyberdirro_plate.glb) | 'beanie51' (cly3dj_beanie_plate_51.glb)
   format: 'portrait',   // 'portrait' (720x1280) | 'landscape' (1280x720)
   title: 'GEN X DJs · 33 1/3 · LIVE VLOG',
   holoText: 'TONIGHT LIVE IN THE BOOTH · 33 1/3 RPM',
@@ -205,50 +210,96 @@ function stepVisorHud(dt) {
   hudTex.needsUpdate = true;
 }
 
-// ---- Load CYBERDIRRO PLATE + VR GLASSES ----
+// ---- Load Avatar (CYBERDIRRO PLATE / CLY3DJ BEANIE 51) + VR GLASSES ----
+const AVATAR_URLS = {
+  plate: '../models/avatar/cyberdirro_plate.glb',
+  beanie51: '../models/avatar/cly3dj_beanie_plate_51.glb',
+};
 const loader = new GLTFLoader();
 if (MeshoptDecoder) loader.setMeshoptDecoder(MeshoptDecoder);
+const avatarCache = {};
+let activeAvatarKey = null;
+let avatarHasFull51 = false;
 const internalMeshes = [];   // #947 AvatarCorneas, AvatarEyes, AvatarTeeth, Breastplate_InnerBaffle (hidden whenever opacity < 100%)
 const morphTargets = [];
 
-async function loadModels() {
-  const avGltf = await loader.loadAsync('../models/avatar/cyberdirro_plate.glb');
-  const root = avGltf.scene;
-  root.updateMatrixWorld(true);
+async function selectAvatar(key) {
+  const k = AVATAR_URLS[key] ? key : 'plate';
+  S.avatar = k;
+  startAvPlateBtn.classList.toggle('active', k === 'plate');
+  startAvBeanieBtn.classList.toggle('active', k === 'beanie51');
+  avPlateBtn.classList.toggle('active', k === 'plate');
+  avBeanieBtn.classList.toggle('active', k === 'beanie51');
+  saveState();
+  if (!modelsStarted) return;
+  if (activeAvatarKey === k && avatarCache[k]) return;
 
-  let headBone = null, leftEye = null, rightEye = null;
-  root.traverse(o => {
-    if (o.isBone) {
-      const n = o.name.toLowerCase();
-      if (!headBone && (n === 'head' || n.endsWith('head'))) headBone = o;
-      if (!leftEye && /lefteye|eye_l/.test(n)) leftEye = o;
-      if (!rightEye && /righteye|eye_r/.test(n)) rightEye = o;
-    }
-    if (o.isMesh) {
-      o.frustumCulled = false;
-      if (/cornea|eye|teeth|baffle|tongue|mouth/i.test(o.name)) internalMeshes.push(o);
-      if (o.morphTargetDictionary && o.morphTargetInfluences) {
-        const lowerDict = {};
-        for (const [k, idx] of Object.entries(o.morphTargetDictionary)) lowerDict[k.toLowerCase()] = idx;
-        morphTargets.push({ mesh: o, dict: lowerDict });
+  let entry = avatarCache[k];
+  if (!entry) {
+    toast(`Loading ${k === 'beanie51' ? 'CLY3DJ BEANIE 51' : 'CYBERDIRRO PLATE'}…`, 2200);
+    const avGltf = await loader.loadAsync(AVATAR_URLS[k]);
+    const root = avGltf.scene;
+    root.updateMatrixWorld(true);
+
+    let headBone = null, leftEye = null, rightEye = null, leftEyeball = null, rightEyeball = null;
+    const internals = [], morphs = [];
+    let hasFull51 = false;
+    root.traverse(o => {
+      if (o.isBone) {
+        const n = o.name.toLowerCase();
+        if (!headBone && (n === 'head' || n.endsWith('head'))) headBone = o;
+        if (!leftEye && /lefteye|eye_l/.test(n)) leftEye = o;
+        if (!rightEye && /righteye|eye_r/.test(n)) rightEye = o;
       }
-    }
-  });
+      if (o.isMesh) {
+        o.frustumCulled = false;
+        if (/cornea|eye|teeth|baffle|tongue|mouth/i.test(o.name)) internals.push(o);
+        if (!leftEyeball && /lefteyeball/i.test(o.name)) leftEyeball = o;
+        if (!rightEyeball && /righteyeball/i.test(o.name)) rightEyeball = o;
+        if (o.morphTargetDictionary && o.morphTargetInfluences) {
+          const lowerDict = {};
+          for (const [mk, idx] of Object.entries(o.morphTargetDictionary)) lowerDict[mk.toLowerCase()] = idx;
+          if (lowerDict.mouthleft !== undefined && lowerDict.mouthdimpleleft !== undefined) hasFull51 = true;
+          morphs.push({ mesh: o, dict: lowerDict });
+        }
+      }
+    });
 
-  const box = new THREE.Box3().setFromObject(root);
-  const center = box.getCenter(new THREE.Vector3());
-  const size = box.getSize(new THREE.Vector3());
-  const eyePos = new THREE.Vector3(center.x, box.max.y - size.y * 0.28, center.z);
-  if (leftEye && rightEye) {
-    const lp = new THREE.Vector3(), rp = new THREE.Vector3();
-    leftEye.getWorldPosition(lp); rightEye.getWorldPosition(rp);
-    eyePos.copy(lp).add(rp).multiplyScalar(0.5);
-  } else if (headBone) {
-    headBone.getWorldPosition(eyePos);
-    eyePos.y += 0.055;
+    const box = new THREE.Box3().setFromObject(root);
+    const center = box.getCenter(new THREE.Vector3());
+    const size = box.getSize(new THREE.Vector3());
+    const eyePos = new THREE.Vector3(center.x, box.max.y - size.y * 0.28, center.z);
+    if (leftEye && rightEye) {
+      const lp = new THREE.Vector3(), rp = new THREE.Vector3();
+      leftEye.getWorldPosition(lp); rightEye.getWorldPosition(rp);
+      eyePos.copy(lp).add(rp).multiplyScalar(0.5);
+    } else if (leftEyeball && rightEyeball) {
+      const lp = new THREE.Box3().setFromObject(leftEyeball).getCenter(new THREE.Vector3());
+      const rp = new THREE.Box3().setFromObject(rightEyeball).getCenter(new THREE.Vector3());
+      eyePos.copy(lp).add(rp).multiplyScalar(0.5);
+    } else if (headBone) {
+      headBone.getWorldPosition(eyePos);
+      eyePos.y += 0.055;
+    }
+    root.position.sub(eyePos);
+    entry = { root, internals, morphs, hasFull51 };
+    avatarCache[k] = entry;
   }
-  root.position.sub(eyePos);
-  avatarPivot.add(root);
+
+  while (avatarPivot.children.length) avatarPivot.remove(avatarPivot.children[0]);
+  avatarPivot.add(entry.root);
+  internalMeshes.length = 0; internalMeshes.push(...entry.internals);
+  morphTargets.length = 0; morphTargets.push(...entry.morphs);
+  avatarHasFull51 = entry.hasFull51;
+  for (const mk in smoothMorphs) delete smoothMorphs[mk];
+  activeAvatarKey = k;
+  applyVisualSettings();
+}
+
+let modelsStarted = false;
+async function loadModels() {
+  modelsStarted = true;
+  await selectAvatar(S.avatar);
 
   const glGltf = await loader.loadAsync('../models/props/vr_glasses.glb');
   const vrGlassesRoot = glGltf.scene;
@@ -536,11 +587,11 @@ function stepTracking(now, dt) {
           const raw = {};
           for (const cat of cats) raw[cat.categoryName] = cat.score;
           const rawJaw = raw.jawOpen || 0;
-          // Synthesize smirk / horizontal twist from MediaPipe mouthDimple + mouthLeft/Right (missing on cyberdirro_plate.glb)
-          const extraSmileL = (raw.mouthDimpleRight || 0) * 0.9 + (raw.mouthRight || 0) * 0.65;
-          const extraSmileR = (raw.mouthDimpleLeft || 0) * 0.9 + (raw.mouthLeft || 0) * 0.65;
-          const extraStretchL = (raw.mouthRight || 0) * 0.85;
-          const extraStretchR = (raw.mouthLeft || 0) * 0.85;
+          // Synthesize smirk / horizontal twist only on 26-morph cyberdirro_plate.glb; 51-morph Beanie uses native ARKit targets directly!
+          const extraSmileL = avatarHasFull51 ? 0 : ((raw.mouthDimpleRight || 0) * 0.9 + (raw.mouthRight || 0) * 0.65);
+          const extraSmileR = avatarHasFull51 ? 0 : ((raw.mouthDimpleLeft || 0) * 0.9 + (raw.mouthLeft || 0) * 0.65);
+          const extraStretchL = avatarHasFull51 ? 0 : ((raw.mouthRight || 0) * 0.85);
+          const extraStretchR = avatarHasFull51 ? 0 : ((raw.mouthLeft || 0) * 0.85);
 
           for (const cat of cats) {
             const mName = mirrorMorphName(cat.categoryName);
@@ -770,6 +821,13 @@ opacitySide.value = opacitySlider.value = String(S.opacity);
 gearTiltSlider.value = String(S.gearTilt);
 if (S.fillLight) { document.body.classList.add('fill-light'); btnFill.classList.add('active'); }
 applyFormat(S.format);
+startAvPlateBtn.classList.toggle('active', S.avatar !== 'beanie51');
+startAvBeanieBtn.classList.toggle('active', S.avatar === 'beanie51');
+avPlateBtn.classList.toggle('active', S.avatar !== 'beanie51');
+avBeanieBtn.classList.toggle('active', S.avatar === 'beanie51');
+
+startAvPlateBtn.onclick = avPlateBtn.onclick = () => selectAvatar('plate');
+startAvBeanieBtn.onclick = avBeanieBtn.onclick = () => selectAvatar('beanie51');
 
 function setTitle(val) { S.title = val; startTitle.value = val; visorTitle.value = val; saveState(); }
 startTitle.oninput = () => setTitle(startTitle.value);
