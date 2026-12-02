@@ -1,6 +1,6 @@
 # DirroDJ (formerly Cly3DJ): project overview
 
-Updated 1 Dec 2026 (decision log up to #940 in `ViRe_Custom/CLAUDE.md`; #530–#537, #606, #787–#809, #837–#871 were added by Gemini_NEON sessions). Written so a new Claude session (for example on Claude cloud) can pick the project up from here: read this file, then the newest entries at the bottom of `CLAUDE.md`.
+Updated 1 Dec 2026 (decision log up to #941 in `ViRe_Custom/CLAUDE.md`; #530–#537, #606, #787–#809, #837–#871 were added by Gemini_NEON sessions). Written so a new Claude session (for example on Claude cloud) can pick the project up from here: read this file, then the newest entries at the bottom of `CLAUDE.md`.
 
 DirroDJ (renamed from Cly3DJ on 25 Oct 2026, #463; the dev folder keeps the name `cly3dj-dev`, code and storage keys stay `vire`) is a two-deck vinyl DJ setup for the Meta Quest 3, running in the browser (WebXR). It keeps the old-school vinyl workflow and adds modern help, but never a flat-out auto sync. It started from Vinyl Reality Lite as a visual reference; it is our own app, built with three.js, and copies nothing from Vinyl Reality.
 
@@ -267,7 +267,7 @@ A Samsung M33 (S22 / S24 planned) films the DJ with the virtual gear composited 
 
 ## Status (1 Dec)
 
-- **Release:** everything from #911 to #940 is in `cly3dj-dev` only (sw.js `vire-app-v405`), waiting for the owner's push and a go before `cly3dj`.
+- **Release:** everything from #911 to #941 is in `cly3dj-dev` only (sw.js `vire-app-v406`), waiting for the owner's push and a go before `cly3dj`.
 - **Tablet is landscape only (#929):** `tabletDir()` always returns 'up'; the screen and the PREVIEW lid never turn to portrait. Portrait drawing code is still in the pages but unreachable; don't add portrait layouts to new pages.
 - **DirroVJdude (#911 to #915):** no dome-turn cues, CAM LOOKS (MIAMI grade, DIRRODJ CAM hand-held), CYCLOWALL always behind the DJ, DUDE PLAYLIST (hand-built, 6 slots), VJDUDE'S MIX, SHOWTIME! LAYER 960 x 540 / 1280 x 720 (#913).
 - **DIRRODJ CAM (#917 to #924, #927, #930):** DirroDj📹 merged into DIRRODJ CAM, which starts there and pushes in on the DJ's face and hands. The wide shot is focused on the head and decks and stays sharp. VJ Dude's FOCUS slider is now CIRCLE OF ISOLATION (the owner's own term), which sets how soft the background goes on a push-in. #930: no depth buffer at all on the push-ins any more (black shading on the CYBERDIRRO PLATE face during punch in / out), so the push-ins lose the depth blur; MIAMI grade, vignette, Black Pro-Mist, grain and corner CA still apply.
@@ -282,7 +282,8 @@ A Samsung M33 (S22 / S24 planned) films the DJ with the virtual gear composited 
 - **Booth dust motes (#938, #939):** fixed the `uTime * oscillating uSpeed` slingshot bug in `cinematics.js`; motes now float slowly and monotonically upward with occasional random sideways air gusts.
 - **GoPro macro near plane (#939):** lowered from 5 cm (`0.05`) to 8 mm (`0.008`) on `gopro.js`, `director.js` (`DjCam`), and `stream.js` (`_layerFrame`) for tight turntable/needle close-ups; motes 45% more transparent & 15% faster.
 - **GOPRO 2 720p24 (#940):** switched `goprorec.js` to 24 fps cinema rate and gated `DjCam.render` by time (`39 ms`) while recording so Quest ASW dips (36–50 Hz) no longer divide recordings down to 12 fps.
-- **Not yet tried on the Quest:** #925 to #940.
+- **Placement laser & DirroVJdude (#941):** right thumbstick left/right now smoothly rotates laser-held gear around its own centre (flight case & record crate no longer twist on wrist pitch/roll); `HEADSET CAM` completely removed from DirroVJdude (pads, dealt mix, and `DUDE PLAYLIST`).
+- **Not yet tried on the Quest:** #925 to #941.
 
 ## Status (22 Nov)
 

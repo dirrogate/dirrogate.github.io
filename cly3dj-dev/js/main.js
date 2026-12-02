@@ -1427,7 +1427,7 @@ const DUDE_ACTS = {
   pano: { label: 'PANO NEXT', short: 'PANO ▶', kind: 'pad', lit: () => false, fire: () => blendNextPano() },
   gopro1: { label: 'GOPRO 1', kind: 'pad', lit: () => djSet.preset === 'gopro', fire: () => goproPick('gopro') },
   gopro2: { label: 'GOPRO 2', kind: 'pad', lit: () => djSet.preset === 'gopro2', fire: () => goproPick('gopro2') },
-  headset: { label: 'HEADSET CAM', short: 'HEADSET', kind: 'pad', lit: () => !!(streamer && streamer.source === 'headset'), next: () => !(streamer && streamer.source === 'headset'), fire: v => hcamToggle(v === undefined ? undefined : !!v), fmt: onOff },
+  // #941 HEADSET CAM removed from DirroVJdude (cannot trigger or add to playlist)
   turn: { label: 'DOME TURN', short: 'TURN', kind: 'slider', min: 0, max: 359, get: () => dome.turn, fire: v => setDomeTurn(v), fmt: v => Math.round(v) + '°' },
   ev: { label: 'DOME EV', short: 'EXPOSURE', kind: 'slider', min: -3, max: 1, get: () => dome.ev, fire: v => setDomeEv(v), fmt: v => (v > 0 ? '+' : '') + (+v).toFixed(1) },
   miami: { label: 'MIAMI LOOK', short: 'MIAMI', kind: 'pad', lit: () => !!(cine && cine.S.look === 'miami'), next: () => !(cine && cine.S.look === 'miami'), fire: v => { if (cine) cine.setLook(v ? 'miami' : 'off'); drawMixScreen(); }, fmt: onOff },   // #912 CAM LOOK
@@ -12396,7 +12396,7 @@ const lsCache = {};
 function laserStageItem(key) {
   if (lsCache[key]) return lsCache[key];
   const it = {
-    isRigid: true, key, held: false, mp: { save: () => stage.save() }, st: null, _box: null, _bt: 0,
+    isRigid: true, upright: true, key, held: false, mp: { save: () => stage.save() }, st: null, _box: null, _bt: 0,
     get obj() { return stage.object(key); },
     localBox() { const t = performance.now(); if (!this._box || t - this._bt > 1500) { this._box = lsLocalBox(this.obj); this._bt = t; } return this._box; },   // re-measured now and then (the case can be resized)
     rayT(o, d) { const ob = this.obj; if (!ob || !ob.parent || !ob.visible) return -1; return lsRayT(ob, this.localBox(), o, d); },

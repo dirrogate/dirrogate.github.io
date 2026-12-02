@@ -883,6 +883,12 @@ class Placer {
     this.held = p; this.mode = mode; p.held = true; if (p.grab && (p.isGoPro || p.isRigid)) p.grab(); this.hl.material.color.set(0xffa030); this.beamMat.color.set(0xffa030);
     p.obj.updateWorldMatrix(true, false);
     this.off.copy(this.rm).invert().multiply(p.obj.matrixWorld);
+    if (p.upright) {   // #941 upright stage gear (flight case, record crate): beam carries position, right stick left/right rotates smoothly around its own centre (no wrist-twist pivot)
+      const wp = p.obj.getWorldPosition(_v2);
+      this.rigidDist = Math.max(0.2, wp.distanceTo(this.o));
+      this.rigidPosOff = (this.rigidPosOff || new THREE.Vector3()).copy(wp).sub(_v.copy(this.o).addScaledVector(this.d, this.rigidDist));
+      p.obj.getWorldQuaternion(_q); _e.setFromQuaternion(_q, 'YXZ'); this.rigidYaw = _e.y;
+    }
     if (mode === 'size') {
       _v.copy(this.o).addScaledVector(this.d, t); p.obj.worldToLocal(_v);
       this.sz = { o0: this.o.clone(), q: p.obj.getWorldQuaternion(new THREE.Quaternion()), h0: p.half.clone(), pos0: p.obj.position.clone(), sx: _v.x < 0 ? -1 : 1, sy: p.door || _v.y >= 0 ? 1 : -1, gain: Math.max(1, t * 0.6) };
@@ -917,11 +923,24 @@ class Placer {
       else if (rigid && hit.p.isPortal && tr && !this.trigWas) { this.grabRigid(hit.p, hit.t, 'size'); buzz(st, 0.5, 40); }
       else if (!rigid && tr && !this.trigWas && hit) { this.mode = 'prop'; this.grab(hit.p, hit.t, st.ray); buzz(st, 0.5, 40); }
     } else if (this.mode === 'move' || this.mode === 'size') {
-      const p = this.held, ax = gp.axes && gp.axes.length >= 4 ? gp.axes : null, sy = ax && Math.abs(ax[3]) > 0.15 ? ax[3] : 0;
+      const p = this.held, ax = gp.axes && gp.axes.length >= 4 ? gp.axes : null, sx = ax && Math.abs(ax[2]) > 0.15 ? ax[2] : 0, sy = ax && Math.abs(ax[3]) > 0.15 ? ax[3] : 0;
       if (this.mode === 'move' ? !grip : !tr) { this.drop(); buzz(st, 0.3, 25); }
       else if (this.mode === 'move') {
-        if (sy) { _p.setFromMatrixPosition(this.off); const k = sy * dt * (0.8 - _p.z * 0.8); this.off.setPosition(_p.x, _p.y, clamp(_p.z + k, -25, -0.15)); }
-        _m.copy(this.rm).multiply(this.off); p.hold(_m);
+        if (p.upright) {   // #941 upright gear: stick back/forward = closer/away, stick left/right = smooth yaw around own centre
+          if (sy) this.rigidDist = clamp(this.rigidDist - sy * dt * (0.8 + this.rigidDist * 0.8), 0.2, 25);
+          if (sx) this.rigidYaw -= sx * dt * 1.6;
+          _p.copy(this.o).addScaledVector(this.d, this.rigidDist).add(this.rigidPosOff);
+          _q.setFromAxisAngle(YAX, this.rigidYaw);
+          _m.compose(_p, _q, _s.set(1, 1, 1)); p.hold(_m);
+        } else {
+          if (sy) { _p.setFromMatrixPosition(this.off); const k = sy * dt * (0.8 - _p.z * 0.8); this.off.setPosition(_p.x, _p.y, clamp(_p.z + k, -25, -0.15)); }
+          if (sx) {   // #941 right stick left/right also rotates free rigid items (GoPro, portal, chat, tablet) around their own centre
+            this.off.decompose(_p, _q, _s);
+            _q2.setFromAxisAngle(YAX, -sx * dt * 1.6);
+            this.off.compose(_p, _q.multiply(_q2), _s);
+          }
+          _m.copy(this.rm).multiply(this.off); p.hold(_m);
+        }
         if (p.isPortal && this.mp.snap) this.mp.snap(p);   // #592 near a scanned wall / ceiling it lies flat on it and slides along
         len = Math.max(0.1, _v2.copy(p.obj.getWorldPosition(_v3)).sub(this.o).length());
       } else { this.sizeStep(p); len = Math.max(0.1, _v2.copy(p.obj.getWorldPosition(_v3)).sub(this.o).length()); }

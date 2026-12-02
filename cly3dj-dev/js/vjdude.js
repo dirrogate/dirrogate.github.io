@@ -29,7 +29,7 @@ const SEC_S = 7200;     // #888 each part (SUNDOWNER, NIGHT, LATE NIGHT) is its 
 const MIX_S = SEC_S * 3;
 const SECTIONS = ['sundowner', 'night', 'late'], SEC_NAME = { sundowner: 'SUNDOWNER', night: 'NIGHT', late: 'LATE NIGHT' };
 const REACH_S = 1.0;
-const PADS = ['cyclo', 'dome', 'laser', 'mist', 'pano', 'gopro1', 'gopro2', 'headset', 'miami'], PAD_COLS = 5;   // #912 MIAMI look, 5 a row
+const PADS = ['cyclo', 'dome', 'laser', 'mist', 'pano', 'gopro1', 'gopro2', 'miami'], PAD_COLS = 4;   // #941 HEADSET CAM removed from DirroVJdude (4 x 2 grid)
 const PAD_R = { x0: 676, y0: 228, w: 128, h: 74, gx: 10, gy: 12 };
 const SLIDERS = { focus: { y: 420 }, ev: { y: 488 } }, SL = { x0: 830, x1: 1350 };   // #912 FOCUS (DIRRODJ CAM rack) where DOME TURN was (#911: he never turns the dome). #914 SL had been swallowed by this comment
 const TBAR = { x0: 760, x1: 1350, y: 590 };
@@ -39,7 +39,7 @@ const ROW = { x0: 30, y0: 200, w: 620, h: 52, n: 7 };
 // #914 hand-built playlists: the actions the DJ may put in one, and the values each can take (no DOME TURN, no GEAR: #911)
 const PL_KEY = 'vire.vjPlaylists', PL_SLOTS = 6;
 const PL_VALS = {
-  cyclo: [true, false], dome: [true, false], laser: [true, false], headset: [true, false], miami: [true, false],
+  cyclo: [true, false], dome: [true, false], laser: [true, false], miami: [true, false],   // #941 headset removed from VJDude playlists
   mist: ['off', '1/4', '1/2', 'full'], pano: [undefined], gopro1: [undefined], gopro2: [undefined], tbar: [0, 1],
   ev: [-1.5, -1, -0.75, -0.5, -0.25, 0, 0.25, 0.5, 1], focus: [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9],
 };
@@ -85,10 +85,10 @@ function buildMix(bpms, seed) {
     [['pano', 3], ['gopro1', 2], ['gopro2', 2], ['ev', 1], ['mist', 1], ['tbar', 1], ['focus', 3], ['miami', 1]]);
   sec('night', [['cyclo', true], ['laser', false], ['mist', '1/4'], ['ev', 0], ['miami', false], ['gopro2']],
     { gap: [[16, 3], [32, 1]], mist: [['1/4', 2], ['off', 2]], ev: [-0.5, 0.25], laserOn: 0.55, cycloOn: 0.8 },
-    [['gopro1', 3], ['gopro2', 3], ['headset', 1], ['laser', 2], ['cyclo', 1], ['tbar', 2], ['pano', 1], ['focus', 3]]);
+    [['gopro1', 3], ['gopro2', 3], ['laser', 2], ['cyclo', 1], ['tbar', 2], ['pano', 1], ['focus', 3]]);
   sec('late', [['cyclo', true], ['laser', true], ['mist', 'off'], ['ev', 0.25], ['miami', false], ['gopro2']],   // the peak: lasers, fast cuts, bright
     { gap: [[16, 3], [8, 2]], mist: [['off', 3], ['1/4', 1]], ev: [0, 0.5], laserOn: 0.85, cycloOn: 0.9 },
-    [['gopro1', 3], ['gopro2', 3], ['headset', 2], ['tbar', 3], ['laser', 2], ['pano', 2], ['cyclo', 1], ['ev', 1], ['focus', 2]]);
+    [['gopro1', 3], ['gopro2', 3], ['tbar', 3], ['laser', 2], ['pano', 2], ['cyclo', 1], ['ev', 1], ['focus', 2]]);
   cues.sort((a, b) => a.t - b.t);   // #911 owner: he never turns the dome (a turn sweep spins the panorama = dizzy) and never touches GEAR (no gear cue exists)
   return { cues };
 }
