@@ -266,6 +266,8 @@ async function loadModels() {
   });
   vrGlassesRoot.position.set(0, 0.002, 0.021);
   glassesPivot.add(vrGlassesRoot);
+  // Load real DirroDJ MK2 1210 turntable.glb + mixer_parts.glb asynchronously so selfie starts fast
+  gearRig.load().then(() => { applyVisualSettings(); syncCameraModeUI(); }).catch(e => console.warn('Gear GLB load failed:', e));
   applyVisualSettings();
 }
 
@@ -461,14 +463,23 @@ function setStatus(txt, kind = 'ok') {
   statusDot.className = 'dot' + (kind === 'rec' ? ' rec' : kind === 'warn' ? ' warn' : '');
 }
 
-// #946 Boosted ARKit mouth/expression gains + Left<->Right mirror swap for selfie view
+// #948 Tuned ARKit gains with safe lower-lip tear cap (jawOpen <= 0.68, mouthLowerDown <= 0.28)
+// + maps MediaPipe mouthDimple / mouthLeft / mouthRight into smile/stretch/cheekSquint so smirks & twists show!
 const MORPH_GAIN = {
-  jawopen: 1.95, mouthfunnel: 1.55, mouthpucker: 1.45,
-  mouthlowerdownleft: 1.55, mouthlowerdownright: 1.55,
-  mouthupperupleft: 1.55, mouthupperupright: 1.55,
-  mouthsmileleft: 1.35, mouthsmileright: 1.35,
-  mouthstretchleft: 1.45, mouthstretchright: 1.45,
+  jawopen: 1.25, mouthfunnel: 1.35, mouthpucker: 1.35,
+  mouthlowerdownleft: 0.75, mouthlowerdownright: 0.75,
+  mouthupperupleft: 1.20, mouthupperupright: 1.20,
+  mouthsmileleft: 1.55, mouthsmileright: 1.55,
+  mouthstretchleft: 1.55, mouthstretchright: 1.55,
+  cheeksquintleft: 1.4, cheeksquintright: 1.4,
+  nosesneerleft: 1.4, nosesneerright: 1.4,
   browinnerup: 1.35, eyeblinkleft: 1.15, eyeblinkright: 1.15,
+};
+const MORPH_CAP = {
+  jawopen: 0.68,
+  mouthlowerdownleft: 0.28,
+  mouthlowerdownright: 0.28,
+  mouthrolllower: 0.35,
 };
 function mirrorMorphName(name) {
   if (name.endsWith('Left')) return name.slice(0, -4) + 'Right';
@@ -477,8 +488,9 @@ function mirrorMorphName(name) {
 }
 function setMorph(name, val, alpha = 0.6) {
   const key = name.toLowerCase();
+  const cap = MORPH_CAP[key] != null ? MORPH_CAP[key] : 0.92;
   const prev = smoothMorphs[key] || 0;
-  const v = THREE.MathUtils.clamp(prev + (val - prev) * alpha, 0, 1);
+  const v = THREE.MathUtils.clamp(prev + (val - prev) * alpha, 0, cap);
   smoothMorphs[key] = v;
   for (const mt of morphTargets) {
     const idx = mt.dict[key];
@@ -521,18 +533,30 @@ function stepTracking(now, dt) {
         }
         if (res.faceBlendshapes && res.faceBlendshapes.length > 0) {
           const cats = res.faceBlendshapes[0].categories;
-          let rawJaw = 0;
-          for (const cat of cats) { if (cat.categoryName === 'jawOpen') { rawJaw = cat.score; break; } }
+          const raw = {};
+          for (const cat of cats) raw[cat.categoryName] = cat.score;
+          const rawJaw = raw.jawOpen || 0;
+          // Synthesize smirk / horizontal twist from MediaPipe mouthDimple + mouthLeft/Right (missing on cyberdirro_plate.glb)
+          const extraSmileL = (raw.mouthDimpleRight || 0) * 0.9 + (raw.mouthRight || 0) * 0.65;
+          const extraSmileR = (raw.mouthDimpleLeft || 0) * 0.9 + (raw.mouthLeft || 0) * 0.65;
+          const extraStretchL = (raw.mouthRight || 0) * 0.85;
+          const extraStretchR = (raw.mouthLeft || 0) * 0.85;
+
           for (const cat of cats) {
             const mName = mirrorMorphName(cat.categoryName);
             const lk = mName.toLowerCase();
-            let v = cat.score * (MORPH_GAIN[lk] || 1.1);
-            // Suppress mouthClose / mouthPress while jaw is opening so speech articulates clearly!
-            if ((lk === 'mouthclose' || lk === 'mouthpressleft' || lk === 'mouthpressright') && rawJaw > 0.08) {
-              v *= Math.max(0, 1 - rawJaw * 4.5);
+            let v = cat.score * (MORPH_GAIN[lk] || 1.0);
+            if (lk === 'mouthsmileleft') v += extraSmileL;
+            else if (lk === 'mouthsmileright') v += extraSmileR;
+            else if (lk === 'mouthstretchleft') v += extraStretchL;
+            else if (lk === 'mouthstretchright') v += extraStretchR;
+            // Attenuate lower-lip pull as jaw opens so they never stack and tear the lower-lip mesh
+            if (lk === 'mouthlowerdownleft' || lk === 'mouthlowerdownright') v *= Math.max(0.15, 1 - rawJaw * 1.15);
+            if ((lk === 'mouthclose' || lk === 'mouthpressleft' || lk === 'mouthpressright') && rawJaw > 0.10) {
+              v *= Math.max(0, 1 - rawJaw * 3.5);
             }
-            if (lk === 'jawopen') v = Math.max(v, rms * 0.65);   // audio floor keeps fast syllables crisp
-            setMorph(mName, v, 0.62);
+            if (lk === 'jawopen') v = Math.max(v, rms * 0.45);
+            setMorph(mName, v, 0.58);
           }
         }
       } else if (now - lastFaceMs > 600) { faceLocked = false; }
@@ -553,20 +577,43 @@ function stepTracking(now, dt) {
   headRig.scale.setScalar(smoothScale * S.scale * 1.15);
 }
 
-// ---- Touch Drag & Pinch (Selfie Avatar OR Rear Gear / HoloScroller) ----
+// ---- Touch Drag & Pinch (Selfie Avatar OR Direct Raycast-Picked HoloScroller / Tabletop Gear) ----
 const pointers = new Map();
+const raycaster = new THREE.Raycaster();
+const ndc = new THREE.Vector2();
 let pinchDist0 = 0, pinchScale0 = 1, dragX0 = 0, dragY0 = 0, tx0 = 0, ty0 = 0;
+let dragTargetObj = null;
 
-function activeTarget() {
-  if (facing === 'user') return { getX: () => S.offX, setX: v => { S.offX = THREE.MathUtils.clamp(v, -0.6, 0.6); }, getY: () => S.offY, setY: v => { S.offY = THREE.MathUtils.clamp(v, -0.6, 0.6); }, getS: () => S.scale, setS: v => { S.scale = THREE.MathUtils.clamp(v, 0.45, 2.2); } };
-  if (rearDragMode === 'gear') return { getX: () => S.gearX, setX: v => { S.gearX = THREE.MathUtils.clamp(v, -0.9, 0.9); }, getY: () => S.gearY, setY: v => { S.gearY = THREE.MathUtils.clamp(v, -0.7, 0.6); }, getS: () => S.gearScale, setS: v => { S.gearScale = THREE.MathUtils.clamp(v, 0.25, 2.0); } };
-  if (rearDragMode === 'holo') return { getX: () => S.holoX, setX: v => { S.holoX = THREE.MathUtils.clamp(v, -0.9, 0.9); }, getY: () => S.holoY, setY: v => { S.holoY = THREE.MathUtils.clamp(v, -0.6, 0.7); }, getS: () => S.holoScale, setS: v => { S.holoScale = THREE.MathUtils.clamp(v, 0.25, 2.2); } };
+function targetFor(kind) {
+  if (kind === 'avatar') return { getX: () => S.offX, setX: v => { S.offX = THREE.MathUtils.clamp(v, -0.6, 0.6); }, getY: () => S.offY, setY: v => { S.offY = THREE.MathUtils.clamp(v, -0.6, 0.6); }, getS: () => S.scale, setS: v => { S.scale = THREE.MathUtils.clamp(v, 0.45, 2.2); } };
+  if (kind === 'gear') return { getX: () => S.gearX, setX: v => { S.gearX = THREE.MathUtils.clamp(v, -0.9, 0.9); }, getY: () => S.gearY, setY: v => { S.gearY = THREE.MathUtils.clamp(v, -0.7, 0.6); }, getS: () => S.gearScale, setS: v => { S.gearScale = THREE.MathUtils.clamp(v, 0.25, 2.0); } };
+  if (kind === 'holo') return { getX: () => S.holoX, setX: v => { S.holoX = THREE.MathUtils.clamp(v, -0.9, 0.9); }, getY: () => S.holoY, setY: v => { S.holoY = THREE.MathUtils.clamp(v, -0.6, 0.7); }, getS: () => S.holoScale, setS: v => { S.holoScale = THREE.MathUtils.clamp(v, 0.25, 2.2); } };
   return null;
+}
+
+function pickRearTarget(clientX, clientY) {
+  if (rearDragMode === 'lock') return null;
+  // Direct touch raycast: touching directly on HoloScroller grabs HoloScroller immediately, touching Gear grabs Gear!
+  const rect = outCanvas.getBoundingClientRect();
+  ndc.set(((clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1, -(((clientY - rect.top) / Math.max(1, rect.height)) * 2 - 1));
+  raycaster.setFromCamera(ndc, camera);
+  if (S.rearHoloOn && holo.mesh.visible && raycaster.intersectObject(holo.mesh, true).length > 0) {
+    rearDragMode = 'holo'; applyVisualSettings();
+    return targetFor('holo');
+  }
+  if (S.rearGearOn && gearRig.root.visible && raycaster.intersectObject(gearRig.root, true).length > 0) {
+    rearDragMode = 'gear'; applyVisualSettings();
+    return targetFor('gear');
+  }
+  return targetFor(rearDragMode);
 }
 
 outCanvas.addEventListener('pointerdown', e => {
   if (drawer.classList.contains('open')) return;
-  const tgt = activeTarget();
+  if (pointers.size === 0) {
+    dragTargetObj = (facing === 'user') ? targetFor('avatar') : pickRearTarget(e.clientX, e.clientY);
+  }
+  const tgt = dragTargetObj;
   if (!tgt) return;
   outCanvas.setPointerCapture(e.pointerId);
   pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -580,7 +627,7 @@ outCanvas.addEventListener('pointerdown', e => {
 });
 outCanvas.addEventListener('pointermove', e => {
   if (!pointers.has(e.pointerId)) return;
-  const tgt = activeTarget(); if (!tgt) return;
+  const tgt = dragTargetObj; if (!tgt) return;
   pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (pointers.size === 1) {
     const rect = outCanvas.getBoundingClientRect();
@@ -597,7 +644,7 @@ outCanvas.addEventListener('pointermove', e => {
     applyVisualSettings();
   }
 });
-const endPtr = e => { if (pointers.delete(e.pointerId)) saveState(); };
+const endPtr = e => { if (pointers.delete(e.pointerId)) { if (pointers.size === 0) dragTargetObj = null; saveState(); } };
 outCanvas.addEventListener('pointerup', endPtr);
 outCanvas.addEventListener('pointercancel', endPtr);
 
