@@ -3958,3 +3958,7 @@ Both BEAT 1 buttons are gone for good (owner: not coming back; deck B's slot is 
 - Updated `web/models/avatar/cly3dj_beanie_plate_51.glb` (3.98 MB, WebP): kept MetaPerson 51-ARKit `AvatarHead` + 29-morph `AvatarEyelashes`, swapped in `CYBERDIRRO PLATE`'s `AvatarEyes`, `AvatarCorneas`, `AvatarTeeth` (`jawOpen`/`jawForward`), replaced `Wolf3D_Beanie` with `Cyberdirro_Beanie` (910 verts / 1634 polys sliced along the forehead/temple/nape beanie rim from `cyberdirro_plate.glb` and offset +2.2 mm outward to prevent Z-fighting), plus `Robot_Breastplate` & `Breastplate_InnerBaffle`.
 - web/vlog/vlog.js: loads `../models/props/vr_glasses_vlog.glb`.
 - Syntax + comment-scan checked. Zero core DirroDJ files touched.
+
+## Gemini_NEON_2026-12-03 #952 Clean fitted `Cyberdirro_Beanie` on `CLY3DJ BEANIE 51` (beanie_verts_separated + rim skin peel) (web/vlog/) (owner, 3 Dec)
+- Owner fitted their exact selected beanie (`blender/avatar_photo/beanie_verts_separated.blend`) onto `cly3dj_beanie_plate_51.blend`: welded 166 split glTF UV-seam vertices, flood-filled 40 enclosed interior hole faces, added `Subdiv (Simple) -> Shrinkwrap (Outside Surface) -> Smooth -> FinalGuard Shrinkwrap`, and iteratively peeled 695 warm yellowish skin-fringe polygons from the outer rim using `R3_skin2k` UV color sampling (`R - B > 0.04`).
+- Exported `web/models/avatar/cly3dj_beanie_plate_51.glb` (4.66 MB, WebP, modifiers baked on `Cyberdirro_Beanie` only, all 51 ARKit morphs on `AvatarHead`, 29 on `AvatarEyelashes`, 2 on `AvatarTeeth` intact). Zero core DirroDJ files touched.
