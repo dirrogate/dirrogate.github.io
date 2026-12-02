@@ -11,11 +11,12 @@
 <style>
   :root {
     --bg: #05070c;
-    --panel: rgba(12, 16, 24, 0.88);
+    --panel: rgba(12, 16, 24, 0.90);
     --border: rgba(56, 189, 248, 0.28);
     --cyan: #38bdf8;
     --amber: #f59e0b;
     --red: #ef4444;
+    --green: #22c55e;
     --text: #edf2f7;
     --muted: #94a3b8;
   }
@@ -26,14 +27,11 @@
     font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
     touch-action: none;
   }
-  /* Screen Fill Light ring for dark club booths */
   body.fill-light::before {
-    content: "";
-    position: fixed; inset: 0;
+    content: ""; position: fixed; inset: 0;
     border: 22px solid rgba(255, 244, 224, 0.92);
     box-shadow: inset 0 0 60px rgba(255, 240, 215, 0.55);
-    pointer-events: none;
-    z-index: 40;
+    pointer-events: none; z-index: 40;
   }
   #stage {
     position: fixed; inset: 0;
@@ -41,93 +39,111 @@
     background: #000;
   }
   #outCanvas {
+    max-width: 100%; max-height: 100%;
     width: 100%; height: 100%;
-    object-fit: cover;
-    display: block;
-    touch-action: none;
+    object-fit: contain;
+    display: block; touch-action: none;
   }
-  /* Top status HUD */
   .top-bar {
-    position: fixed; top: env(safe-area-inset-top, 10px); left: 12px; right: 12px;
+    position: fixed; top: env(safe-area-inset-top, 10px); left: 10px; right: 10px;
     display: flex; align-items: center; justify-content: space-between;
-    gap: 8px; z-index: 20; pointer-events: none;
+    gap: 6px; z-index: 20; pointer-events: none;
   }
   .pill {
     pointer-events: auto;
-    background: rgba(8, 11, 18, 0.72);
+    background: rgba(8, 11, 18, 0.74);
     backdrop-filter: blur(8px);
-    border: 1px solid rgba(255,255,255,0.14);
+    border: 1px solid rgba(255,255,255,0.16);
     border-radius: 999px;
-    padding: 6px 12px;
-    font-size: 12px; font-weight: 700; letter-spacing: 0.03em;
+    padding: 6px 11px;
+    font-size: 11.5px; font-weight: 700; letter-spacing: 0.03em;
     color: var(--text);
     display: inline-flex; align-items: center; gap: 6px;
   }
-  .dot { width: 8px; height: 8px; border-radius: 50%; background: #22c55e; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--green); }
   .dot.warn { background: var(--amber); }
   .dot.rec { background: var(--red); animation: pulse 1s infinite; }
   @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.25; } }
   .icon-btn {
     pointer-events: auto;
-    background: rgba(8, 11, 18, 0.76);
+    background: rgba(8, 11, 18, 0.78);
     backdrop-filter: blur(8px);
     border: 1px solid rgba(255,255,255,0.18);
-    color: #fff;
-    border-radius: 999px;
-    padding: 8px 13px;
-    font-size: 13px; font-weight: 700;
-    cursor: pointer;
+    color: #fff; border-radius: 999px;
+    padding: 7px 12px; font-size: 12px; font-weight: 700; cursor: pointer;
   }
   .icon-btn.active { border-color: var(--cyan); color: var(--cyan); }
+  .icon-btn.amber { border-color: var(--amber); color: var(--amber); }
 
-  /* Quick Opacity floating strip on right edge */
+  /* Right-edge quick opacity slider (selfie mode) */
   .side-opacity {
     position: fixed; right: 10px; top: 50%; transform: translateY(-50%);
-    z-index: 20;
-    display: flex; flex-direction: column; align-items: center; gap: 8px;
-    background: rgba(8, 11, 18, 0.65);
-    backdrop-filter: blur(8px);
-    border: 1px solid rgba(255,255,255,0.14);
-    border-radius: 999px;
-    padding: 12px 6px;
+    z-index: 20; display: flex; flex-direction: column; align-items: center; gap: 8px;
+    background: rgba(8, 11, 18, 0.65); backdrop-filter: blur(8px);
+    border: 1px solid rgba(255,255,255,0.14); border-radius: 999px; padding: 12px 6px;
   }
-  .side-opacity span { font-size: 10px; font-weight: 800; color: var(--muted); letter-spacing: 0.04em; }
-  .side-opacity input[type="range"] {
-    writing-mode: vertical-lr;
-    direction: rtl;
-    height: 150px; width: 24px;
-    accent-color: var(--cyan);
+  .side-opacity span { font-size: 10px; font-weight: 800; color: var(--muted); }
+  .side-opacity input[type="range"] { writing-mode: vertical-lr; direction: rtl; height: 140px; width: 24px; accent-color: var(--cyan); }
+
+  /* Rear-cam DJ Vinyl & Deck Overlay (HTML only — NOT burned into MP4!) */
+  #rearBar {
+    position: fixed; left: 10px; right: 10px;
+    bottom: max(92px, calc(env(safe-area-inset-bottom, 12px) + 84px));
+    z-index: 20; display: none; flex-direction: column; gap: 6px;
+    pointer-events: none;
   }
+  #rearBar.show { display: flex; }
+  .rear-row {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 6px; pointer-events: auto;
+    background: rgba(8, 11, 18, 0.78); backdrop-filter: blur(8px);
+    border: 1px solid rgba(255,255,255,0.14); border-radius: 12px;
+    padding: 6px 8px;
+  }
+  .sleeves { display: flex; align-items: center; gap: 6px; overflow-x: auto; flex: 1; }
+  .sleeve {
+    width: 44px; height: 44px; flex: 0 0 44px; border-radius: 6px;
+    border: 2px solid rgba(255,255,255,0.2);
+    background: linear-gradient(135deg, #1e293b, #0f172a);
+    background-size: cover; background-position: center;
+    color: #fff; font-size: 9px; font-weight: 800;
+    display: flex; align-items: flex-end; justify-content: center;
+    padding: 2px; text-align: center; cursor: pointer; overflow: hidden;
+  }
+  .sleeve.sel { border-color: var(--cyan); box-shadow: 0 0 10px rgba(56,189,248,0.55); }
+  .sleeve span { background: rgba(0,0,0,0.68); width: 100%; border-radius: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 1px 2px; }
+  .mini-btn {
+    background: rgba(255,255,255,0.1); border: 1px solid rgba(255,255,255,0.2);
+    color: #fff; border-radius: 8px; padding: 7px 9px;
+    font-size: 11px; font-weight: 800; cursor: pointer; white-space: nowrap;
+  }
+  .mini-btn.play { background: rgba(34, 197, 94, 0.25); border-color: var(--green); color: #86efac; }
+  .mini-btn.cyan { border-color: var(--cyan); color: var(--cyan); }
+  .mini-btn.amber { border-color: var(--amber); color: var(--amber); }
+  .xf-wrap { display: flex; align-items: center; gap: 6px; flex: 1; font-size: 10px; font-weight: 800; color: var(--muted); }
+  .xf-wrap input { flex: 1; accent-color: var(--amber); }
 
   /* Bottom camera controls */
   .bottom-bar {
-    position: fixed; bottom: max(16px, env(safe-area-inset-bottom, 16px)); left: 16px; right: 16px;
+    position: fixed; bottom: max(12px, env(safe-area-inset-bottom, 12px)); left: 16px; right: 16px;
     display: flex; align-items: center; justify-content: space-between;
     z-index: 20; pointer-events: none;
   }
   .rec-btn {
     pointer-events: auto;
-    width: 72px; height: 72px; border-radius: 50%;
-    border: 4px solid #fff;
-    background: rgba(239, 68, 68, 0.92);
+    width: 68px; height: 68px; border-radius: 50%;
+    border: 4px solid #fff; background: rgba(239, 68, 68, 0.92);
     box-shadow: 0 0 24px rgba(239, 68, 68, 0.5);
-    cursor: pointer;
-    display: flex; align-items: center; justify-content: center;
-    transition: transform 0.12s, border-radius 0.15s;
+    cursor: pointer; display: flex; align-items: center; justify-content: center;
   }
-  .rec-btn:active { transform: scale(0.93); }
   .rec-btn.recording { background: rgba(20, 20, 24, 0.85); }
-  .rec-btn.recording::after {
-    content: ""; width: 26px; height: 26px; border-radius: 6px; background: var(--red);
-  }
+  .rec-btn.recording::after { content: ""; width: 24px; height: 24px; border-radius: 6px; background: var(--red); }
   .round-btn {
     pointer-events: auto;
-    width: 50px; height: 50px; border-radius: 50%;
-    background: rgba(10, 14, 22, 0.78);
-    backdrop-filter: blur(8px);
+    width: 48px; height: 48px; border-radius: 50%;
+    background: rgba(10, 14, 22, 0.78); backdrop-filter: blur(8px);
     border: 1px solid rgba(255,255,255,0.22);
-    color: #fff; font-size: 18px; font-weight: 700;
-    cursor: pointer;
+    color: #fff; font-size: 18px; font-weight: 700; cursor: pointer;
     display: flex; align-items: center; justify-content: center;
   }
   .round-btn.active { border-color: var(--amber); color: var(--amber); }
@@ -135,39 +151,30 @@
   /* Setup Drawer */
   #drawer {
     position: fixed; left: 0; right: 0; bottom: 0;
-    max-height: 76vh; overflow-y: auto;
-    background: var(--panel);
-    backdrop-filter: blur(16px);
-    border-top: 1px solid var(--border);
-    border-radius: 18px 18px 0 0;
+    max-height: 78vh; overflow-y: auto;
+    background: var(--panel); backdrop-filter: blur(16px);
+    border-top: 1px solid var(--border); border-radius: 18px 18px 0 0;
     padding: 16px 18px max(22px, env(safe-area-inset-bottom, 22px));
-    z-index: 30;
-    transform: translateY(105%);
-    transition: transform 0.22s ease;
-    display: flex; flex-direction: column; gap: 13px;
+    z-index: 30; transform: translateY(105%); transition: transform 0.22s ease;
+    display: flex; flex-direction: column; gap: 12px;
   }
   #drawer.open { transform: translateY(0); }
-  .drawer-head {
-    display: flex; align-items: center; justify-content: space-between;
-    font-size: 14px; font-weight: 800; letter-spacing: 0.04em; color: var(--cyan);
-  }
+  .drawer-head { display: flex; align-items: center; justify-content: space-between; font-size: 14px; font-weight: 800; color: var(--cyan); }
   .field { display: flex; flex-direction: column; gap: 5px; font-size: 12px; color: var(--muted); font-weight: 600; }
   .field-row { display: flex; justify-content: space-between; color: var(--text); }
   input[type="text"] {
     width: 100%; background: rgba(6, 9, 15, 0.9);
     border: 1px solid var(--border); border-radius: 9px;
     color: #48f57a; font-family: 'Courier New', monospace;
-    font-size: 14px; font-weight: 700; padding: 10px 12px;
-    outline: none;
+    font-size: 13.5px; font-weight: 700; padding: 9px 11px; outline: none;
   }
-  input[type="text"]:focus { border-color: var(--cyan); }
+  input[type="text"].holo { color: #38bdf8; }
   input[type="range"] { width: 100%; accent-color: var(--cyan); }
   .seg { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   .seg button {
-    background: rgba(6, 9, 15, 0.85);
-    border: 1px solid rgba(255,255,255,0.16);
-    color: var(--muted); padding: 9px 8px; border-radius: 9px;
-    font-size: 12px; font-weight: 700; cursor: pointer;
+    background: rgba(6, 9, 15, 0.85); border: 1px solid rgba(255,255,255,0.16);
+    color: var(--muted); padding: 8px 6px; border-radius: 9px;
+    font-size: 11.5px; font-weight: 700; cursor: pointer;
   }
   .seg button.active { background: rgba(56, 189, 248, 0.18); border-color: var(--cyan); color: #fff; }
   .btn-reset {
@@ -175,27 +182,26 @@
     color: #fff; border-radius: 9px; padding: 9px; font-size: 12px; font-weight: 700; cursor: pointer;
   }
 
-  /* Start overlay (needed for iOS/Android camera + mic user gesture) */
   #startGate {
-    position: fixed; inset: 0; z-index: 50;
+    position: fixed; inset: 0; z-index: 50; overflow-y: auto;
     background: radial-gradient(circle at 50% 35%, #111c2e, #04060a);
     display: flex; flex-direction: column; align-items: center; justify-content: center;
-    padding: 28px; text-align: center; gap: 16px;
+    padding: 22px; text-align: center; gap: 13px;
   }
-  #startGate h1 { margin: 0; font-size: 22px; letter-spacing: 0.08em; color: #fff; }
+  #startGate h1 { margin: 0; font-size: 21px; letter-spacing: 0.08em; color: #fff; }
   #startGate h1 span { color: var(--cyan); }
-  #startGate p { margin: 0; max-width: 340px; font-size: 13px; color: var(--muted); line-height: 1.5; }
-  .start-input { max-width: 340px; width: 100%; text-align: left; }
+  #startGate p { margin: 0; max-width: 350px; font-size: 12.5px; color: var(--muted); line-height: 1.45; }
+  .start-input { max-width: 350px; width: 100%; text-align: left; }
   .btn-go {
     background: linear-gradient(135deg, #0ea5e9, #2563eb);
-    border: none; color: #fff; font-size: 15px; font-weight: 800;
-    padding: 14px 30px; border-radius: 999px; cursor: pointer;
+    border: none; color: #fff; font-size: 14.5px; font-weight: 800;
+    padding: 13px 28px; border-radius: 999px; cursor: pointer;
     box-shadow: 0 10px 30px rgba(14, 165, 233, 0.4);
   }
   #toast {
-    position: fixed; top: 64px; left: 50%; transform: translateX(-50%);
-    background: rgba(8, 12, 20, 0.9); border: 1px solid var(--border);
-    color: #fff; padding: 8px 14px; border-radius: 999px;
+    position: fixed; top: 58px; left: 50%; transform: translateX(-50%);
+    background: rgba(8, 12, 20, 0.92); border: 1px solid var(--border);
+    color: #fff; padding: 7px 14px; border-radius: 999px;
     font-size: 12px; font-weight: 600; z-index: 60;
     opacity: 0; pointer-events: none; transition: opacity 0.2s;
     max-width: 90vw; text-align: center;
@@ -206,19 +212,39 @@
 <body>
   <div id="startGate">
     <h1>CYBERDIRRO <span>VLOG</span></h1>
-    <p>6DOF Selfie Face-Tracking + VR Glasses Visor HUD + Live Rear Camera Flip. Saves directly to your phone's Downloads.</p>
+    <p>Selfie 6DOF Avatar + Visor HUD, plus live Rear-Cam Tabletop Gear (blob shadows), HoloScroller &amp; local MP3 Vinyls.</p>
+
     <div class="start-input">
       <div class="field">
-        <span>VR Glasses Scrolling Title</span>
+        <span>Recording Format (pick before REC)</span>
+        <div class="seg">
+          <button id="startPort" class="active">9:16 PORTRAIT</button>
+          <button id="startLand">16:9 LANDSCAPE</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="start-input">
+      <div class="field">
+        <span>VR Glasses Scrolling Title (Selfie)</span>
         <input id="startTitle" type="text" value="GEN X DJs · 33 1/3 · LIVE VLOG" maxlength="80" />
       </div>
     </div>
+
+    <div class="start-input">
+      <div class="field">
+        <span>HoloScroller Club Promo (Rear Cam)</span>
+        <input id="startHolo" class="holo" type="text" value="TONIGHT LIVE IN THE BOOTH · 33 1/3 RPM" maxlength="90" />
+      </div>
+    </div>
+
     <div class="start-input">
       <div class="field">
         <div class="field-row"><span>Voice Pitch</span><span id="vStartPitch">0.0 st (Natural)</span></div>
         <input id="startPitch" type="range" min="-12" max="12" step="0.5" value="0" />
       </div>
     </div>
+
     <button id="btnStart" class="btn-go">START CAMERA &amp; MIC</button>
     <p id="startStatus" style="font-size:11.5px;min-height:18px;"></p>
   </div>
@@ -229,6 +255,7 @@
 
   <div class="top-bar">
     <div class="pill"><span id="statusDot" class="dot warn"></span><span id="statusTxt">READY</span></div>
+    <button id="btnRearTarget" class="icon-btn amber" style="display:none;">DRAG: GEAR</button>
     <button id="btnSetup" class="icon-btn">⚙ SETUP</button>
   </div>
 
@@ -236,6 +263,26 @@
     <span>AVATAR</span>
     <input id="opacitySide" type="range" min="0" max="100" step="1" value="100" />
     <span id="opacityVal">100%</span>
+  </div>
+
+  <!-- Rear Camera DJ Vinyl & Deck Control Bar (screen UI only, never recorded into MP4) -->
+  <div id="rearBar">
+    <div class="rear-row">
+      <div class="sleeves" id="sleeveList"></div>
+      <button id="btnLoadVinyls" class="mini-btn cyan">+ MP3</button>
+      <input id="vinylInput" type="file" accept=".mp3,audio/mpeg" multiple style="display:none;" />
+    </div>
+    <div class="rear-row">
+      <button id="btnDropA" class="mini-btn cyan">DROP A</button>
+      <button id="btnPlayA" class="mini-btn">▶ A</button>
+      <div class="xf-wrap">
+        <span>A</span>
+        <input id="xfader" type="range" min="0" max="1" step="0.02" value="0.5" />
+        <span>B</span>
+      </div>
+      <button id="btnPlayB" class="mini-btn">▶ B</button>
+      <button id="btnDropB" class="mini-btn amber">DROP B</button>
+    </div>
   </div>
 
   <div class="bottom-bar">
@@ -246,18 +293,36 @@
 
   <div id="drawer">
     <div class="drawer-head">
-      <span>VLOG SETUP</span>
+      <span>VLOG &amp; CLUB SETUP</span>
       <button id="btnCloseDrawer" class="icon-btn" style="padding:4px 10px;font-size:12px;">✕ DONE</button>
     </div>
 
     <div class="field">
-      <span>VR Glasses Scrolling Title</span>
+      <span>Video Format (locked while recording)</span>
+      <div class="seg">
+        <button id="fmtPort" class="active">9:16 PORTRAIT</button>
+        <button id="fmtLand">16:9 LANDSCAPE</button>
+      </div>
+    </div>
+
+    <div class="field">
+      <span>VR Glasses Scrolling Title (Selfie)</span>
       <input id="visorTitle" type="text" value="GEN X DJs · 33 1/3 · LIVE VLOG" maxlength="80" />
+    </div>
+
+    <div class="field">
+      <span>HoloScroller Message (Rear Cam)</span>
+      <input id="holoTitle" class="holo" type="text" value="TONIGHT LIVE IN THE BOOTH · 33 1/3 RPM" maxlength="90" />
     </div>
 
     <div class="field">
       <div class="field-row"><span>Voice Pitch</span><span id="vPitch">0.0 st (Natural)</span></div>
       <input id="pitchSlider" type="range" min="-12" max="12" step="0.5" value="0" />
+    </div>
+
+    <div class="field">
+      <div class="field-row"><span>Music Deck Volume (in Recording)</span><span id="vMusicVol">72%</span></div>
+      <input id="musicVol" type="range" min="0" max="100" step="1" value="72" />
     </div>
 
     <div class="field">
@@ -274,7 +339,7 @@
     </div>
 
     <div class="field">
-      <span>Tracking Mode</span>
+      <span>Selfie Tracking Mode</span>
       <div class="seg">
         <button id="modeAuto" class="active">6DOF FACE TRACK</button>
         <button id="modeManual">MANUAL LOCK (QUEST)</button>
@@ -282,24 +347,27 @@
     </div>
 
     <div class="field">
-      <span>VR Glasses Overlay</span>
+      <span>Rear Cam Overlays</span>
+      <div class="seg">
+        <button id="rearGearBtn" class="active">TABLE GEAR: ON</button>
+        <button id="rearHoloBtn" class="active">SCROLLER: ON</button>
+      </div>
+    </div>
+
+    <div class="field">
+      <div class="field-row"><span>Tabletop Gear Tilt (Match Table Angle)</span><span id="vGearTilt">24°</span></div>
+      <input id="gearTiltSlider" type="range" min="5" max="60" step="1" value="24" />
+    </div>
+
+    <div class="field">
+      <span>VR Glasses Overlay (Selfie)</span>
       <div class="seg">
         <button id="glassesOn" class="active">VR GLASSES: ON</button>
         <button id="glassesOff">VR GLASSES: OFF</button>
       </div>
     </div>
 
-    <div class="field">
-      <div class="field-row"><span>Scale</span><span id="vScale">1.00×</span></div>
-      <input id="scaleSlider" type="range" min="0.45" max="2.2" step="0.02" value="1.00" />
-    </div>
-
-    <div class="field">
-      <div class="field-row"><span>Vertical Offset</span><span id="vOffY">0.00</span></div>
-      <input id="offYSlider" type="range" min="-0.6" max="0.6" step="0.01" value="0" />
-    </div>
-
-    <button id="btnResetPose" class="btn-reset">Reset Position &amp; Scale (1-finger drag / 2-finger pinch)</button>
+    <button id="btnResetPose" class="btn-reset">Reset Avatar, Gear &amp; Scroller Positions</button>
   </div>
 
   <div id="toast"></div>

@@ -1,6 +1,6 @@
 # DirroDJ (formerly Cly3DJ): project overview
 
-Updated 2 Dec 2026 (decision log up to #944 in `ViRe_Custom/CLAUDE.md`; #530–#537, #606, #787–#809, #837–#871, #935–#944 were added by Gemini_NEON sessions). Written so a new Claude session (for example on Claude cloud) can pick the project up from here: read this file, then the newest entries at the bottom of `CLAUDE.md`.
+Updated 2 Dec 2026 (decision log up to #945 in `ViRe_Custom/CLAUDE.md`; #530–#537, #606, #787–#809, #837–#871, #935–#945 were added by Gemini_NEON sessions). Written so a new Claude session (for example on Claude cloud) can pick the project up from here: read this file, then the newest entries at the bottom of `CLAUDE.md`.
 
 DirroDJ (renamed from Cly3DJ on 25 Oct 2026, #463; the dev folder keeps the name `cly3dj-dev`, code and storage keys stay `vire`) is a two-deck vinyl DJ setup for the Meta Quest 3, running in the browser (WebXR). It keeps the old-school vinyl workflow and adds modern help, but never a flat-out auto sync. It started from Vinyl Reality Lite as a visual reference; it is our own app, built with three.js, and copies nothing from Vinyl Reality.
 
@@ -284,7 +284,7 @@ A Samsung M33 (S22 / S24 planned) films the DJ with the virtual gear composited 
 - **GOPRO 2 720p24 (#940):** switched `goprorec.js` to 24 fps cinema rate and gated `DjCam.render` by time (`39 ms`) while recording so Quest ASW dips (36–50 Hz) no longer divide recordings down to 12 fps.
 - **Placement laser & DirroVJdude (#941):** right thumbstick left/right now smoothly rotates laser-held gear around its own centre (flight case & record crate no longer twist on wrist pitch/roll); `HEADSET CAM` completely removed from DirroVJdude (pads, dealt mix, and `DUDE PLAYLIST`).
 - **HEADSET CAM in FULL VR (#942):** renders a virtual 1st-person VR headset camera (live head pose + dome left eye + gear/hands, no avatar body) without waking the Quest physical passthrough camera; Passthrough (`arMode`) still uses the physical MR camera as before.
-- **CYBERDIRRO Mobile Vlogger (#943, #944):** standalone `web/vlog/` (`cabin.dirrodj.club/vlog/`) — 9:16 selfie 6DOF MediaPipe face tracking + `CYBERDIRRO PLATE` opacity slider (`100%` ↔ `0%` VR glasses only) + custom scrolling visor HUD + mid-recording front/rear cam flip + real-time AudioWorklet voice pitch fader (-12..+12 st) + direct Downloads recording.
+- **CYBERDIRRO Mobile Vlogger (#943–#945):** standalone `web/vlog/` (`cabin.dirrodj.club/vlog/`) — 9:16 selfie 6DOF MediaPipe face tracking + `CYBERDIRRO PLATE` opacity slider (`100%` ↔ `0%` VR glasses only) + custom scrolling visor HUD + mid-recording front/rear cam flip + real-time AudioWorklet voice pitch fader (-12..+12 st) + Rear-Cam tabletop 2-deck + mixer rig (blob shadows, no flightcase), draggable HoloScroller, local `*_vlogvinyl.mp3` decks (OPFS + ID3 art, mixed into MP4), `9:16` / `16:9` toggle + direct Downloads recording.
 - **Not yet tried on the Quest:** #925 to #942 (and #943 on Samsung M33).
 
 ## Status (22 Nov)

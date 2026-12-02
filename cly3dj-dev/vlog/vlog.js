@@ -1,14 +1,15 @@
-// Standalone CYBERDIRRO PLATE Mobile Vlogger (cabin.dirrodj.club/vlog/)
-// Selfie 6DOF ARKit face tracking + Avatar Opacity (100% avatar <-> 0% VR glasses only)
-// + live scrolling phosphor-green visor title + mid-recording Front/Rear camera flip
-// + direct-to-phone-storage MediaRecorder export. Zero edits to core DirroDJ files.
+// Standalone CYBERDIRRO PLATE Mobile Vlogger + Rear-Cam Tabletop Gear & HoloScroller (cabin.dirrodj.club/vlog/)
+// Selfie: 6DOF ARKit face tracking + Avatar Opacity (100% avatar <-> 0% VR glasses only) + scrolling visor HUD + Voice Pitch
+// Rear Cam: 2-deck + mixer tabletop rig (no flightcase, soft blob shadows) + draggable HoloScroller + local *_vlogvinyl.mp3 decks
 import * as THREE from 'three';
 import { GLTFLoader } from '../vendor/three/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from '../vendor/three/libs/meshopt_decoder.module.js';
 import { RoomEnvironment } from '../vendor/three/RoomEnvironment.js';
+import { TabletopGear, HoloScroller } from './gear.js';
+import { VlogDecks } from './decks.js';
 
-const W = 720, H = 1280;
-const STORE_KEY = 'vire.vlog.v1';
+const STORE_KEY = 'vire.vlog.v2';
+let W = 720, H = 1280;
 
 const outCanvas = document.getElementById('outCanvas');
 const outCtx = outCanvas.getContext('2d');
@@ -18,31 +19,48 @@ const toastEl = document.getElementById('toast');
 const startGate = document.getElementById('startGate');
 const startStatus = document.getElementById('startStatus');
 const startTitle = document.getElementById('startTitle');
-const visorTitle = document.getElementById('visorTitle');
+const startHolo = document.getElementById('startHolo');
 const startPitch = document.getElementById('startPitch');
 const vStartPitch = document.getElementById('vStartPitch');
+const startPortBtn = document.getElementById('startPort');
+const startLandBtn = document.getElementById('startLand');
+const fmtPortBtn = document.getElementById('fmtPort');
+const fmtLandBtn = document.getElementById('fmtLand');
+const visorTitle = document.getElementById('visorTitle');
+const holoTitle = document.getElementById('holoTitle');
 const pitchSlider = document.getElementById('pitchSlider');
 const vPitch = document.getElementById('vPitch');
+const musicVol = document.getElementById('musicVol');
+const vMusicVol = document.getElementById('vMusicVol');
 const monOffBtn = document.getElementById('monOff');
 const monOnBtn = document.getElementById('monOn');
 const opacitySide = document.getElementById('opacitySide');
 const opacitySlider = document.getElementById('opacitySlider');
 const opacityVal = document.getElementById('opacityVal');
 const vOp = document.getElementById('vOp');
-const scaleSlider = document.getElementById('scaleSlider');
-const vScale = document.getElementById('vScale');
-const offYSlider = document.getElementById('offYSlider');
-const vOffY = document.getElementById('vOffY');
+const gearTiltSlider = document.getElementById('gearTiltSlider');
+const vGearTilt = document.getElementById('vGearTilt');
 const drawer = document.getElementById('drawer');
 const btnRec = document.getElementById('btnRec');
 const btnFlip = document.getElementById('btnFlip');
 const btnFill = document.getElementById('btnFill');
 const btnSetup = document.getElementById('btnSetup');
+const btnRearTarget = document.getElementById('btnRearTarget');
 const sideOpacity = document.getElementById('sideOpacity');
+const rearBar = document.getElementById('rearBar');
+const sleeveList = document.getElementById('sleeveList');
+const vinylInput = document.getElementById('vinylInput');
+const btnDropA = document.getElementById('btnDropA');
+const btnDropB = document.getElementById('btnDropB');
+const btnPlayA = document.getElementById('btnPlayA');
+const btnPlayB = document.getElementById('btnPlayB');
+const xfader = document.getElementById('xfader');
 const modeAutoBtn = document.getElementById('modeAuto');
 const modeManualBtn = document.getElementById('modeManual');
 const glassesOnBtn = document.getElementById('glassesOn');
 const glassesOffBtn = document.getElementById('glassesOff');
+const rearGearBtn = document.getElementById('rearGearBtn');
+const rearHoloBtn = document.getElementById('rearHoloBtn');
 
 let toastT = 0;
 function toast(msg, ms = 2400) {
@@ -52,23 +70,26 @@ function toast(msg, ms = 2400) {
   toastT = setTimeout(() => toastEl.classList.remove('show'), ms);
 }
 
-// Saved state
 const S = Object.assign({
+  format: 'portrait',   // 'portrait' (720x1280) | 'landscape' (1280x720)
   title: 'GEN X DJs · 33 1/3 · LIVE VLOG',
+  holoText: 'TONIGHT LIVE IN THE BOOTH · 33 1/3 RPM',
   pitch: 0,
+  musicVol: 72,
   monitor: false,
   opacity: 100,
-  trackMode: 'auto',   // 'auto' (6DOF MediaPipe) | 'manual' (locked for Quest 3)
+  trackMode: 'auto',
   glasses: true,
-  scale: 1.0,
-  offX: 0,
-  offY: 0,
+  scale: 1.0, offX: 0, offY: 0,
   fillLight: false,
+  // Rear cam tabletop gear + holoscroller placement
+  rearGearOn: true,
+  rearHoloOn: true,
+  gearX: 0, gearY: -0.26, gearScale: 0.72, gearTilt: 24,
+  holoX: 0, holoY: 0.28, holoScale: 0.65,
 }, (() => { try { return JSON.parse(localStorage.getItem(STORE_KEY) || '{}'); } catch { return {}; } })());
 
-function saveState() {
-  try { localStorage.setItem(STORE_KEY, JSON.stringify(S)); } catch {}
-}
+function saveState() { try { localStorage.setItem(STORE_KEY, JSON.stringify(S)); } catch {} }
 
 function fmtPitch(st) {
   const n = Number(st) || 0;
@@ -76,24 +97,9 @@ function fmtPitch(st) {
   return (n > 0 ? '+' : '') + n.toFixed(1) + ' st';
 }
 
-// Sync initial UI from saved state
-startTitle.value = S.title;
-visorTitle.value = S.title;
-startPitch.value = String(S.pitch);
-pitchSlider.value = String(S.pitch);
-vStartPitch.textContent = fmtPitch(S.pitch);
-vPitch.textContent = fmtPitch(S.pitch);
-opacitySide.value = String(S.opacity);
-opacitySlider.value = String(S.opacity);
-scaleSlider.value = String(S.scale);
-offYSlider.value = String(S.offY);
-if (S.fillLight) { document.body.classList.add('fill-light'); btnFill.classList.add('active'); }
-
 // ---- Three.js transparent 3D overlay renderer ----
 const glCanvas = document.createElement('canvas');
-glCanvas.width = W; glCanvas.height = H;
 const renderer = new THREE.WebGLRenderer({ canvas: glCanvas, alpha: true, antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: false });
-renderer.setSize(W, H, false);
 renderer.setPixelRatio(1);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -109,17 +115,34 @@ pmrem.dispose();
 const camera = new THREE.PerspectiveCamera(42, W / H, 0.05, 20);
 camera.position.set(0, 0, 1.35);
 
-// Moody club-friendly 3-point lighting (subtle cyan rim + warm amber key)
-const hemi = new THREE.HemisphereLight(0xd8ecff, 0x201824, 0.75);
+const hemi = new THREE.HemisphereLight(0xd8ecff, 0x201824, 0.8);
 scene.add(hemi);
-const keyLight = new THREE.DirectionalLight(0xfff1dc, 1.15);
-keyLight.position.set(0.6, 0.9, 1.4);
+const keyLight = new THREE.DirectionalLight(0xfff1dc, 1.2);
+keyLight.position.set(0.6, 1.1, 1.4);
 scene.add(keyLight);
 const rimLight = new THREE.DirectionalLight(0x38bdf8, 0.95);
 rimLight.position.set(-1.1, 0.5, -0.8);
 scene.add(rimLight);
 
-// Root rig driven by 6DOF tracking + manual drag/pinch offsets
+function applyFormat(fmt) {
+  if (recording) { toast('Stop recording before changing 9:16 / 16:9 format', 2600); return; }
+  S.format = fmt === 'landscape' ? 'landscape' : 'portrait';
+  W = S.format === 'landscape' ? 1280 : 720;
+  H = S.format === 'landscape' ? 720 : 1280;
+  outCanvas.width = W; outCanvas.height = H;
+  glCanvas.width = W; glCanvas.height = H;
+  renderer.setSize(W, H, false);
+  camera.aspect = W / H;
+  camera.updateProjectionMatrix();
+  const isL = S.format === 'landscape';
+  startPortBtn.classList.toggle('active', !isL);
+  startLandBtn.classList.toggle('active', isL);
+  fmtPortBtn.classList.toggle('active', !isL);
+  fmtLandBtn.classList.toggle('active', isL);
+  saveState();
+}
+
+// Selfie rig (CYBERDIRRO PLATE + VR Glasses)
 const headRig = new THREE.Group();
 scene.add(headRig);
 const avatarPivot = new THREE.Group();
@@ -127,7 +150,13 @@ headRig.add(avatarPivot);
 const glassesPivot = new THREE.Group();
 headRig.add(glassesPivot);
 
-// ---- Live phosphor-green VR visor HUD (256x64 CanvasTexture, matches eyewear.js) ----
+// Rear-cam rig (Tabletop 2-Deck Gear with blob shadows + Draggable HoloScroller)
+const gearRig = new TabletopGear();
+scene.add(gearRig.root);
+const holo = new HoloScroller();
+scene.add(holo.mesh);
+
+// ---- Live phosphor-green VR visor HUD ----
 const hudCanvas = document.createElement('canvas');
 hudCanvas.width = 256; hudCanvas.height = 64;
 const hudCtx = hudCanvas.getContext('2d');
@@ -180,19 +209,14 @@ function stepVisorHud(dt) {
 // ---- Load CYBERDIRRO PLATE + VR GLASSES ----
 const loader = new GLTFLoader();
 if (MeshoptDecoder) loader.setMeshoptDecoder(MeshoptDecoder);
-
-const avatarMeshes = [];
 const avatarMats = [];
-const morphTargets = [];   // [{ mesh, dict }]
-let vrGlassesRoot = null;
+const morphTargets = [];
 
 async function loadModels() {
-  // 1. Load CYBERDIRRO PLATE
   const avGltf = await loader.loadAsync('../models/avatar/cyberdirro_plate.glb');
   const root = avGltf.scene;
   root.updateMatrixWorld(true);
 
-  // Locate head / eyes midpoint to center head pivot at (0,0,0)
   let headBone = null, leftEye = null, rightEye = null;
   root.traverse(o => {
     if (o.isBone) {
@@ -203,7 +227,6 @@ async function loadModels() {
     }
     if (o.isMesh) {
       o.frustumCulled = false;
-      avatarMeshes.push(o);
       const mats = Array.isArray(o.material) ? o.material : [o.material];
       for (const m of mats) {
         if (!m) continue;
@@ -231,44 +254,69 @@ async function loadModels() {
     headBone.getWorldPosition(eyePos);
     eyePos.y += 0.055;
   }
-
-  // Place avatar so its eye midpoint sits right at (0, 0, 0) in avatarPivot
   root.position.sub(eyePos);
   avatarPivot.add(root);
 
-  // 2. Load VR GLASSES GLB and mount at the exact cyberdirro_plate eye offset (#900: fwd +0.021, up +0.002)
   const glGltf = await loader.loadAsync('../models/props/vr_glasses.glb');
-  vrGlassesRoot = glGltf.scene;
+  const vrGlassesRoot = glGltf.scene;
   vrGlassesRoot.traverse(o => {
     if (!o.isMesh) return;
     o.frustumCulled = false;
     if (/temples_rear/i.test(o.name)) o.visible = false;
     if (/visor_hud/i.test(o.name) || (o.material && /visor_hud/i.test(o.material.name || ''))) {
-      o.material = hudMat;
-      o.renderOrder = 2;
-      return;
+      o.material = hudMat; o.renderOrder = 2; return;
     }
     const mats = Array.isArray(o.material) ? o.material : [o.material];
     for (const mt of mats) {
-      if (!mt) continue;
-      const mn = (mt.name || '').toLowerCase();
-      if (mn.includes('visor_glossy') && 'envMapIntensity' in mt) mt.envMapIntensity = 1.3;
+      if (mt && (mt.name || '').toLowerCase().includes('visor_glossy') && 'envMapIntensity' in mt) mt.envMapIntensity = 1.3;
     }
   });
   vrGlassesRoot.position.set(0, 0.002, 0.021);
   glassesPivot.add(vrGlassesRoot);
-
   applyVisualSettings();
 }
+
+// ---- Local Phone MP3 Vinyl Decks (*_vlogvinyl.mp3) ----
+const vlogDecks = new VlogDecks(renderVinylBar);
+
+function renderVinylBar() {
+  sleeveList.innerHTML = '';
+  if (!vlogDecks.tracks.length) {
+    const empty = document.createElement('span');
+    empty.style.cssText = 'font-size:11px;color:#94a3b8;padding:0 4px;';
+    empty.textContent = 'Tap + MP3 to load up to 4 *_vlogvinyl.mp3 tracks';
+    sleeveList.appendChild(empty);
+  } else {
+    vlogDecks.tracks.forEach((t, idx) => {
+      const div = document.createElement('div');
+      div.className = 'sleeve' + (idx === vlogDecks.selected ? ' sel' : '');
+      if (t.artUrl) div.style.backgroundImage = `url(${t.artUrl})`;
+      const sp = document.createElement('span');
+      sp.textContent = t.title.slice(0, 10);
+      div.appendChild(sp);
+      div.onclick = () => { vlogDecks.selected = idx; renderVinylBar(); };
+      sleeveList.appendChild(div);
+    });
+  }
+  const dA = vlogDecks.decks[0], dB = vlogDecks.decks[1];
+  btnPlayA.textContent = dA.playing ? '❚❚ A' : '▶ A';
+  btnPlayA.classList.toggle('play', dA.playing);
+  btnPlayB.textContent = dB.playing ? '❚❚ B' : '▶ B';
+  btnPlayB.classList.toggle('play', dB.playing);
+  gearRig.setPlaying(0, dA.playing);
+  gearRig.setPlaying(1, dB.playing);
+}
+
+// ---- Visual & Placement Sync ----
+let rearDragMode = 'gear';   // 'gear' | 'holo' | 'lock'
 
 function applyVisualSettings() {
   const op = S.opacity / 100;
   opacityVal.textContent = S.opacity + '%';
   vOp.textContent = S.opacity + '%';
-  vScale.textContent = S.scale.toFixed(2) + '×';
-  vOffY.textContent = (S.offY >= 0 ? '+' : '') + S.offY.toFixed(2);
+  vGearTilt.textContent = S.gearTilt + '°';
+  vMusicVol.textContent = S.musicVol + '%';
 
-  // Fade avatar cleanly 100% -> 0% while keeping VR Glasses 100% opaque
   const showAv = op > 0.01;
   avatarPivot.visible = showAv;
   for (const m of avatarMats) {
@@ -278,20 +326,32 @@ function applyVisualSettings() {
     m.depthWrite = op > 0.5;
     m.needsUpdate = true;
   }
-
-  // At 0% avatar opacity, force VR glasses visible so the user always sees the visor overlay
   glassesPivot.visible = S.glasses || !showAv;
+
+  // Rear cam placement
+  gearRig.root.position.set(S.gearX, S.gearY, 0);
+  gearRig.root.rotation.set(THREE.MathUtils.degToRad(S.gearTilt), 0, 0);
+  gearRig.root.scale.setScalar(S.gearScale);
+
+  holo.setText(S.holoText);
+  holo.mesh.position.set(S.holoX, S.holoY, 0);
+  holo.mesh.scale.setScalar(S.holoScale);
+
   modeAutoBtn.classList.toggle('active', S.trackMode === 'auto');
   modeManualBtn.classList.toggle('active', S.trackMode === 'manual');
   glassesOnBtn.classList.toggle('active', S.glasses);
   glassesOffBtn.classList.toggle('active', !S.glasses);
+  rearGearBtn.textContent = S.rearGearOn ? 'TABLE GEAR: ON' : 'TABLE GEAR: OFF';
+  rearGearBtn.classList.toggle('active', S.rearGearOn);
+  rearHoloBtn.textContent = S.rearHoloOn ? 'SCROLLER: ON' : 'SCROLLER: OFF';
+  rearHoloBtn.classList.toggle('active', S.rearHoloOn);
+  btnRearTarget.textContent = rearDragMode === 'gear' ? 'DRAG: GEAR' : rearDragMode === 'holo' ? 'DRAG: SCROLLER' : 'LOCKED';
 }
 
-// ---- Camera + Mic + Audio Fallback Lip-Sync ----
+// ---- Camera + Mic + AudioWorklet Pitch Shifter ----
 const camVideo = Object.assign(document.createElement('video'), { muted: true, playsInline: true, autoplay: true });
-let facing = 'user';   // 'user' (selfie) | 'environment' (rear B-roll)
-let videoStream = null;
-let micStream = null;
+let facing = 'user';
+let videoStream = null, micStream = null;
 let audioCtx = null, analyser = null, micBuf = null, micRms = 0;
 let pitchNode = null, recAudioDest = null, monGain = null;
 let flipping = false;
@@ -306,6 +366,7 @@ function syncVoiceAudio() {
   if (monGain) monGain.gain.setValueAtTime(S.monitor ? 0.9 : 0.0, audioCtx.currentTime);
   monOffBtn.classList.toggle('active', !S.monitor);
   monOnBtn.classList.toggle('active', S.monitor);
+  vlogDecks.setVolume(S.musicVol / 100);
 }
 
 async function startMic() {
@@ -337,6 +398,9 @@ async function startMic() {
     src.connect(recAudioDest);
     src.connect(monGain);
   }
+
+  // Attach local MP3 vinyl decks to the exact same AudioContext + recAudioDest!
+  vlogDecks.attachAudio(audioCtx, recAudioDest);
   syncVoiceAudio();
 }
 
@@ -350,6 +414,16 @@ function readMicRms() {
   return micRms;
 }
 
+function syncCameraModeUI() {
+  const isSelfie = facing === 'user';
+  headRig.visible = isSelfie;
+  gearRig.root.visible = !isSelfie && S.rearGearOn;
+  holo.mesh.visible = !isSelfie && S.rearHoloOn;
+  sideOpacity.style.display = isSelfie ? 'flex' : 'none';
+  rearBar.classList.toggle('show', !isSelfie);
+  btnRearTarget.style.display = isSelfie ? 'none' : 'inline-flex';
+}
+
 async function openCamera(mode) {
   facing = mode;
   if (videoStream) { videoStream.getTracks().forEach(t => t.stop()); videoStream = null; }
@@ -359,28 +433,22 @@ async function openCamera(mode) {
   });
   camVideo.srcObject = videoStream;
   await camVideo.play();
-  sideOpacity.style.display = (facing === 'user') ? 'flex' : 'none';
+  syncCameraModeUI();
 }
 
 btnFlip.onclick = async () => {
   if (flipping) return;
   flipping = true;
   const next = facing === 'user' ? 'environment' : 'user';
-  toast(next === 'environment' ? 'Rear Camera (voice only)' : 'Selfie + CYBERDIRRO');
+  toast(next === 'environment' ? 'Rear Cam: Tabletop Gear + HoloScroller' : 'Selfie: CYBERDIRRO PLATE');
   try { await openCamera(next); }
   catch (e) { toast('Camera flip failed: ' + e.message, 3000); }
   finally { flipping = false; }
 };
 
 // ---- MediaPipe FaceLandmarker (6DOF + 52 ARKit Blendshapes) ----
-let faceLandmarker = null;
-let mpReady = false;
-let lastVideoT = -1;
-let faceLocked = false;
-let lastFaceMs = 0;
-
-const smoothPos = new THREE.Vector3(0, 0, 0);
-const smoothQuat = new THREE.Quaternion();
+let faceLandmarker = null, mpReady = false, lastVideoT = -1, faceLocked = false, lastFaceMs = 0;
+const smoothPos = new THREE.Vector3(), smoothQuat = new THREE.Quaternion();
 let smoothScale = 1.0;
 const _m4 = new THREE.Matrix4(), _pos = new THREE.Vector3(), _q = new THREE.Quaternion(), _sc = new THREE.Vector3(), _eul = new THREE.Euler();
 const smoothMorphs = {};
@@ -390,21 +458,12 @@ async function initFaceTracker() {
     const vision = await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14');
     const fileset = await vision.FilesetResolver.forVisionTasks('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm');
     faceLandmarker = await vision.FaceLandmarker.createFromOptions(fileset, {
-      baseOptions: {
-        modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task',
-        delegate: 'GPU'
-      },
-      runningMode: 'VIDEO',
-      numFaces: 1,
-      outputFaceBlendshapes: true,
-      outputFacialTransformationMatrixes: true,
+      baseOptions: { modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task', delegate: 'GPU' },
+      runningMode: 'VIDEO', numFaces: 1, outputFaceBlendshapes: true, outputFacialTransformationMatrixes: true,
     });
     mpReady = true;
-    setStatus('6DOF READY', 'ok');
   } catch (e) {
     console.warn('MediaPipe unavailable, using Mic Lip-Sync + Manual Lock:', e);
-    setStatus('MIC LIP-SYNC', 'warn');
-    toast('Face tracker offline — using Mic Lip-Sync + drag/pinch', 3200);
   }
 }
 
@@ -433,122 +492,92 @@ function stepTracking(now, dt) {
     try {
       const res = faceLandmarker.detectForVideo(camVideo, now);
       if (res && res.faceLandmarks && res.faceLandmarks.length > 0) {
-        faceLocked = true;
-        lastFaceMs = now;
-
-        // 1. 6DOF Rotation from MediaPipe facialTransformationMatrix (mirrored for selfie!)
+        faceLocked = true; lastFaceMs = now;
         if (res.facialTransformationMatrixes && res.facialTransformationMatrixes.length > 0) {
           _m4.fromArray(res.facialTransformationMatrixes[0].data);
           _m4.decompose(_pos, _q, _sc);
           _eul.setFromQuaternion(_q, 'YXZ');
-          // Selfie video is horizontally mirrored: invert yaw & roll so avatar turns with your mirror reflection
           _q.setFromEuler(_eul.set(_eul.x, -_eul.y, -_eul.z, 'YXZ'));
           smoothQuat.slerp(_q, Math.min(1, dt * 16));
         }
-
-        // 2. 2D Face Position + Depth Scale from eye midpoint & inter-ocular distance
         const lm = res.faceLandmarks[0];
         const le = lm[33], re = lm[263], nose = lm[168];
         if (le && re && nose) {
           const vw = camVideo.videoWidth || 1280, vh = camVideo.videoHeight || 720;
-          // Map video crop (cover into 720x1280) to normalized canvas coords
           const srcAsp = vw / vh, dstAsp = W / H;
-          let nx = 1.0 - nose.x;   // mirrored horizontally
-          let ny = nose.y;
-          if (srcAsp > dstAsp) {
-            const k = srcAsp / dstAsp;
-            nx = (nx - 0.5) * k + 0.5;
-          } else {
-            const k = dstAsp / srcAsp;
-            ny = (ny - 0.5) * k + 0.5;
-          }
-          // Project to Three.js world plane at z = 0 (camera at z = 1.35, fov = 42°)
+          let nx = 1.0 - nose.x, ny = nose.y;
+          if (srcAsp > dstAsp) nx = (nx - 0.5) * (srcAsp / dstAsp) + 0.5;
+          else ny = (ny - 0.5) * (dstAsp / srcAsp) + 0.5;
           const halfH = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * camera.position.z;
           const halfW = halfH * (W / H);
-          const tx = (nx - 0.5) * 2 * halfW;
-          const ty = -(ny - 0.5) * 2 * halfH;
           const kPos = Math.min(1, dt * 14);
-          smoothPos.x += (tx - smoothPos.x) * kPos;
-          smoothPos.y += (ty - smoothPos.y) * kPos;
-
-          // Inter-ocular width scales the avatar/glasses naturally as you move closer/farther
+          smoothPos.x += ((nx - 0.5) * 2 * halfW - smoothPos.x) * kPos;
+          smoothPos.y += (-(ny - 0.5) * 2 * halfH - smoothPos.y) * kPos;
           const eyeDist = Math.hypot((le.x - re.x) * (srcAsp > dstAsp ? srcAsp / dstAsp : 1), (le.y - re.y));
-          const targetSc = THREE.MathUtils.clamp(eyeDist * 5.2, 0.55, 2.1);
-          smoothScale += (targetSc - smoothScale) * Math.min(1, dt * 10);
+          smoothScale += (THREE.MathUtils.clamp(eyeDist * 5.2, 0.55, 2.1) - smoothScale) * Math.min(1, dt * 10);
         }
-
-        // 3. Full 52 ARKit Blendshapes -> CYBERDIRRO PLATE morph targets
         if (res.faceBlendshapes && res.faceBlendshapes.length > 0) {
-          for (const cat of res.faceBlendshapes[0].categories) {
-            setMorph(cat.categoryName, cat.score);
-          }
+          for (const cat of res.faceBlendshapes[0].categories) setMorph(cat.categoryName, cat.score);
         }
-      } else if (now - lastFaceMs > 600) {
-        faceLocked = false;
-      }
+      } else if (now - lastFaceMs > 600) { faceLocked = false; }
     } catch {}
   }
 
-  // Graceful fallback (dark club strobe / Manual Lock / Quest 3 on face):
-  // hold last smooth pose (or center in manual mode) and drive mouth from mic RMS!
   if (S.trackMode === 'manual') {
     smoothPos.lerp(_pos.set(0, 0, 0), Math.min(1, dt * 8));
     smoothQuat.slerp(_q.identity(), Math.min(1, dt * 8));
     smoothScale += (1.0 - smoothScale) * Math.min(1, dt * 8);
-    setMorph('jawOpen', rms * 0.85);
-    setMorph('mouthOpen', rms * 0.85);
+    setMorph('jawOpen', rms * 0.85); setMorph('mouthOpen', rms * 0.85);
   } else if (!faceLocked) {
-    setMorph('jawOpen', rms * 0.85);
-    setMorph('mouthOpen', rms * 0.85);
+    setMorph('jawOpen', rms * 0.85); setMorph('mouthOpen', rms * 0.85);
   }
 
   headRig.position.set(smoothPos.x + S.offX, smoothPos.y + S.offY, 0);
   headRig.quaternion.copy(smoothQuat);
-  const sc = smoothScale * S.scale * 1.15;
-  headRig.scale.setScalar(sc);
-
-  if (!recording) {
-    if (facing === 'environment') setStatus('REAR CAM', 'ok');
-    else if (S.trackMode === 'manual') setStatus('MANUAL + MIC', 'ok');
-    else if (faceLocked) setStatus('6DOF LOCKED', 'ok');
-    else setStatus(mpReady ? 'SEARCHING FACE…' : 'MIC LIP-SYNC', 'warn');
-  } else {
-    setStatus('REC ' + recElapsed(), 'rec');
-  }
+  headRig.scale.setScalar(smoothScale * S.scale * 1.15);
 }
 
-// ---- 1-Finger Drag + 2-Finger Pinch-to-Scale ----
+// ---- Touch Drag & Pinch (Selfie Avatar OR Rear Gear / HoloScroller) ----
 const pointers = new Map();
-let pinchDist0 = 0, pinchScale0 = 1, dragX0 = 0, dragY0 = 0, offX0 = 0, offY0 = 0;
+let pinchDist0 = 0, pinchScale0 = 1, dragX0 = 0, dragY0 = 0, tx0 = 0, ty0 = 0;
+
+function activeTarget() {
+  if (facing === 'user') return { getX: () => S.offX, setX: v => { S.offX = THREE.MathUtils.clamp(v, -0.6, 0.6); }, getY: () => S.offY, setY: v => { S.offY = THREE.MathUtils.clamp(v, -0.6, 0.6); }, getS: () => S.scale, setS: v => { S.scale = THREE.MathUtils.clamp(v, 0.45, 2.2); } };
+  if (rearDragMode === 'gear') return { getX: () => S.gearX, setX: v => { S.gearX = THREE.MathUtils.clamp(v, -0.9, 0.9); }, getY: () => S.gearY, setY: v => { S.gearY = THREE.MathUtils.clamp(v, -0.7, 0.6); }, getS: () => S.gearScale, setS: v => { S.gearScale = THREE.MathUtils.clamp(v, 0.25, 2.0); } };
+  if (rearDragMode === 'holo') return { getX: () => S.holoX, setX: v => { S.holoX = THREE.MathUtils.clamp(v, -0.9, 0.9); }, getY: () => S.holoY, setY: v => { S.holoY = THREE.MathUtils.clamp(v, -0.6, 0.7); }, getS: () => S.holoScale, setS: v => { S.holoScale = THREE.MathUtils.clamp(v, 0.25, 2.2); } };
+  return null;
+}
 
 outCanvas.addEventListener('pointerdown', e => {
   if (drawer.classList.contains('open')) return;
+  const tgt = activeTarget();
+  if (!tgt) return;
   outCanvas.setPointerCapture(e.pointerId);
   pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (pointers.size === 1) {
-    dragX0 = e.clientX; dragY0 = e.clientY; offX0 = S.offX; offY0 = S.offY;
+    dragX0 = e.clientX; dragY0 = e.clientY; tx0 = tgt.getX(); ty0 = tgt.getY();
   } else if (pointers.size === 2) {
     const [a, b] = [...pointers.values()];
     pinchDist0 = Math.hypot(a.x - b.x, a.y - b.y) || 1;
-    pinchScale0 = S.scale;
+    pinchScale0 = tgt.getS();
   }
 });
 outCanvas.addEventListener('pointermove', e => {
   if (!pointers.has(e.pointerId)) return;
+  const tgt = activeTarget(); if (!tgt) return;
   pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (pointers.size === 1) {
     const rect = outCanvas.getBoundingClientRect();
     const dx = (e.clientX - dragX0) / Math.max(1, rect.width);
     const dy = (e.clientY - dragY0) / Math.max(1, rect.height);
-    S.offX = THREE.MathUtils.clamp(offX0 + dx * 0.9, -0.5, 0.5);
-    S.offY = THREE.MathUtils.clamp(offY0 - dy * 1.2, -0.6, 0.6);
-    offYSlider.value = S.offY.toFixed(2);
+    const spanX = S.format === 'landscape' ? 1.5 : 0.9;
+    tgt.setX(tx0 + dx * spanX);
+    tgt.setY(ty0 - dy * 1.15);
     applyVisualSettings();
   } else if (pointers.size === 2) {
     const [a, b] = [...pointers.values()];
     const d = Math.hypot(a.x - b.x, a.y - b.y);
-    S.scale = THREE.MathUtils.clamp(pinchScale0 * (d / pinchDist0), 0.45, 2.2);
-    scaleSlider.value = S.scale.toFixed(2);
+    tgt.setS(pinchScale0 * (d / pinchDist0));
     applyVisualSettings();
   }
 });
@@ -566,12 +595,8 @@ function recElapsed() {
 
 function pickMime() {
   for (const m of [
-    'video/mp4;codecs=avc1.42E01E,mp4a.40.2',
-    'video/mp4;codecs=avc1,mp4a.40.2',
-    'video/mp4',
-    'video/webm;codecs=vp9,opus',
-    'video/webm;codecs=vp8,opus',
-    'video/webm',
+    'video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4;codecs=avc1,mp4a.40.2', 'video/mp4',
+    'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm',
   ]) {
     if (typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported(m)) return m;
   }
@@ -591,18 +616,16 @@ function toggleRec() {
     const tracks = [...outCanvas.captureStream(30).getVideoTracks()];
     const aStream = recAudioDest ? recAudioDest.stream : micStream;
     if (aStream) tracks.push(...aStream.getAudioTracks());
-    const stream = new MediaStream(tracks);
     recChunks = [];
-    recorder = new MediaRecorder(stream, mime ? { mimeType: mime, videoBitsPerSecond: 6_000_000, audioBitsPerSecond: 128_000 } : { videoBitsPerSecond: 6_000_000 });
+    recorder = new MediaRecorder(new MediaStream(tracks), mime ? { mimeType: mime, videoBitsPerSecond: 6_000_000, audioBitsPerSecond: 160_000 } : { videoBitsPerSecond: 6_000_000 });
     recorder.ondataavailable = e => { if (e.data && e.data.size > 0) recChunks.push(e.data); };
     recorder.onstop = () => {
       const ext = (mime && mime.includes('mp4')) ? 'mp4' : 'webm';
       const blob = new Blob(recChunks, { type: mime || 'video/webm' });
       const d = new Date(), p = n => String(n).padStart(2, '0');
-      const fname = `cyberdirro_vlog_${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}_${p(d.getHours())}-${p(d.getMinutes())}-${p(d.getSeconds())}.${ext}`;
+      const fname = `cyberdirro_vlog_${S.format}_${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}_${p(d.getHours())}-${p(d.getMinutes())}-${p(d.getSeconds())}.${ext}`;
       const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url; a.download = fname; a.click();
+      const a = document.createElement('a'); a.href = url; a.download = fname; a.click();
       setTimeout(() => URL.revokeObjectURL(url), 10000);
       toast(`Saved ${fname} (${(blob.size / 1e6).toFixed(1)} MB) to Downloads`, 4000);
     };
@@ -611,10 +634,8 @@ function toggleRec() {
     recording = true;
     btnRec.classList.add('recording');
     drawer.classList.remove('open');
-    toast('● Recording started', 1500);
-  } catch (e) {
-    toast('Recording error: ' + e.message, 4000);
-  }
+    toast(`● Recording ${W}×${H}`, 1500);
+  } catch (e) { toast('Recording error: ' + e.message, 4000); }
 }
 btnRec.onclick = toggleRec;
 
@@ -625,8 +646,7 @@ function loop(now) {
   const dt = Math.min(0.05, (now - prevT) / 1000);
   prevT = now;
 
-  // 1. Draw live camera feed (cover-cropped to 720x1280; mirrored in selfie mode)
-  // During ~0.5s camera flip, hold last frame cleanly instead of flashing black
+  // 1. Live camera video (cover-cropped to WxH, mirrored in selfie mode)
   if (!flipping && camVideo.readyState >= 2 && camVideo.videoWidth) {
     const vw = camVideo.videoWidth, vh = camVideo.videoHeight;
     const k = Math.max(W / vw, H / vh), dw = vw * k, dh = vh * k;
@@ -636,50 +656,98 @@ function loop(now) {
     outCtx.restore();
   }
 
-  // 2. In selfie mode only: track face, update visor HUD, render CYBERDIRRO PLATE + VR glasses over feed
+  // 2. 3D Overlay (Selfie = CYBERDIRRO + VR Glasses; Rear = Tabletop Gear + HoloScroller)
   if (facing === 'user') {
     stepVisorHud(dt);
     stepTracking(now, dt);
     renderer.render(scene, camera);
     outCtx.drawImage(glCanvas, 0, 0, W, H);
+    if (!recording) setStatus(S.trackMode === 'manual' ? 'MANUAL + MIC' : faceLocked ? '6DOF LOCKED' : (mpReady ? 'SEARCHING FACE…' : 'MIC LIP-SYNC'), faceLocked || S.trackMode === 'manual' ? 'ok' : 'warn');
+    else setStatus('REC ' + recElapsed(), 'rec');
   } else {
     readMicRms();
+    const lvl = vlogDecks.readLevel();
+    if (S.rearGearOn) gearRig.step(dt, lvl);
+    if (S.rearHoloOn) holo.step(dt);
+    if (S.rearGearOn || S.rearHoloOn) {
+      renderer.render(scene, camera);
+      outCtx.drawImage(glCanvas, 0, 0, W, H);
+    }
     if (!recording) setStatus('REAR CAM', 'ok');
     else setStatus('REC ' + recElapsed(), 'rec');
   }
 }
 
 // ---- UI Wiring ----
+startTitle.value = visorTitle.value = S.title;
+startHolo.value = holoTitle.value = S.holoText;
+startPitch.value = pitchSlider.value = String(S.pitch);
+vStartPitch.textContent = vPitch.textContent = fmtPitch(S.pitch);
+musicVol.value = String(S.musicVol);
+opacitySide.value = opacitySlider.value = String(S.opacity);
+gearTiltSlider.value = String(S.gearTilt);
+if (S.fillLight) { document.body.classList.add('fill-light'); btnFill.classList.add('active'); }
+applyFormat(S.format);
+
 function setTitle(val) { S.title = val; startTitle.value = val; visorTitle.value = val; saveState(); }
 startTitle.oninput = () => setTitle(startTitle.value);
 visorTitle.oninput = () => setTitle(visorTitle.value);
 
-function setPitchVal(val) {
-  S.pitch = Number(val) || 0;
-  startPitch.value = String(S.pitch);
-  pitchSlider.value = String(S.pitch);
-  syncVoiceAudio(); saveState();
-}
+function setHoloText(val) { S.holoText = val; startHolo.value = val; holoTitle.value = val; holo.setText(val); saveState(); }
+startHolo.oninput = () => setHoloText(startHolo.value);
+holoTitle.oninput = () => setHoloText(holoTitle.value);
+
+function setPitchVal(val) { S.pitch = Number(val) || 0; startPitch.value = pitchSlider.value = String(S.pitch); syncVoiceAudio(); saveState(); }
 startPitch.oninput = () => setPitchVal(startPitch.value);
 pitchSlider.oninput = () => setPitchVal(pitchSlider.value);
-monOffBtn.onclick = () => { S.monitor = false; syncVoiceAudio(); saveState(); };
-monOnBtn.onclick = () => { S.monitor = true; syncVoiceAudio(); saveState(); toast('Monitor ON — use headphones to avoid feedback', 2600); };
 
-function setOpacity(v) {
-  S.opacity = Number(v);
-  opacitySide.value = String(S.opacity);
-  opacitySlider.value = String(S.opacity);
-  applyVisualSettings(); saveState();
-}
+musicVol.oninput = () => { S.musicVol = Number(musicVol.value); syncVoiceAudio(); applyVisualSettings(); saveState(); };
+monOffBtn.onclick = () => { S.monitor = false; syncVoiceAudio(); saveState(); };
+monOnBtn.onclick = () => { S.monitor = true; syncVoiceAudio(); saveState(); toast('Monitor ON — use headphones', 2400); };
+
+startPortBtn.onclick = fmtPortBtn.onclick = () => applyFormat('portrait');
+startLandBtn.onclick = fmtLandBtn.onclick = () => applyFormat('landscape');
+
+function setOpacity(v) { S.opacity = Number(v); opacitySide.value = opacitySlider.value = String(S.opacity); applyVisualSettings(); saveState(); }
 opacitySide.oninput = () => setOpacity(opacitySide.value);
 opacitySlider.oninput = () => setOpacity(opacitySlider.value);
 
-scaleSlider.oninput = () => { S.scale = Number(scaleSlider.value); applyVisualSettings(); saveState(); };
-offYSlider.oninput = () => { S.offY = Number(offYSlider.value); applyVisualSettings(); saveState(); };
+gearTiltSlider.oninput = () => { S.gearTilt = Number(gearTiltSlider.value); applyVisualSettings(); saveState(); };
 modeAutoBtn.onclick = () => { S.trackMode = 'auto'; applyVisualSettings(); saveState(); toast('6DOF Face Track ON'); };
-modeManualBtn.onclick = () => { S.trackMode = 'manual'; applyVisualSettings(); saveState(); toast('Manual Lock + Mic Lip-Sync (Quest mode)'); };
+modeManualBtn.onclick = () => { S.trackMode = 'manual'; applyVisualSettings(); saveState(); toast('Manual Lock + Mic Lip-Sync'); };
 glassesOnBtn.onclick = () => { S.glasses = true; applyVisualSettings(); saveState(); };
 glassesOffBtn.onclick = () => { S.glasses = false; applyVisualSettings(); saveState(); };
+rearGearBtn.onclick = () => { S.rearGearOn = !S.rearGearOn; syncCameraModeUI(); applyVisualSettings(); saveState(); };
+rearHoloBtn.onclick = () => { S.rearHoloOn = !S.rearHoloOn; syncCameraModeUI(); applyVisualSettings(); saveState(); };
+
+btnRearTarget.onclick = () => {
+  rearDragMode = rearDragMode === 'gear' ? 'holo' : rearDragMode === 'holo' ? 'lock' : 'gear';
+  applyVisualSettings();
+  toast(rearDragMode === 'gear' ? 'Drag/Pinch moves Tabletop Gear' : rearDragMode === 'holo' ? 'Drag/Pinch moves HoloScroller' : 'Positions LOCKED', 1600);
+};
+
+document.getElementById('btnLoadVinyls').onclick = () => vinylInput.click();
+vinylInput.onchange = async () => {
+  if (!vinylInput.files || !vinylInput.files.length) return;
+  const n = await vlogDecks.addFiles(vinylInput.files, true);
+  vinylInput.value = '';
+  toast(n ? `Loaded ${n} vinyl${n > 1 ? 's' : ''} (saved on phone)` : 'No MP3 files found', 2400);
+};
+btnDropA.onclick = () => {
+  const t = vlogDecks.loadToDeck(0);
+  if (!t) return toast('Tap + MP3 to load vinyl tracks first', 2200);
+  gearRig.loadVinyl(0, t);
+  toast('Dropped on Deck A: ' + t.title, 1800);
+};
+btnDropB.onclick = () => {
+  const t = vlogDecks.loadToDeck(1);
+  if (!t) return toast('Tap + MP3 to load vinyl tracks first', 2200);
+  gearRig.loadVinyl(1, t);
+  toast('Dropped on Deck B: ' + t.title, 1800);
+};
+btnPlayA.onclick = () => { if (!vlogDecks.decks[0].track) btnDropA.click(); vlogDecks.togglePlay(0); };
+btnPlayB.onclick = () => { if (!vlogDecks.decks[1].track) btnDropB.click(); vlogDecks.togglePlay(1); };
+xfader.oninput = () => { const v = Number(xfader.value); vlogDecks.setCrossfader(v); gearRig.setCrossfader(v); };
 
 btnFill.onclick = () => {
   S.fillLight = !S.fillLight;
@@ -692,9 +760,11 @@ btnSetup.onclick = () => drawer.classList.toggle('open');
 document.getElementById('btnCloseDrawer').onclick = () => drawer.classList.remove('open');
 document.getElementById('btnResetPose').onclick = () => {
   S.scale = 1.0; S.offX = 0; S.offY = 0;
-  scaleSlider.value = '1.00'; offYSlider.value = '0';
+  S.gearX = 0; S.gearY = -0.26; S.gearScale = 0.72; S.gearTilt = 24;
+  S.holoX = 0; S.holoY = 0.28; S.holoScale = 0.65;
+  gearTiltSlider.value = '24';
   applyVisualSettings(); saveState();
-  toast('Position & scale reset');
+  toast('All positions & scales reset');
 };
 
 document.getElementById('btnStart').onclick = async () => {
@@ -704,11 +774,15 @@ document.getElementById('btnStart').onclick = async () => {
   try {
     await startMic();
     await openCamera('user');
-    startStatus.textContent = 'Loading CYBERDIRRO PLATE & VR Glasses…';
+    startStatus.textContent = 'Loading CYBERDIRRO PLATE, VR Glasses & cached vinyls…';
     await loadModels();
+    const cached = await vlogDecks.restoreCached();
+    renderVinylBar();
+    applyVisualSettings();
     startGate.style.display = 'none';
+    if (cached) toast(`Restored ${cached} cached vinyl${cached > 1 ? 's' : ''}`, 1800);
     requestAnimationFrame(loop);
-    initFaceTracker();   // load MediaPipe asynchronously so viewfinder is live immediately!
+    initFaceTracker();
   } catch (e) {
     btn.disabled = false;
     startStatus.textContent = 'Error: ' + (e.message || e);
