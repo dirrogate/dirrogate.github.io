@@ -3962,3 +3962,8 @@ Both BEAT 1 buttons are gone for good (owner: not coming back; deck B's slot is 
 ## Gemini_NEON_2026-12-03 #952 Clean fitted `Cyberdirro_Beanie` on `CLY3DJ BEANIE 51` (beanie_verts_separated + rim skin peel) (web/vlog/) (owner, 3 Dec)
 - Owner fitted their exact selected beanie (`blender/avatar_photo/beanie_verts_separated.blend`) onto `cly3dj_beanie_plate_51.blend`: welded 166 split glTF UV-seam vertices, flood-filled 40 enclosed interior hole faces, added `Subdiv (Simple) -> Shrinkwrap (Outside Surface) -> Smooth -> FinalGuard Shrinkwrap`, and iteratively peeled 695 warm yellowish skin-fringe polygons from the outer rim using `R3_skin2k` UV color sampling (`R - B > 0.04`).
 - Exported `web/models/avatar/cly3dj_beanie_plate_51.glb` (4.66 MB, WebP, modifiers baked on `Cyberdirro_Beanie` only, all 51 ARKit morphs on `AvatarHead`, 29 on `AvatarEyelashes`, 2 on `AvatarTeeth` intact). Zero core DirroDJ files touched.
+
+## Gemini_NEON_2026-12-03 #953 Lighter `cly3dj_beanie_plate_51.glb` (decimated beanie + hidden scalp culled) (web/vlog/) (owner, 3 Dec)
+- Owner: optimize `cly3dj_beanie_plate_51.glb` for Samsung M33 by decimating the baked beanie and culling hidden scalp polygons under the beanie (keeping master `cly3dj_beanie_plate_51.blend` untouched).
+- Decimated `Cyberdirro_Beanie` (`15,930 -> 5,458` polys, UV-delimited) and culled `1,585` deeply hidden scalp faces on `AvatarHead` (`14,212 -> 12,627` polys, 12 mm safety margin from beanie rim, all 51 ARKit shape keys preserved intact).
+- `web/models/avatar/cly3dj_beanie_plate_51.glb` dropped `4.66 MB -> 4.06 MB` (~12,000 fewer GPU polygons). Zero core DirroDJ files touched.
