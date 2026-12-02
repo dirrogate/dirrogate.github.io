@@ -304,7 +304,7 @@ async function loadModels() {
   modelsStarted = true;
   await selectAvatar(S.avatar);
 
-  const glGltf = await loader.loadAsync('../models/props/vr_glasses.glb');
+  const glGltf = await loader.loadAsync('../models/props/vr_glasses_vlog.glb');
   const vrGlassesRoot = glGltf.scene;
   vrGlassesRoot.traverse(o => {
     if (!o.isMesh) return;
