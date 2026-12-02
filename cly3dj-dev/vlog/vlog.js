@@ -104,7 +104,7 @@ function fmtPitch(st) {
 
 // ---- Three.js transparent 3D overlay renderer ----
 const glCanvas = document.createElement('canvas');
-const renderer = new THREE.WebGLRenderer({ canvas: glCanvas, alpha: true, antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: false });
+const renderer = new THREE.WebGLRenderer({ canvas: glCanvas, alpha: true, antialias: false, powerPreference: 'high-performance', preserveDrawingBuffer: false });
 renderer.setPixelRatio(1);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -210,9 +210,9 @@ function stepVisorHud(dt) {
   hudTex.needsUpdate = true;
 }
 
-// ---- Load Avatar (CYBERDIRRO PLATE / CLY3DJ BEANIE 51) + VR GLASSES ----
+// ---- Load Avatar (CYBERDIRRO PLATE 51 / CLY3DJ BEANIE 51) + VR GLASSES ----
 const AVATAR_URLS = {
-  plate: '../models/avatar/cyberdirro_plate.glb',
+  plate: '../models/avatar/cyberdirro_plate_51.glb',
   beanie51: '../models/avatar/cly3dj_beanie_plate_51.glb',
 };
 const loader = new GLTFLoader();
@@ -241,7 +241,7 @@ async function selectAvatar(key) {
     const root = avGltf.scene;
     root.updateMatrixWorld(true);
 
-    let headBone = null, leftEye = null, rightEye = null, leftEyeball = null, rightEyeball = null;
+    let headBone = null, leftEye = null, rightEye = null, leftEyeball = null, rightEyeball = null, eyesCombined = null;
     const internals = [], morphs = [];
     let hasFull51 = false;
     root.traverse(o => {
@@ -256,6 +256,7 @@ async function selectAvatar(key) {
         if (/cornea|eye|teeth|baffle|tongue|mouth/i.test(o.name)) internals.push(o);
         if (!leftEyeball && /lefteyeball/i.test(o.name)) leftEyeball = o;
         if (!rightEyeball && /righteyeball/i.test(o.name)) rightEyeball = o;
+        if (!eyesCombined && /^avatareyes$/i.test(o.name)) eyesCombined = o;
         if (o.morphTargetDictionary && o.morphTargetInfluences) {
           const lowerDict = {};
           for (const [mk, idx] of Object.entries(o.morphTargetDictionary)) lowerDict[mk.toLowerCase()] = idx;
@@ -277,6 +278,8 @@ async function selectAvatar(key) {
       const lp = new THREE.Box3().setFromObject(leftEyeball).getCenter(new THREE.Vector3());
       const rp = new THREE.Box3().setFromObject(rightEyeball).getCenter(new THREE.Vector3());
       eyePos.copy(lp).add(rp).multiplyScalar(0.5);
+    } else if (eyesCombined) {
+      new THREE.Box3().setFromObject(eyesCombined).getCenter(eyePos);
     } else if (headBone) {
       headBone.getWorldPosition(eyePos);
       eyePos.y += 0.055;
@@ -564,7 +567,7 @@ function stepTracking(now, dt) {
           _m4.decompose(_pos, _q, _sc);
           _eul.setFromQuaternion(_q, 'YXZ');
           _q.setFromEuler(_eul.set(_eul.x, -_eul.y, -_eul.z, 'YXZ'));
-          smoothQuat.slerp(_q, Math.min(1, dt * 16));
+          smoothQuat.slerp(_q, Math.min(1, dt * 26));
         }
         const lm = res.faceLandmarks[0];
         const le = lm[33], re = lm[263], nose = lm[168];
@@ -576,11 +579,11 @@ function stepTracking(now, dt) {
           else ny = (ny - 0.5) * (dstAsp / srcAsp) + 0.5;
           const halfH = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * camera.position.z;
           const halfW = halfH * (W / H);
-          const kPos = Math.min(1, dt * 14);
+          const kPos = Math.min(1, dt * 24);
           smoothPos.x += ((nx - 0.5) * 2 * halfW - smoothPos.x) * kPos;
           smoothPos.y += (-(ny - 0.5) * 2 * halfH - smoothPos.y) * kPos;
           const eyeDist = Math.hypot((le.x - re.x) * (srcAsp > dstAsp ? srcAsp / dstAsp : 1), (le.y - re.y));
-          smoothScale += (THREE.MathUtils.clamp(eyeDist * 5.2, 0.55, 2.1) - smoothScale) * Math.min(1, dt * 10);
+          smoothScale += (THREE.MathUtils.clamp(eyeDist * 5.2, 0.55, 2.1) - smoothScale) * Math.min(1, dt * 16);
         }
         if (res.faceBlendshapes && res.faceBlendshapes.length > 0) {
           const cats = res.faceBlendshapes[0].categories;
@@ -607,7 +610,7 @@ function stepTracking(now, dt) {
               v *= Math.max(0, 1 - rawJaw * 3.5);
             }
             if (lk === 'jawopen') v = Math.max(v, rms * 0.45);
-            setMorph(mName, v, 0.58);
+            setMorph(mName, v, 0.88);
           }
         }
       } else if (now - lastFaceMs > 600) { faceLocked = false; }
