@@ -111,6 +111,14 @@ class Deck {
     this.hq = []; this.hOff = null; this.hClock = 0;   // #423 stamped readings (display s, angle), clock offset, audio clock
     this.grip = 50;   // N m: far above any real finger, so the record never slides under a tracked hand (the hand is the truth in VR)
     this.quietPhi = 0; this.wasDisturbed = false; this.load = 0; this.matT = 0;
+    // #829 stamped release (played out on the audio clock like the hand readings) + RELEASE TIMING compensation
+    this.relAt = null; this.relWait = 0; this.relComp = 0; this.relShift = 0;
+    this.hRingT = new Float64Array(512); this.hRingW = new Float64Array(512); this.hRi = 0; this.hRn = 0; this.hRc = 0;
+    // VReal workflow (Vinyl Reality kinematic model: PlatterController -> PlatterModel -> SlipmatController)
+    this.workflow = 'original';
+    this.vNudgeTarget = 0; this.vNudgeSmooth = 0; this.vNudgeVel = 0;
+    this.vSpinTarget = 1; this.vSpinMult = 1; this.vSpinVel = 0;
+    this.vHandTarget = 0; this.vHandAng = 0; this.vHandOff = 0; this.vHandVel = 0; this.vHandInit = false;
     this.setRecord(0.18);
   }
   setRecord(mass, R = REC_R, holeR = HOLE_R) {   // #261 R / holeR: a 7" single is smaller, with a big hole
@@ -133,6 +141,7 @@ class Deck {
   // ---- one audio sample of turntable physics. Returns the record's rate (1 = 33 1/3 rpm).
   step(dt, handK, touchK) {
     this.hClock += dt;   // #423 audio clock for stamped hand readings
+    if (this.workflow === 'vreal') return this.stepVReal(dt);
     if (this.model === 'legacy') return this.stepLegacy(dt, handK, touchK);
     const P = this.P, Ip = P.I;
     // #319 spindle twist: the fingers carry the platter (and a record gripping the mat) round by the twisted angle,
@@ -188,6 +197,9 @@ class Deck {
     }
     if (this.spinOn) tp += SPIN_T * this.spinK * Math.tanh((this.spinRate * W33 - this.wp) / SPIN_SLIP);   // #322 pinch on the spindle
     let disturbed = this.touch || this.spinOn;
+    // #829 a stamped release takes effect when the audio clock reaches the frame it was made in, so the hand's last
+    // movement (the little push DJs give on letting go) is played out first and the release lands at the right moment
+    if (this.relAt != null) { this.relWait += dt; if (!this.handOn || this.hOff == null || this.hClock - this.hOff - HAND_DELAY >= this.relAt || this.relWait > 0.2) this.releaseNow(); }
     // #364 (owner) no record: a hand on the bare slipmat holds the MAT (25 g felt) while the platter spins under it,
     // the same slip friction as with a record but with only the mat's weight + the hand pressing it down
     if (!this.hasRec && !this.handOn) {
@@ -254,6 +266,92 @@ class Deck {
       this.wp = 0; this.wr = 0;
     }
     this.thp += this.wp * dt; this.thr += this.wr * dt;
+    if (this.handOn && ++this.hRc >= 32) { this.hRc = 0; this.hRingT[this.hRi] = this.thr; this.hRingW[this.hRi] = this.wr; this.hRi = (this.hRi + 1) & 511; if (this.hRn < 512) this.hRn++; }   // #829 last ~0.34 s of the held record
+    return this.wr / W33;
+  }
+  // #829 let go of the record. RELEASE TIMING (owner): the DJ lets go on the beat he HEARS, which reached his ears late by
+  // the audio output delay, and the hand reached us later still; so a cued record always started ~L late. Here the record
+  // is put where it would be had it been let go L earlier: from the record's state L ago (history ring), the slipmat pulls
+  // it up to speed for L (same friction as the step), and the difference goes on as a ~20 ms slide (shiftPending), with
+  // the speed it would have now. Only for a record held still or moved slowly (cueing, back-cue rocking), never a scratch.
+  releaseNow() {
+    this.handOn = false; this.relAt = null; this.hq.length = 0;
+    const L = this.relComp; this.relComp = 0; this.relShift = 0;
+    if (!(L > 0) || !this.hasRec || this.model === 'legacy' || !this.len) return;
+    let k = Math.round(L * sampleRate / 32); if (k > this.hRn) k = this.hRn; if (k < 2) return;
+    let vmax = Math.abs(this.wr);
+    for (let i = 1; i <= k; i++) { const v = Math.abs(this.hRingW[(this.hRi - i + 512) & 511]); if (v > vmax) vmax = v; }
+    if (vmax > 0.6 * W33) return;
+    const j = (this.hRi - k + 512) & 511; let th = this.hRingT[j], w = this.hRingW[j];
+    const n = k * 32, dt = 1 / sampleRate, wp = this.wp, Ir = this.Ir;
+    const Tk = this.mat.muK * this.fricK * this.mTot * GRAV * R_EFF;
+    for (let i = 0; i < n; i++) {
+      const rel = wp - w;
+      if (rel > 1e-6 || rel < -1e-6) {
+        const a = ((rel > 0 ? Tk : -Tk) - STYLUS_DRAG * this.needleGain * Math.tanh(w / 0.05)) / Ir, nw = w + a * dt;
+        w = rel > 0 ? Math.min(nw, wp) : Math.max(nw, wp);
+      }
+      th += w * dt;
+    }
+    let delta = th - this.thr; const lim = n * dt * W33 * 1.5; if (delta > lim) delta = lim; else if (delta < -lim) delta = -lim;
+    this.wr = w; this.stuck = Math.abs(w - wp) < 1e-6; if (!this.stuck) this.slipDir = wp > w ? 1 : -1;
+    this.shiftPending += delta / W33 * this.srcRate; this.relShift = delta;
+  }
+
+  // VReal workflow: Vinyl Reality's kinematic pipeline (PlatterController -> PlatterModel -> SlipmatController).
+  // Zero allocations per sample. Keeps this.wp / this.wr / this.thp / this.thr continuous for live A/B switching.
+  stepVReal(dt) {
+    // 1. PlatterController.Update: SmoothDamp(0.1s) on rim nudge delta
+    {
+      const omega = 20.0, x = omega * dt, exp = 1 / (1 + x + 0.48 * x * x + 0.235 * x * x * x);
+      const ch = this.vNudgeSmooth - this.vNudgeTarget, tmp = (this.vNudgeVel + omega * ch) * dt;
+      this.vNudgeVel = (this.vNudgeVel - omega * tmp) * exp;
+      this.vNudgeSmooth = this.vNudgeTarget + (ch + tmp) * exp;
+    }
+    // 2. PlatterSpindleController.UpdateController: SmoothDamp(0.1s) on wrist-twist spindle multiplier
+    {
+      const omega = 20.0, x = omega * dt, exp = 1 / (1 + x + 0.48 * x * x + 0.235 * x * x * x);
+      const ch = this.vSpinMult - this.vSpinTarget, tmp = (this.vSpinVel + omega * ch) * dt;
+      this.vSpinVel = (this.vSpinVel - omega * tmp) * exp;
+      this.vSpinMult = this.vSpinTarget + (ch + tmp) * exp;
+    }
+    // 3. PlatterModel.UpdateModel: linear MoveTowards motor torque / unpowered coast
+    const rimMult = Math.max(0, 1 + this.vNudgeSmooth * this.nudgeK);
+    const spinMult = Math.max(0, this.vSpinMult);
+    if (!this.power) {
+      const step = 0.55 * dt;   // unpowered coast-to-stop (~6.3 s from 33 1/3 rpm)
+      if (Math.abs(this.wp) <= step) this.wp = 0; else this.wp -= Math.sign(this.wp) * step;
+      if (this.nudgeLeft > 0) { this.nudgeLeft = 0; this.nudgeE = 0; }
+    } else {
+      let tgt = 0;
+      if (this.motorOn) {
+        tgt = this.speed * (1 + this.pitch) * W33 * rimMult * spinMult;
+        if (this.nudgeLeft > 0) { tgt *= 1 + this.nudgeE; if (--this.nudgeLeft === 0) this.nudgeE = 0; }
+      }
+      const step = 5.0 * dt;   // motor start/stop ramp (~0.7 s to 33 1/3 rpm)
+      const diff = tgt - this.wp;
+      if (Math.abs(diff) <= step) this.wp = tgt; else this.wp += Math.sign(diff) * step;
+    }
+    // 4. SlipmatController: hand-on SmoothDampAngle(0.02s) scratching OR hand-off linear MoveTowards friction
+    if (!this.hasRec && !this.handOn) {
+      this.wr = this.wp; this.stuck = true;
+    } else if (this.handOn) {
+      const omega = 100.0, x = omega * dt, exp = 1 / (1 + x + 0.48 * x * x + 0.235 * x * x * x);
+      const prev = this.vHandAng, ch = prev - this.vHandTarget, tmp = (this.vHandVel + omega * ch) * dt;
+      this.vHandVel = (this.vHandVel - omega * tmp) * exp;
+      const next = this.vHandTarget + (ch + tmp) * exp;
+      this.vHandAng = next;
+      this.wr = (next - prev) / dt;
+      this.stuck = false;
+    } else {
+      const baseFric = this.mat === MATS.rubber ? 90 : this.mat === MATS.felt ? 30 : 18;
+      const step = baseFric * this.fricK * dt;
+      const diff = this.wp - this.wr;
+      if (Math.abs(diff) <= step) { this.wr = this.wp; this.stuck = true; }
+      else { this.wr += Math.sign(diff) * step; this.stuck = false; }
+    }
+    this.thp += this.wp * dt; this.thr += this.wr * dt;
+    this.load = 0; this.matT = 0;
     return this.wr / W33;
   }
 
@@ -300,7 +398,7 @@ class Decks extends AudioWorkletProcessor {
         d.L = d.R = null; d.len = 0; d.pos = 0; d.needle = false;
         break;
       case 'record':   // a record put on / taken off the platter (#120). It lands still; the mat pulls it up to speed.
-        d.hasRec = !!m.on; d.handOn = false; d.holding = false;
+        d.hasRec = !!m.on; d.handOn = false; d.holding = false; d.relAt = null; d.relComp = 0;
         if (d.hasRec) { d.is7 = m.size === 7; d.setRecord(d.is7 ? 0.040 : (d.massSetting || 0.18), d.is7 ? 0.0873 : REC_R, d.is7 ? 0.0191 : HOLE_R); }   // #261 a 45 weighs ~40 g
         if (d.hasRec) { d.wr = m.w != null ? m.w * W33 : 0; d.thr = d.thp; d.stuck = Math.abs(d.wr - d.wp) < 1e-6; }
         else { d.wr = d.wp; d.stuck = false; }
@@ -313,10 +411,25 @@ class Decks extends AudioWorkletProcessor {
         break;
       case 'touch':
         d.touch = m.active; d.touchRate = m.rate; if (m.force != null) d.touchF = m.force;
+        d.vNudgeTarget = m.active && m.vNudge != null ? m.vNudge : 0;
         break;
       case 'hand':
+        if (d.workflow === 'vreal') {
+          d.holding = m.holding; d.handRate = m.rate || 0;
+          if (m.holding) {
+            const a = m.ang || 0;
+            if (!d.vHandInit) { d.vHandAng = d.thr; d.vHandOff = d.thr - a; d.vHandTarget = d.thr; d.vHandVel = d.wr; d.vHandInit = true; }
+            else d.vHandTarget = a + d.vHandOff;
+            d.handOn = true;
+          } else {
+            d.handOn = false; d.vHandInit = false; d.vHandVel = 0; d.relAt = null;
+          }
+          break;
+        }
         d.holding = m.holding; d.handRate = m.rate || 0;
         if (m.holding) {
+          if (d.relAt != null) { d.relAt = null; d.relComp = 0; }   // #829 grabbed again before a stamped release played out
+          if (!d.handOn) { d.hRn = 0; d.hRc = 0; }
           const w = (m.rate || 0) * W33;
           if (m.ang != null) {
             if (m.t != null) {   // #423 stamped reading
@@ -335,8 +448,10 @@ class Decks extends AudioWorkletProcessor {
           d.handW = w; d.handAge = 0; d.handOn = true;
           if (m.grip != null) d.grip = m.grip;
         } else {
-          d.handOn = false;
-          if (m.throwRate !== undefined) { d.rate = m.throwRate; d.wr = m.throwRate * W33; d.stuck = false; }
+          if (m.throwRate !== undefined) { d.handOn = false; d.relAt = null; d.rate = m.throwRate; d.wr = m.throwRate * W33; d.stuck = false; break; }
+          d.relComp = m.comp > 0 ? Math.min(0.25, m.comp) : 0;   // #829 RELEASE TIMING (s)
+          if (d.handOn && m.t != null && d.hq.length && d.hOff != null) { d.relAt = m.t / 1000; d.relWait = 0; }   // played out on the audio clock
+          else d.releaseNow();
         }
         break;
       case 'seek':
@@ -352,6 +467,7 @@ class Decks extends AudioWorkletProcessor {
         break;
       case 'spin':   // #322 fingers pinching the spindle: active, and how fast they turn (1 = 33 1/3 rpm)
         d.spinOn = !!m.active; d.spinRate = m.rate || 0;
+        d.vSpinTarget = m.active && m.vSpin != null ? Math.max(0, m.vSpin) : 1;
         break;
       case 'needleDrag':
         if (m.active === true) { d.drag = true; d.dragPending = 0; d.dragAcc = 0; }
@@ -372,6 +488,13 @@ class Decks extends AudioWorkletProcessor {
     if (m.recMass) { d.massSetting = m.recMass; if (!d.is7) d.setRecord(m.recMass); }   // #261 a 45 keeps its own weight
     if (m.pll != null) d.pll = !!m.pll;
     if (m.fricK != null) d.fricK = m.fricK; if (m.nudgeK != null) d.nudgeK = m.nudgeK; if (m.spinK != null) d.spinK = m.spinK;   // #423
+    if (m.workflow && (m.workflow === 'original' || m.workflow === 'vreal') && d.workflow !== m.workflow) {
+      d.workflow = m.workflow;
+      d.vNudgeTarget = 0; d.vNudgeSmooth = 0; d.vNudgeVel = 0;
+      d.vSpinTarget = 1; d.vSpinMult = 1; d.vSpinVel = 0;
+      d.vHandInit = false; d.vHandVel = 0;
+      d.phi = 0; d.refCur = d.wp; d.wasDisturbed = false;
+    }
   }
 
   // LOCK phase step (#116): nudge-only, to the NEAREST beat. Beat positions come from the DJ's BEAT 1 taps

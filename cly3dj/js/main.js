@@ -4,9 +4,12 @@ import { mergeGeometries } from '../vendor/three/utils/BufferGeometryUtils.js'; 
 import { RoomEnvironment } from '../vendor/three/RoomEnvironment.js';
 import { parseLibrary, addUnsorted, emptyLibrary, attachSideBFiles } from './library.js';   // gemini_neon 2026-11-19: added attachSideBFiles
 import { readID3 } from './id3.js';
+import { writeID3Bpm, bpmText } from './id3write.js';   // #925 BPM into the track's ID3
 import { AudioEngine, PITCH_RANGE } from './audio.js';
-import { REC, REC7, dimsOf, timeToRadius, radiusToTime, Screen, fitText, drawRecordSide, recordMaterial, setRecordSide, grooveAnisoMap } from './textures.js';
+import { CAL_STEPS as VOICE_CAL_STEPS, CAL_VIS, VIS_NAMES, mouthOfVis } from './lipsync.js';   // Gemini_NEON #852 MFCC 15-viseme voice calibration
+import { REC, REC7, dimsOf, timeToRadius, radiusToTime, Screen, fitText, drawRecordSide, recordMaterial, setRecordSide, setVinylWarp, grooveAnisoMap } from './textures.js';
 import { setupXR } from './xr.js';
+import { setGloveWipe } from './ctlhands.js';   // #846 synchronized 1.5s HOLOHAND <-> GHOST GLOVE wipe
 import { makeNeonSign, bakeNeonImpostor, neonGlowTexture, GLOW_E, NEON, upgradeNeon } from './neon.js';
 import { LedPlayer, LED } from './ledwall.js';
 import { WallFx, LOOP, RP_DEF, MP_DEF, FLOOR_NAMES, FS_PATTERNS, SKY_HY, FX_W, FX_H, PX_DEF, pxSize, OUT_W, OUT_H } from './wallfx.js';   // #439 MANDEL / RETRO-SCENE on the LED wall (and the phones)
@@ -19,13 +22,14 @@ import { Eyewear, EYEWEAR_STYLES } from './eyewear.js';   // #806 standalone gra
 import { RealDepth } from './realdepth.js';
 import { solveCamFit, CAL_TARGETS, QUICK_TARGETS } from './camfit.js';   // #415 HEADSET CAM auto fit   // #413 depth-camera-correct occlusion
 import { Laser, PATTERNS as LASER_PATS, PAT_LABEL as LASER_PL, COLOURS as LASER_COLS, COL_LABEL as LASER_CL } from './laser.js';   // #406 laser head prop   // #337 movable camera for SHOW / AVACAM
-import { TwitchChat, ChatPanel, drawChat, chatChannel } from './chat.js';   // #340 Twitch chat
+import { TwitchChat, ChatPanel, drawChat, chatChannel, chatToken } from './chat.js';   // #340/#869 Twitch chat + VR reply
 import { WhiteBoard, makeBoardTools } from './whiteboard.js';   // #395 the whiteboard, markers and duster
 import { InkLabel } from './inklabel.js';   // #394 milk crate labels
 import { makeSleeves } from './sleeves.js';   // #347 PHONE CAM forearm sleeves
 import { Portals, GRADE0, HOLO_ORDER, SHAPE_OF, TYPES, TYPE_LABEL, TYPE_HINT, typeOf, shapeKey, shapesFor, kindOfTS, SHAPE_LABEL, HMIN as P_HMIN, HMAX as P_HMAX, RAIN_ORDER, MAX_PORTALS } from './portal.js';
 import { MasterRec } from './recmaster.js';   // #598 REC MASTER: the clean master to a WAV file
 import { GoProRec } from './goprorec.js';   // #795 GOPRO 2 Selfie Recorder (720p30 H.264 + master audio -> OPFS .mp4)
+import { CyberCinematics, MIST_LEVELS, MIST_PRESETS, DOF_MODES, MOTE_MODES, PANO_ROTS, PANO_GRADES, PANO_AUTO_MODES, TARGETS } from './cinematics.js';
 import { RoomSnap, SNAP_IN, SNAP_OUT } from './roomsnap.js';
 import { NightLook } from './night.js';   // #612 NIGHT LOOK   // #592 Space Setup planes for portal frames   // #345 mirror portal: a real-world window, cut into FacetWall (or any glb room later); #346 up to 6, any rectangle
 import { FacetWall, WALL_DEF, WALL_LIM } from './facetwall.js';   // #345 faceted backdrop (fractal or VIDEOWALL content) in front of the DJ booth
@@ -39,15 +43,19 @@ import { Scroller, drawBitText, bitWidth, glyph, isEmoji, cleanText, FONT_OK, EM
 import { discogsToken, setDiscogsToken, initDiscogsToken, splitQuery, searchArt, releaseImages, guessSlots, imageBlob, artThumb } from './artfetch.js';   // #393 FETCH ART
 import { DeckVideo, VIDEO_EXT, vvKey, baseName, deckGains } from './videovinyl.js';
 import { glowMaterial, setGlowMode, makeBlob, placeBlob } from './fakelight.js';
-import { loadDeckTemplate, makeGlbDeck, GLB_CREDIT } from './deck-glb.js';
+import { loadDeckTemplate, makeGlbDeck, GLB_CREDIT, applyGSAA } from './deck-glb.js';
 import { instanceDecks, HIDE_LAYER } from './deck-inst.js';
 import { MovieProps, holoLibrary, SURF_SLOTS, PLATE_BUILTIN, COLORS, PRESETS, NEON_FONTS, FOG_COLORS, MATTES, GRAFF_BUILTIN, DECAL_GROUND, DECAL_WALL, GRAFF_TINTS, removeFile } from './movieprops.js';   // #478 VJ TOOLS > MOVIE PROPS
 import { FX, USER_LAYER } from './fx.js';
+import { VJDude, DUDE_SECTIONS, DUDE_SEC_NAME } from './vjdude.js';
+import { HoloScroller } from './holoscroll.js';   // #886 the Dirrogram hologram scroller in front of the cabin   // #884 DirroVJdude (stage 1: SAY)
 import { makeRgbdGrab } from './rgbdgrab.js';   // #520 GRAB RGB-D for DirroComics (asked from the VJ desk)   // #379 VISUALS > FX: FLOAT and WATER
 import * as store from './storage.js';
 import * as loopDb from './loopbank.js';   // #470 loop slots and banks in private storage
 import { EnvLight } from './env.js';
-import { Skybox, detectLayout, leftEyeCanvas, brightestDir, savePano, loadPano, openPanoVideo, closePanoVideo } from './skybox.js';
+import { Skybox, detectLayout, detectVideoLayout, leftEyeCanvas, brightestDir, savePano, loadPano, openPanoVideo, closePanoVideo } from './skybox.js';
+import { SkyDome, SKY_WORLDS, SKY_CYCLES, SKY_GRADES, SKY_GROUNDS, SKY_SPEEDS } from './skydome.js';
+import { SkyTraffic } from './traffic.js';
 import * as media from './medialib.js';
 import { makePerfCap } from './perfcap.js';
 import { Stage, FlightCase } from './layout.js';
@@ -64,7 +72,7 @@ const params = new URLSearchParams(location.search);
 const CAMERA_ROLE = params.get('role') === 'camera';   // #161: this page is the spectator phone (spectator.html sends it here)
 // start-screen settings, remembered per browser
 const SETTINGS_DEFAULT = { needleLift: 7, source: 'pc', xml: 'rekordbox.xml', hands: '3d', glow: 'add', shadows: 'blob', env: 'studio', envMix: 50, micDevice: '', micEcho: false, micRoute: 'app',
-  deckModel: 'classic', recWeight: '180', slipmat: 'slick', pll: false, dome3d: false, spect: 'on', sky: 'off', arRefl: 60, occlusion: false, roomHits: true,   // #411 (#415 occlusion off by default: owner prefers seeing the beams in DOME scenes)
+  deckModel: 'classic', recWeight: '180', slipmat: 'slick', pll: false, ttWorkflow: 'original', dome3d: false, spect: 'on', sky: 'off', arRefl: 60, occlusion: false, roomHits: true,   // #411 (#415 occlusion off by default: owner prefers seeing the beams in DOME scenes)
   skyH: 1.5, skyTurn: 0, skyType: 'auto', skyKey: 'on', skyFile: '', skyMedia: '' };   // turntable physics (#120)
 const settings = (() => { try { return { ...SETTINGS_DEFAULT, ...JSON.parse(localStorage.getItem('vire.settings') || '{}') }; } catch { return { ...SETTINGS_DEFAULT }; } })();
 if (params.get('xml')) { settings.source = 'pc'; settings.xml = params.get('xml'); }
@@ -77,8 +85,17 @@ let dirro = null, dirroRoomT = 0, smsPg = 0;
 const dirroMark = { want: '', t0: 0, prev: {} };   // #438 MARK LEFT / RIGHT: the next trigger press records the controller tip   // #435 smsPg: HOLOSMS page   // #427 DirroHost, set up at the end of start-up
 let spect = null, spectErrShown = false;   // #158 spectator host (declared early: drawMixScreen reads it, #164)
 function saveSettings() { try { localStorage.setItem('vire.settings', JSON.stringify(settings)); } catch {} }
+const isVReal = () => settings.ttWorkflow === 'vreal';
+function setTtWorkflow(mode) {
+  settings.ttWorkflow = mode === 'vreal' ? 'vreal' : 'original';
+  saveSettings();
+  if (typeof sendPhysics === 'function') sendPhysics();
+  toast(isVReal() ? 'DECK MODE: VREAL (Vinyl Reality handling)' : 'DECK MODE: ORIGINAL (SL-1200 physics)', 2200);
+  if (typeof drawMixScreen === 'function') drawMixScreen();
+}
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 let mprops = null;   // #478 MOVIE PROPS: puddles, rain, fog, GLBs, neon signs, graffiti
+let cine = null, cineLastTex = null, djcamLastT = 0;   // #900 djcamLastT: when the DJ CAM last rendered (GoPro screens)   // CyberCinematics: Black Pro-Mist, Macro DoF, Dust Motes, Anjuna Pano Evolve
 let fx = null;   // #379 FLOAT / WATER (made next to the XR setup, once everything it looks at exists)
 const DECK_NAMES = ['A', 'B'];
 
@@ -124,8 +141,28 @@ const KEY_POS = key.position.clone();
 // because the rig is moved by (-0.05, 0, -0.62) in the headset. With real-time shadows a shadow-only floor
 // catches the gear's shadows on the panorama's floor (the studio floor is hidden then).
 const skybox = new Skybox(renderer); skybox.set3D(settings.dome3d === true);   /* #756 DOME 3D / 2D (default 2D: the left eye for both) */ rig.add(skybox.group); skybox.group.position.x = 0.05; skybox.group.position.z = 0.62;
+const skydome = !CAMERA_ROLE ? new SkyDome(renderer) : null;   // #859 Generative Atmospheric & Blade Runner SkyDomes
+const traffic = !CAMERA_ROLE ? new SkyTraffic(rig) : null;     // #861 MOVIE PROPS > SKY TRAFFIC (laser A->B space-car lanes)
+function activateSkyDome(on = true, worldId = null) {
+  if (!skydome) return;
+  if (on) {
+    closeSkyVideo();
+    if (worldId) skydome.setWorld(worldId);
+    skydome.active = true;
+    skybox.setGenerative(skydome.texture, skydome.w, skydome.h);
+    skybox.setHeight(settings.skyH);
+    dome.on = true; dome.eac = false; saveDome();
+    setBackdrop('dome');
+    applySky(); domeLightTick(); drawMixScreen();
+  } else {
+    skydome.active = false;
+    dome.on = false; saveDome(); applySky(); drawMixScreen();
+  }
+}
 // #346 DOME (PORTALS SETUP): the same grounded sky, shown even in passthrough and with any light setting, sized 3-20 m
-const dome = (() => { let s = null; try { s = JSON.parse(localStorage.getItem('vire.dome') || 'null'); } catch {} return { on: !!(s && s.on), r: Math.min(20, Math.max(3, (s && s.r) || 10)), turn: Math.min(359, Math.max(0, (s && s.turn) || 0)), ev: Math.min(1, Math.max(-3, +(s && s.ev) || 0)), gam: Math.min(2, Math.max(0.5, +(s && s.gam) || 1)), eac: !!(s && s.eac) }; })();   // #638 gam: DOME GAMMA   // #404 ev: DOME EXPOSURE   // #389 turn   // #797 eac: YouTube 3x2 EAC
+const dome = (() => { let s = null; try { s = JSON.parse(localStorage.getItem('vire.dome') || 'null'); } catch {} return { on: !!(s && s.on), r: Math.min(20, Math.max(3, (s && s.r) || 10)), turn: Math.min(359, Math.max(0, (s && s.turn) || 0)), ev: Math.min(1, Math.max(-3, +(s && s.ev) || 0)), gam: Math.min(2, Math.max(0.5, +(s && s.gam) || 1)), sharp: Math.min(1, Math.max(0, +(s && s.sharp) || 0)), eac: !!(s && s.eac), grade: (s && (s.grade === 'miami' || s.grade === 'tealorange')) ? s.grade : 'off' }; })();   // #638 gam: DOME GAMMA   // #853 sharp: DOME SHARP CAS   // #404 ev: DOME EXPOSURE   // #389 turn   // #797 eac: YouTube 3x2 EAC   // #871 grade: off / miami / tealorange
+skybox.setColorGrade(dome.grade);
+skybox.setSharp(dome.sharp);
 const skyShadow = new THREE.Mesh(new THREE.CircleGeometry(6, 64), new THREE.ShadowMaterial({ opacity: 0.4, blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor }));
 skyShadow.rotation.x = -Math.PI / 2; skyShadow.position.y = 0.001; skyShadow.receiveShadow = true; skyShadow.visible = false; skyShadow.raycast = () => {};
 rig.add(skyShadow);
@@ -310,14 +347,14 @@ upgradeNeon(neon, loadBaked).then(() => { if (!renderer.xr.isPresenting) bakeNeo
 // real lights and shadow maps. Both are switched on the start screen (Neon wall glow, Shadows).
 const WALL_Z = -0.6;   // studio back wall (rig z) for full VR and desktop; in passthrough your real wall is used
 const studioWall = new THREE.Mesh(new THREE.PlaneGeometry(9, 3.4), new THREE.MeshStandardMaterial({ color: 0x17171b, roughness: 0.95, metalness: 0 }));
-studioWall.position.set(0, 1.7, WALL_Z); studioWall.receiveShadow = true; studioWall.raycast = () => {}; room.add(studioWall);
+studioWall.position.set(0, 1.7, WALL_Z); studioWall.receiveShadow = true; studioWall.raycast = () => {}; studioWall.visible = false; room.add(studioWall);   // #850 removed flat gray studio back wall so movie props stay visible
 const glowMat = glowMaterial(neonGlowTexture());
 const wallGlow = new THREE.Mesh(new THREE.PlaneGeometry(2 * GLOW_E, 2 * GLOW_E), glowMat);
 wallGlow.renderOrder = 2; wallGlow.raycast = () => {}; neon.add(wallGlow);
 let arMode = false;
 const GLOW_BACK = 0.05;   // passthrough: the glow lands 5 cm behind the tubes, so hang the sign ~5 cm off your real wall
 function stepWallGlow() {
-  studioWall.visible = settings.glow !== 'off';
+  studioWall.visible = false;   // #850 keep flat gray wall hidden in Desktop, Full VR, and Passthrough
   if (settings.glow === 'off') { wallGlow.visible = false; return; }
   const s = neon.scale.x; let d;   // tubes-to-wall distance, metres
   if (arMode) d = GLOW_BACK;
@@ -432,6 +469,9 @@ applyShadows(false);   // desktop default: per the Shadows setting (blob by defa
 // #530 2D visuals playlist player and sine-wave scroller (3D LED wall removed; visuals drive BACK: VISUALS and Dirrogram)
 const led = new LedPlayer();
 const scroller = new Scroller();
+scroller.mesh.layers.set(USER_LAYER);   // DJ-only 3D overlay over SkyDomes (stream.js draws its crisp 2D band at the same Y POS -> zero double-draw!)
+rig.add(scroller.mesh);   // #869 3D floating scroller overlay visible over SkyDomes (NEBULA / SOLSTICE / etc.)
+let chatDraft = '';       // #869 Twitch chat reply draft populated via Quest 3 keyboard / mic dictation
 // #220 DJ CAM: virtual camera (GOPRO / GOPRO2 angles) with an avatar copying the DJ's head and hands
 const djSet = (() => { try { return { preset: 'gopro', mirror: true, avatar: true, style: 'robot', beanieCol: 0, shirtCol: 0, shades: true, ...JSON.parse(localStorage.getItem('vire.djcam') || '{}') }; } catch { return { preset: 'gopro', mirror: true, avatar: true, style: 'robot', beanieCol: 0, shirtCol: 0, shades: true }; } })();
 function saveDjSet() { try { localStorage.setItem('vire.djcam', JSON.stringify(djSet)); } catch {} }
@@ -439,22 +479,19 @@ const djcam = CAMERA_ROLE ? null : new DjCam(renderer, rig);
 let streamer = null;   // #331 set up once the audio engine exists (below)
 const streamPhone = () => !!(streamer && streamer.active && (streamer.source === 'phone' || streamer.source === 'pcam'));   // the stream holds the phone's LIVE picture (#347 or WEBCAM)
 const pcamOpts = () => (streamer && streamer.active && streamer.source === 'pcam' ? streamer._pcamOpts() : {});   // #347 keep the WEBCAM video when visuals ask for LIVE
-if (!CAM_PRESETS[djSet.preset]) djSet.preset = 'gopro';   // #530 only GOPRO and GOPRO2 are in CAM_PRESETS
+if (!CAM_PRESETS[djSet.preset]) djSet.preset = 'gopro';
+djSet.preset = 'cabin';   // #918 every start on DIRRODJ CAM (SHOWTIME!)   // #530 only GOPRO and GOPRO2 are in CAM_PRESETS
 if (djcam) djcam.preset = djSet.preset;
 // #221 avatar styles: ROBOT (Blender model models/avatar/robot.glb, robot.js, default) or HUMAN (the Ready Player Me GLB, loaded when first picked)
 // #539 (owner) pick the avatar on DJ TOOLS: ROBOT, DIRROFACE, DIRROCROW or DIRRO_REAL. The Dirro GLBs share the Ready Player Me
 // rig (67 bones, mouthOpen morph), so they all run on director.js Avatar. Old saved 'human' = DIRROFACE.
-const AVATAR_STYLES = {
+const AVATAR_STYLES = {   // #817 (owner) ROBOT, CYBERDIRRO, CYBERDIRRO PLATE and CLY3DJ BEANIE
   robot: { label: 'ROBOT' },
-  tripo: { label: 'CLY3DJ TRIPO', url: 'models/avatar/cly3dj_tripo.glb' },
-  beanie: { label: 'CLY3DJ BEANIE', url: 'models/avatar/cly3dj_beanie.glb' },
-  meta: { label: 'METAPERSON', url: 'models/avatar/cly3d_metaperson_black.glb' },
-  face: { label: 'DIRROFACE', url: 'models/avatar/dirroface.glb' },
-  real: { label: 'DIRRO REAL', url: 'models/avatar/dirro_real.glb' },
-  real2: { label: 'DIRRO REAL 2', url: 'models/avatar/dirro_real2.glb' },   // #810 MetaPerson head wrapped onto the Tripo scan, separate beanie
-  crow: { label: 'DIRROCROW', url: 'models/avatar/dirrocrow.glb' }
+  beanie: { label: 'CLY3DJ BEANIE', url: 'models/avatar/cly3dj_beanie.glb', glasses: { fwd: 0.030, up: 0.0, scale: 1.0 } },
+  real3: { label: 'CYBERDIRRO', url: 'models/avatar/dirro_real3.glb', fallback: 'models/avatar/dirro_real3_webp.glb', glasses: { fwd: 0.016, up: 0.002, scale: 1.12 } },   // #814 dense MetaPerson head fitted to the cleaned scan, scan colour on MetaPerson UVs
+  cyber_plate: { label: 'CYBERDIRRO PLATE', url: 'models/avatar/cyberdirro_plate.glb', glasses: { fwd: 0.021,   /* #900 +5 mm: the VR glasses cut into the nose */ up: 0.002, scale: 1.12 }, noBody: true },
 };
-const AVATAR_ORDER = ['robot', 'real2', 'tripo', 'beanie', 'meta', 'real', 'face', 'crow'];
+const AVATAR_ORDER = ['robot', 'real3', 'cyber_plate', 'beanie'];
 const CLOTHES_SHADES = [
   { label: 'BLACK', hex: 0x161618 },
   { label: 'CHARCOAL', hex: 0x3e4046 },
@@ -466,9 +503,10 @@ function applyAvatarClothes(a) {
   if (typeof a.setClothes === 'function') {
     const b = CLOTHES_SHADES[(djSet.beanieCol || 0) % CLOTHES_SHADES.length];
     const s = CLOTHES_SHADES[(djSet.shirtCol || 0) % CLOTHES_SHADES.length];
-    a.setClothes(b.hex, s.hex);
+    a.setClothes(b.hex, s.hex, (djSet.beanieCol || 0) % CLOTHES_SHADES.length);
   }
   if (typeof a.setShades === 'function') a.setShades(djSet.shades !== false);
+  if (typeof a.setLook === 'function') a.setLook(djSet.look === 'lit' ? 'lit' : 'scan');   // #820
 }
 function toggleAvatarShades() {
   djSet.shades = djSet.shades === false;
@@ -484,6 +522,13 @@ function nextBeanieCol() {
   drawMixScreen();
   toast('Beanie: ' + CLOTHES_SHADES[djSet.beanieCol].label, 1600);
 }
+function nextAvatarLook() {   // #820 REAL 3 LOOK: SCAN (the scan photo's own light, mostly) / LIT (scene lights)
+  djSet.look = djSet.look === 'lit' ? 'scan' : 'lit';
+  saveDjSet();
+  Object.values(avatars).forEach(applyAvatarClothes);
+  drawMixScreen();
+  toast('Look: ' + (djSet.look === 'lit' ? 'LIT' : 'SCAN'), 1600);
+}
 function nextShirtCol() {
   djSet.shirtCol = ((djSet.shirtCol || 0) + 1) % CLOTHES_SHADES.length;
   saveDjSet();
@@ -491,23 +536,103 @@ function nextShirtCol() {
   drawMixScreen();
   toast('T-Shirt: ' + CLOTHES_SHADES[djSet.shirtCol].label, 1600);
 }
-if (djSet.style === 'human') djSet.style = 'face';
+if (djSet.style === 'real3nb') djSet.style = 'cyber_plate';
+if (['human', 'face', 'crow', 'real', 'real2', 'tripo', 'meta'].includes(djSet.style)) djSet.style = 'real3';   // #817 removed avatars -> CYBERDIRRO
 if (!AVATAR_STYLES[djSet.style]) djSet.style = 'robot';
 const avatars = {};
 let avatar = null;
+function ensureAvatarLoaded(st) {
+  if (CAMERA_ROLE || !AVATAR_STYLES[st] || avatars[st]) return avatars[st];
+  const S = AVATAR_STYLES[st];
+  if (S.url) {
+    const a = new Avatar(rig); avatars[st] = a; a.fallbackUrl = S.fallback || null; a.glassesFit = S.glasses || null;
+    applyAvatarClothes(a);
+    a.load(S.url).then(() => { if (st === 'cyber_plate') syncMorphState(); }).catch(e => { a.status = 'failed: ' + e.message; console.warn('avatar not loaded', S.url, e); });
+  } else {
+    const a = new RobotAvatar2(rig); avatars.robot = a;
+    a.load(ROBOT_GLB).then(() => { robotNeon(); syncMorphState(); }).catch(e => { a.status = 'failed: ' + e.message; console.warn('robot avatar not loaded', e); });
+  }
+  a_hideInit(avatars[st]);
+  return avatars[st];
+}
+function a_hideInit(a) { if (a && a.root) a.root.visible = false; }
+// #846 Synchronized 1.5s holographic morph: HOLOHAND + CYBERDIRRO PLATE (t=0) <-> GHOST GLOVE + ROBOT v2 head on shared holo-hemmed breastplate (t=1)
+const dirroMorph = { active: false, t: djSet.style === 'robot' ? 1 : 0, target: djSet.style === 'robot' ? 1 : 0, dur: 1.5 };
+function syncMorphState() {
+  const e = dirroMorph.t * dirroMorph.t * (3 - 2 * dirroMorph.t);
+  const pairMode = djSet.style === 'cyber_plate' || djSet.style === 'robot';
+  const cp = avatars.cyber_plate, rb = avatars.robot;
+  if (pairMode) {
+    if (cp && cp.root) {
+      if (cp.setHeadWipe) cp.setHeadWipe(e);
+      cp.root.visible = !!djSet.avatar && e < 0.998;   // completely hidden once morph reaches ROBOT v2
+    }
+    if (rb && rb.root) {
+      if (rb.setBustVisible) rb.setBustVisible(true);  // use ROBOT v2's own original holo-hemmed body
+      if (rb.setHeadWipe) rb.setHeadWipe(e);
+      rb.root.visible = !!djSet.avatar && e > 0.002;   // completely hidden once morph reaches CYBERDIRRO PLATE
+    }
+  } else {
+    if (cp && cp.setHeadWipe) cp.setHeadWipe(0);
+    if (rb && rb.setHeadWipe) rb.setHeadWipe(1);
+    if (rb && rb.setBustVisible) rb.setBustVisible(true);
+  }
+}
+function triggerDirroMorph() {
+  ensureAvatarLoaded('cyber_plate'); ensureAvatarLoaded('robot');
+  const toRobot = dirroMorph.target < 0.5;
+  dirroMorph.target = toRobot ? 1 : 0;
+  dirroMorph.active = true;
+  djSet.style = toRobot ? 'robot' : 'cyber_plate';
+  saveDjSet();
+  avatar = avatars[djSet.style];
+  for (const [k, a] of Object.entries(avatars)) if (k !== 'cyber_plate' && k !== 'robot' && a && a.root) a.root.visible = false;
+  try {
+    if (xr) {
+      xr.setCtlLook(toRobot ? 'ghostglove' : 'holohand');
+      const el = document.getElementById('sHands'); if (el) el.value = xr.getCtlLook();
+    }
+  } catch {}
+  setGloveWipe(dirroMorph.t);
+  syncMorphState();
+  drawMixScreen();
+  toast(toRobot ? 'DIRRO MORPH -> ROBOT V2 + GHOST GLOVE' : 'DIRRO MORPH -> CYBERDIRRO + HOLOHAND', 1600);
+}
+function stepDirroMorph(dt) {
+  if (!dirroMorph.active) return;
+  const step = dt / dirroMorph.dur;
+  if (dirroMorph.target > dirroMorph.t) dirroMorph.t = Math.min(dirroMorph.target, dirroMorph.t + step);
+  else dirroMorph.t = Math.max(dirroMorph.target, dirroMorph.t - step);
+  const e = dirroMorph.t * dirroMorph.t * (3 - 2 * dirroMorph.t);
+  setGloveWipe(e);
+  syncMorphState();
+  if (Math.abs(dirroMorph.t - dirroMorph.target) < 1e-4) {
+    dirroMorph.t = dirroMorph.target;
+    dirroMorph.active = false;
+    setGloveWipe(dirroMorph.t);
+    syncMorphState();
+  }
+}
 function useAvatarStyle(st) {
   if (CAMERA_ROLE) return;
   if (!AVATAR_STYLES[st]) st = 'robot';
-  if (!avatars[st]) {
-    const S = AVATAR_STYLES[st];
-    if (S.url) { const a = new Avatar(rig); avatars[st] = a; applyAvatarClothes(a); a.load(S.url).catch(e => { a.status = 'failed: ' + e.message; console.warn('avatar not loaded', S.url, e); }); }
-    else { const a = new RobotAvatar2(rig); avatars.robot = a; a.load(ROBOT_GLB).then(() => robotNeon()).catch(e => { a.status = 'failed: ' + e.message; console.warn('robot avatar not loaded', e); }); }   // #355 NEON CHROME
-  }
+  ensureAvatarLoaded(st);
   for (const a of Object.values(avatars)) a.root.visible = false;
   avatar = avatars[st]; avatar.root.visible = djSet.avatar;
   applyAvatarClothes(avatar);
+  if (st === 'robot') { dirroMorph.t = dirroMorph.target = 1; dirroMorph.active = false; }
+  else if (st === 'cyber_plate') { dirroMorph.t = dirroMorph.target = 0; dirroMorph.active = false; }
+  syncMorphState();
+  try {
+    if (AVATAR_STYLES[st] && AVATAR_STYLES[st].noBody && xr && xr.getCtlLook() === '3dhands') {
+      xr.setCtlLook('ghostglove');
+      const el = document.getElementById('sHands'); if (el) el.value = 'ghostglove';
+    }
+  } catch {}
 }
 useAvatarStyle(djSet.style);
+// #846 Preload both CYBERDIRRO PLATE and ROBOT v2 so mid-set wrist-tap morph never hitches Quest 3
+if (!CAMERA_ROLE) { ensureAvatarLoaded('cyber_plate'); ensureAvatarLoaded('robot'); syncMorphState(); }
 // #806 Standalone grabbable eyewear accessory (not baked to any avatar; Grip / Pinch on front pulls off & extends temples)
 const eyewear = CAMERA_ROLE ? null : new Eyewear(rig, { onToast: toast });
 function nextEyewear() {
@@ -540,6 +665,7 @@ let pvLidT = 0;   // 0 = inside, 1 = out
 const _pvUp = new THREE.Vector3(), _tqi = new THREE.Quaternion();
 function pvWantDir() { return toolsPage === 'acid' ? 'up' : tabletDir(pvDir); }   // #621 the ACID page (and its cassette tray) is landscape only
 function tabletDir(cur) {   // which tablet edge points most upward, with a dead zone so it doesn't flicker at 45 deg (cur = current answer)
+  return 'up';   // #929 owner: never uses the tablet in portrait; landscape only (the portrait code below and in the pages stays, unreachable)
   if (TABLET.position.distanceTo(TDOCK.p) < 1e-4) return 'up';
   _pvUp.set(0, 1, 0).applyQuaternion(TABLET.getWorldQuaternion(_tqi).invert());
   const ang = Math.atan2(_pvUp.x, _pvUp.y) * 180 / Math.PI;   // 0 = upright landscape, +90 = +x edge up
@@ -593,16 +719,25 @@ function setMonitor(on) {
 function stepMonitor(now) {
   if (!monOn || !streamer || now - monT < 140) return; monT = now;
   const S = streamer, g = monG, W = 384, H = 216;
-  let src = S.source === 'phone' ? liveVideo : S.source === 'headset' && !S.fit.gear ? S.camVideo : S.canvas;
+  let src = S.source === 'phone' ? liveVideo : (S.source === 'headset' && !S.fit.gear && arMode) ? S.camVideo : S.canvas;   // #942 FULL VR HEADSET CAM renders to S.canvas (no physical passthrough cam)
   if (S.stuRun) src = pvTex.image || null;   // #380 S8 STUDIO: what the S8 puts out (its preview pictures, sent while PREVIEW is on)
   g.fillStyle = '#05070c'; g.fillRect(0, 0, W, H);
   const w = src && (src.videoWidth || src.width), h = src && (src.videoHeight || src.height);
   if (w && h) { const k = Math.min(W / w, H / h), dw = w * k, dh = h * k; try { g.drawImage(src, (W - dw) / 2, (H - dh) / 2, dw, dh); } catch (e) {} }
   const live = S.state === 'live', con = S.state === 'connecting';
-  const tag = live ? '● LIVE ' + S.elapsed() : con ? 'CONNECTING…' : 'REHEARSAL · OFF AIR';
-  g.font = '700 13px system-ui,sans-serif'; g.textBaseline = 'middle'; const tw = g.measureText(tag).width;
-  g.fillStyle = live ? 'rgba(200,20,30,0.85)' : 'rgba(0,0,0,0.6)'; g.fillRect(6, 6, tw + 14, 20); g.fillStyle = '#fff'; g.textAlign = 'left'; g.fillText(tag, 13, 16.5);
-  g.textAlign = 'right'; g.fillStyle = 'rgba(0,0,0,0.6)'; const sl = S.stu && S.stu.on ? 'DIRROVJ · ' + (S.stu.mode === 'show' ? 'SHOWTIME!' : 'WEBCAM+GEAR!') : STREAM_SRC[S.source] || '';   /* #734 */ const sw = g.measureText(sl).width; g.fillRect(W - sw - 20, 6, sw + 14, 20); g.fillStyle = '#dfe6f2'; g.fillText(sl, W - 13, 16.5);
+  if (live || con) {   /* #922 off air shows no badge (the rehearsal is obvious) */
+    const tag = live ? '● LIVE ' + S.elapsed() : 'CONNECTING…';
+    g.font = '700 13px system-ui,sans-serif'; g.textBaseline = 'middle'; g.textAlign = 'left'; const tw = g.measureText(tag).width;
+    g.fillStyle = live ? 'rgba(200,20,30,0.85)' : 'rgba(0,0,0,0.6)'; g.fillRect(6, 34, tw + 14, 20); g.fillStyle = '#fff'; g.fillText(tag, 13, 44.5);
+  }
+  /* #922 small SHOWTIME! label under the DirroDJ logo (top right), the camera / source on air under it in smaller type */
+  const camName = S.source === 'headset' ? 'HEADSET CAM' : S.source === 'show' ? ({ cabin: 'DIRRODJ CAM', gopro: 'GOPRO 1', gopro2: 'GOPRO 2' }[djSet.preset] || '') : '';
+  const top = S.stu && S.stu.on ? 'DIRROVJ' : S.source === 'show' || S.source === 'headset' ? 'SHOWTIME!' : STREAM_SRC[S.source] || '';
+  const sub = S.stu && S.stu.on ? (S.stu.mode === 'show' ? 'SHOWTIME!' + (camName ? ' · ' + camName : '') : 'WEBCAM+GEAR!') : camName;
+  g.textAlign = 'right'; g.textBaseline = 'middle'; g.shadowColor = 'rgba(0,0,0,0.85)'; g.shadowBlur = 3;
+  g.font = '800 10px system-ui,sans-serif'; g.fillStyle = '#ffffff'; if (top) g.fillText(top, W - 8, 29);
+  g.font = '600 8px system-ui,sans-serif'; g.fillStyle = '#c8d2e2'; if (sub) g.fillText(sub, W - 8, 40);
+  g.shadowBlur = 0; g.shadowColor = 'transparent';
   g.textBaseline = 'alphabetic'; monTex.needsUpdate = true;
 }
 function setPreview(on) {
@@ -972,9 +1107,8 @@ function visCycle() {   // #758 the same states as the CYCLOWALL page
 var djLastRig;
 function openCycloWall() {
   if (facetWall && !facetWall.on) {
-    const dj = djLastRig || new THREE.Vector3(mixer.position.x, 1.6, mixer.position.z + 0.62);
     facetWall.set('arc', 150); facetWall.setMode('screen', false);
-    facetWall.obj.position.set(dj.x, 0, dj.z); facetWall.obj.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI);   // panels behind the DJ (the DJ faces -z)
+    // #912 placed behind the DJ by facetWall.setOn (home)
     facetWall.setOn(true);
     if (ledMode === 'off') restoreLed(ledLastOn, 'mandel'); toast('CYCLOWALL behind the DJ', 2000);   // #769 no more DirroDj📹
   }
@@ -1032,7 +1166,7 @@ async function loadPortalMedia(S, key) {
     if (!pfeed || pfeed.key !== key) { b.close(); return; }
     const t = new THREE.Texture(b); t.flipY = false; t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = true; pfeed.img = b; pfeed.mtex = t; pfeed.w = b.width; pfeed.h = b.height;
   } else {
-    const v = document.createElement('video'); v.muted = true; v.loop = true; v.playsInline = true; v.autoplay = true; pfeed.url = URL.createObjectURL(f); v.src = pfeed.url; pfeed.el = v;
+    const v = document.createElement('video'); v.muted = true; v.loop = true; v.playsInline = true; v.autoplay = true; pfeed.url = URL.createObjectURL(f); v.src = pfeed.url; pfeed.el = v; v._vname = f.name;   // #832
     v.addEventListener('loadeddata', () => { if (!pfeed || pfeed.el !== v) return; const t = new THREE.VideoTexture(v); t.colorSpace = THREE.SRGBColorSpace; pfeed.mtex = t; pfeed.w = v.videoWidth; pfeed.h = v.videoHeight; v.play().catch(() => {}); }, { once: true });
     v.play().catch(() => {});
   }
@@ -1246,6 +1380,7 @@ function goproReset(id) {   // #404 long press on a GOPRO button: back to its st
 }
 // #404 (owner: GOPRO2 hangs too high to reach) the A button on the right controller brings the GoPro that is the camera to
 // that hand: 15 cm in front of the controller, looking where it points. Grip it from there to place it.
+let hcamBack = null;   // #881 the source HEADSET CAM replaced (right A)
 function gpSummon(st) {
   const gp = gpActive(); if (!gp || !st || !st.grip) return false;
   st.grip.updateMatrixWorld(); const q = st.grip.getWorldQuaternion(new THREE.Quaternion()), p = st.grip.getWorldPosition(new THREE.Vector3());
@@ -1274,12 +1409,88 @@ const _gpM = new THREE.Matrix4(), _gpS = new THREE.Vector3();
 // panel moves over to the chalkboard, so it stays where it was; the panel then starts from its own spot.
 try { const raw = localStorage.getItem('vire.chatPanel'), o = raw && JSON.parse(raw); if (o && o.board && !localStorage.getItem('vire.chalkboard')) { localStorage.setItem('vire.chalkboard', raw); localStorage.removeItem('vire.chatPanel'); } } catch {}
 const chalkboard = CAMERA_ROLE ? null : new WhiteBoard(rig, () => ({ p: new THREE.Vector3(mixer.position.x + 0.75, deckGroups[0].position.y + DECK.H + 0.38, mixer.position.z + 0.05), yaw: -0.94 }), { key: 'vire.chalkboard', boardOnly: true, name: 'chalkboard' });
+// #884 DirroVJdude: ROBOT v2 + his holographic panel, a prop (grip carries, two-hand grip sizes). Spawns on the DJ's LEFT
+// (facing the gear with the crossfader nearest; the record crate is on the right).
+// #886 the actions his cue engine and panel can fire (all read lazily: streamer, cine, deskRemote come later in the file)
+function hcamToggle(on) {   // #881 HEADSET CAM on the output, and back to what it was
+  const S = streamer; if (!S) return false; if (on === undefined) on = S.source !== 'headset';
+  if (!on && S.source === 'headset') { const back = hcamBack && hcamBack !== 'headset' ? hcamBack : 'show'; hcamBack = null; S.setSource(back); toast('HEADSET CAM off: back to ' + (back === 'show' ? 'SHOWTIME!' : back.toUpperCase()), 1600); }
+  else if (on && S.source !== 'headset') { hcamBack = S.source; if (S.stu.on && S.stu.mode !== 'show') S.setStudio('mode', 'show'); S.setSource('headset'); toast('HEADSET CAM on the output (A again = back)', 1600); }
+  drawMixScreen(); return true;
+}
+const onOff = v => (v ? 'ON' : 'OFF');
+const DUDE_ACTS = {
+  cyclo: { label: 'CYCLOWALL', short: 'CYCLOWALL', kind: 'pad', lit: () => cycloState() === 'on', next: () => cycloState() !== 'on', fire: v => setCycloState(v ? 'on' : 'off'), fmt: onOff },
+  dome: { label: 'DOME', kind: 'pad', lit: () => dome.on, next: () => !dome.on, fire: v => setDome(!!v), fmt: onOff },
+  laser: { label: 'LASER', kind: 'pad', lit: () => !!(laser && laser.on), next: () => !(laser && laser.on), fire: v => { if (laser) laser.setOn(!!v); drawMixScreen(); }, fmt: onOff },
+  mist: { label: 'MIST', kind: 'pad', lit: () => !!(cine && cine.S.mist !== 'off'), next: () => { const i = MIST_LEVELS.indexOf(cine ? cine.S.mist : 'off'); return MIST_LEVELS[(i + 1) % MIST_LEVELS.length]; }, fire: v => { if (cine && MIST_LEVELS.includes(v)) cine.setMist(v); drawMixScreen(); }, fmt: v => String(v).toUpperCase() },
+  pano: { label: 'PANO NEXT', short: 'PANO ▶', kind: 'pad', lit: () => false, fire: () => blendNextPano() },
+  gopro1: { label: 'GOPRO 1', kind: 'pad', lit: () => djSet.preset === 'gopro', fire: () => goproPick('gopro') },
+  gopro2: { label: 'GOPRO 2', kind: 'pad', lit: () => djSet.preset === 'gopro2', fire: () => goproPick('gopro2') },
+  // #941 HEADSET CAM removed from DirroVJdude (cannot trigger or add to playlist)
+  turn: { label: 'DOME TURN', short: 'TURN', kind: 'slider', min: 0, max: 359, get: () => dome.turn, fire: v => setDomeTurn(v), fmt: v => Math.round(v) + '°' },
+  ev: { label: 'DOME EV', short: 'EXPOSURE', kind: 'slider', min: -3, max: 1, get: () => dome.ev, fire: v => setDomeEv(v), fmt: v => (v > 0 ? '+' : '') + (+v).toFixed(1) },
+  miami: { label: 'MIAMI LOOK', short: 'MIAMI', kind: 'pad', lit: () => !!(cine && cine.S.look === 'miami'), next: () => !(cine && cine.S.look === 'miami'), fire: v => { if (cine) cine.setLook(v ? 'miami' : 'off'); drawMixScreen(); }, fmt: onOff },   // #912 CAM LOOK
+  focus: { label: 'CIRCLE OF ISOLATION', short: 'ISOLATION', kind: 'slider', min: 0, max: 1, when: () => djSet.preset === 'cabin' && !gpActive(),   // #912 DIRRODJ CAM rack focus (the rack itself eases slowly in cinematics)
+    get: () => (cine ? cine.S.focus : 0.35), fire: v => { if (cine) cine.setFocus(v); }, fmt: v => Math.round(v * 100) + '%' },   /* #921 */
+  tbar: { label: 'T-BAR', kind: 'tbar', min: 0, max: 1, ready: () => !!(streamer && streamer.stuLink), get: () => (deskRemote.st && deskRemote.st.x) || 0,
+    fire: v => { const l = streamer && streamer.stuLink; v = Math.max(0, Math.min(1, +v || 0)); if (deskRemote.st) deskRemote.st.x = v; if (l) l.ctl({ k: 'qdesk', act: 'xf', v: Math.round(v * 100) / 100 }); }, fmt: v => (v < 0.5 ? 'A' : 'B') },
+};
+const vjdude = CAMERA_ROLE ? null : new VJDude(rig, () => ({ p: mixer.position.clone().add(new THREE.Vector3(-1.05, 0, 0.75).applyAxisAngle(new THREE.Vector3(0, 1, 0), mixer.rotation.y)).setY(0), yaw: mixer.rotation.y }), { edit: () => sayOpen(), acts: DUDE_ACTS,
+  kicks: () => (beat ? beat.count : 0),
+  onMove: n => { toast(`DirroVJdude move saved: leave VR, then tap SAVE MOVES on the page (${n} new)`, 4000); if (!renderer.xr.isPresenting) vjMovesOffer(); },   // #893   // #889 he bobs on the master BPM, phase pulled onto the kicks
+  djHead: () => (renderer.xr.isPresenting ? renderer.xr.getCamera() : camera).getWorldPosition(new THREE.Vector3()) });
+// #887 the club panorama behind him in the camera cut (camera only): a still in VISUALS > PANO named "cabinpano", else the spaceship
+const cabinSky = CAMERA_ROLE ? null : (() => { const m = new THREE.Mesh(new THREE.SphereGeometry(14, 48, 24), new THREE.MeshBasicMaterial({ side: THREE.BackSide, depthWrite: false, toneMapped: false })); m.scale.x = -1; m.visible = false; m.renderOrder = -900; m.name = 'cabinSky'; rig.add(m); return m; })();
+let cabinSkyLoaded = false;
+async function cabinSkyLoad() {
+  cabinSkyLoaded = true;
+  const use = t => { t.colorSpace = THREE.SRGBColorSpace; cabinSky.material.map = t; cabinSky.material.needsUpdate = true; };
+  try {
+    const it = (await media.list('Pano')).find(i => /cabinpano/i.test(i.name) && !media.isVideoName(i.name));
+    if (it) { const b = await createImageBitmap(await media.getFile('Pano', it.name), { imageOrientation: 'flipY' }); const t = new THREE.Texture(b); t.flipY = false; t.needsUpdate = true; use(t); return; }
+  } catch {}
+  new THREE.TextureLoader().load('img/sky_factory.jpg', use);
+}
+// #887 MIMIC: the DJ's controllers (world), for the dude to mirror; grip / trigger count only with nothing grabbed
+const _mmQ = new THREE.Quaternion();
+function dudeMimic() {
+  if (!vjdude || !vjdude.on || !xr || !renderer.xr.isPresenting) return null;
+  const hands = [null, null];
+  for (const st of xr.inputs) {
+    const s = st.source; if (!s || st.isHand || !s.gamepad || !st.grip) continue;
+    const i = s.handedness === 'left' ? 0 : s.handedness === 'right' ? 1 : -1; if (i < 0) continue;
+    const b = s.gamepad.buttons, free = !st.direct;
+    st.grip.updateMatrixWorld();
+    hands[i] = { p: new THREE.Vector3().setFromMatrixPosition(st.grip.matrixWorld), q: _mmQ.clone().setFromRotationMatrix(st.grip.matrixWorld),
+      grip: free && b[1] && b[1].pressed ? Math.max(0.01, b[1].value || 1) : 0, trig: free && b[0] && b[0].pressed ? Math.max(0.01, b[0].value || 1) : 0,
+      gripRaw: b[1] ? (b[1].pressed ? Math.max(0.01, b[1].value || 1) : b[1].value || 0) : 0, trigRaw: b[0] ? (b[0].pressed ? Math.max(0.01, b[0].value || 1) : b[0].value || 0) : 0 };   // #893 MOVE REC
+  }
+  const cam = renderer.xr.getCamera(); return { head: new THREE.Vector3().setFromMatrixPosition(cam.matrixWorld), headQ: new THREE.Quaternion().setFromRotationMatrix(cam.matrixWorld), hands };
+}
+function cabinSkyPrep(undo, hide) {   // in the camera's own render while the dude's cut is on: hide the dome and the room, show the panorama round him
+  if (!cabinSky || !vjdude || !vjdude.cutOn || !gpActive()) return false;
+  if (!cabinSkyLoaded) cabinSkyLoad();
+  if (!cabinSky.material.map) return false;
+  const c = vjdude.cutPose(); if (!c) return false;
+  cabinSky.position.copy(rig.worldToLocal(c.center.clone())); cabinSky.visible = true;
+  hide(skybox.group); hide(room);
+  return true;
+}
+function dudeCutToDjcam(c) {   // the GoPro that is the camera cuts to the shot of him (the GoPro prop itself stays where it is)
+  rig.updateMatrixWorld(); _gpM.copy(rig.matrixWorld).invert().multiply(new THREE.Matrix4().compose(c.p, c.q, new THREE.Vector3(1, 1, 1)));
+  _gpM.decompose(djcam.cam.position, djcam.cam.quaternion, _gpS);
+  if (djcam.cam.fov !== c.fov) { djcam.cam.fov = c.fov; djcam.cam.updateProjectionMatrix(); }
+  djcam.cam.updateMatrixWorld(true);
+}
+const holoScr = CAMERA_ROLE ? null : new HoloScroller(rig, () => ({ p: mixer.position, yaw: mixer.rotation.y }));   // #886
+if (vjdude) { vjdude.restore(); vjdude.onSend = t => vjSaySend(t); vjdude.onDrop = () => toast('Message dropped', 1400); }
 const boardTools = chalkboard ? makeBoardTools(chalkboard, rig) : null;   // #395 three magnetic markers and the duster
 const chatPanel = CAMERA_ROLE ? null : new ChatPanel(rig, () => ({ p: new THREE.Vector3(mixer.position.x - 0.75, deckGroups[0].position.y + DECK.H + 0.38, mixer.position.z + 0.05), yaw: 0.94 }));
 let chatDrawPend = false, chatPanelTapT = 0, chalkWipeT = 0;
 function chatRedraw() {   // at most ~5 redraws a second
   if (chatDrawPend) return; chatDrawPend = true;
-  setTimeout(() => { chatDrawPend = false; if (chatPanel && chatPanel.on) chatPanel.draw(chat, chatRedraw); if (toolsPage === 'chat') drawMixScreen(); }, 200);
+  setTimeout(() => { chatDrawPend = false; if (chatPanel && chatPanel.on) chatPanel.draw(chat, chatRedraw, chatDraft); if (toolsPage === 'chat') drawMixScreen(); }, 200);
 }
 const chat = CAMERA_ROLE ? null : new TwitchChat(() => chatRedraw());
 if (chat && chatChannel.get()) chat.start();
@@ -1390,14 +1601,17 @@ if (chatPanel && chatPanel.on) chatPanel.draw(chat, chatRedraw);
 // wrap behind the DJ, so turning around still shows the real wall/sofa beyond it (chalkboard / chat territory).
 // #346 (owner): PORTALS = up to 6 frames, each any rectangle; PORTALS SETUP (STREAM page) sets the wall (wrap up to 360
 // deg round the DJ, height, distance, fractal speed / colour cycle, BEAT), how many frames, and the sky DOME.
-const facetWall = CAMERA_ROLE ? null : new FacetWall(rig, renderer, () => ({ p: new THREE.Vector3(mixer.position.x, 0, mixer.position.z + 0.3), yaw: 0 }));   // arc centre by the DJ, panels out in front (the DJ faces -z)
+const facetWall = CAMERA_ROLE ? null : new FacetWall(rig, renderer, () => ({   // #912 owner: always behind the DJ, never in front of the gear
+  p: new THREE.Vector3(0, 0, 0.62).applyAxisAngle(new THREE.Vector3(0, 1, 0), mixer.rotation.y).add(mixer.position).setY(0),   // arc centre on the DJ's spot
+  yaw: mixer.rotation.y + Math.PI }));   // the panels stand at local -z: turned round, they are behind him
+if (facetWall) { const so = facetWall.setOn.bind(facetWall); facetWall.setOn = (on, save = true) => { if (on && !facetWall.on && !facetWall.held) facetWall.reset(false); so(on, save); }; }   // #912 every time it comes out, it comes out behind the DJ
 const portals = CAMERA_ROLE ? null : new Portals(rig, i => {   // frame i's start spot, 25 cm in front of the wall: the first in the middle (over the mirror), then 28 deg right, left, right...
   const o = facetWall && facetWall.obj, rr = (facetWall ? facetWall.val('r') : 1.85) - 0.25, a = (i ? (i % 2 ? 1 : -1) * Math.ceil(i / 2) : 0) * 28 * Math.PI / 180;
   const yaw0 = o ? new THREE.Euler().setFromQuaternion(o.quaternion, 'YXZ').y : 0, bx = o ? o.position.x : mixer.position.x, bz = o ? o.position.z : mixer.position.z + 0.3;
   const p = new THREE.Vector3(Math.sin(a) * rr, deckGroups[0].position.y + DECK.H + 0.1, -Math.cos(a) * rr).applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw0);
   return { p: p.add(new THREE.Vector3(bx, 0, bz)), yaw: yaw0 - a };
 });
-if (portals) { if (facetWall) portals.cutInto(facetWall.obj); portals.cutInto(skybox.group, { sky: true }); }   // #586 sky: PANO frames show the dome only through themselves   // the windows punch through the backdrop and the dome; cutInto() again for any future glb room
+if (portals) { if (facetWall) portals.cutInto(facetWall.obj); portals.cutInto(skybox.group, { sky: true }); if (traffic) portals.cutInto(traffic.group, { sky: true }); }   // #586/#861 sky & traffic mask cleanly through skylight/window portals
 // #592 ROOM SNAP: portal frames sit on the Quest's scanned walls / door frames / window frames / ceiling (Space Setup,
 // plane-detection, passthrough only). Placement no longer depends on CAM FIT; the stream only shows CAM FIT's own offset.
 const roomScan = portals ? new RoomSnap(rig) : null;
@@ -1406,7 +1620,8 @@ const _rsEye = new THREE.Vector3(), _rsY = new THREE.Vector3(), _rsP = new THREE
 function roomEye() { renderer.xr.getCamera().getWorldPosition(_rsEye); rig.updateMatrixWorld(); return rig.worldToLocal(_rsEye); }
 function roomSnapTick(dt) {
   const wantP = !!(portals && portals.on && settings.roomSnap !== false), wantW = settings.propSnap !== false && !!(mprops && mprops.hasWallProps());   // #599 WALL SNAP needs the scan too
-  if (!roomScan || (!wantP && !wantW)) return;   // #598 ROOM SNAP off: no plane reading, no re-pinning
+  const wantD = !!(dirro && dirro.on && settings.roomSnap !== false);   // #876 the Dirrogram phones get the scan (AIM WITH ROOM, walls)
+  if (!roomScan || (!wantP && !wantW && !wantD)) return;   // #598 ROOM SNAP off: no plane reading, no re-pinning
   roomSnapT += dt; if (roomSnapT < 0.25) return; roomSnapT = 0;
   roomScan.update(renderer.xr.getFrame(), renderer.xr.getReferenceSpace(), roomEye());
   if (wantP && roomScan.ok && roomScan.gen !== roomPinGen) {   // the scan came in: put saved frames back on their surfaces (tracking may have shifted)
@@ -1414,6 +1629,71 @@ function roomSnapTick(dt) {
     for (const f of portals.active()) { if (!f.snapL || f.held) continue; const e = roomScan.nearest(f.obj.position, [f.snapL], 0.6); if (!e) continue;
       _rsY.set(0, 1, 0).applyQuaternion(f.obj.quaternion); roomScan.pose(e, f.obj.position, _rsY, f.obj.position, f.obj.quaternion); if (f.door) f._floor(); n++; }
     if (n) { portals.save(); toast(`Room scan: ${n} portal frame${n > 1 ? 's' : ''} back on ${n > 1 ? 'their' : 'its'} surface`, 2000); }
+  }
+}
+// #876 the room scan for the Dirrogram phones (rig space): ceiling corners (where two scanned walls' top edges meet, above
+// 1.8 m, so they stay visible over a crowd) and walls / ceiling as rectangles (centre, turn, size in plane x / z).
+// Made at most every 2 s; rounded so the config only changes when the scan does.
+let roomStT = 0, roomSt = null;
+const _rsA = new THREE.Vector3(), _rsU = new THREE.Vector3(0, 1, 0), _rsT = new THREE.Vector3(), _rsC = new THREE.Vector3(), _rsQ2 = new THREE.Quaternion(), _rsS = new THREE.Vector3();
+function roomState() {
+  const now = performance.now(); if (now - roomStT < 2000) return roomSt; roomStT = now;
+  if (!roomScan || !roomScan.ok || settings.roomSnap === false) return (roomSt = null);
+  const r2 = v => Math.round(v * 100) / 100, r3 = v => Math.round(v * 1000) / 1000, ends = [], w = [];
+  for (const e of roomScan.planes) {
+    if (e.label !== 'wall' && e.label !== 'ceiling') continue;
+    let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9; for (const v of e.loc) { x0 = Math.min(x0, v.x); x1 = Math.max(x1, v.x); z0 = Math.min(z0, v.y); z1 = Math.max(z1, v.y); }
+    if (x1 - x0 < 0.3 || z1 - z0 < 0.3) continue;
+    _rsC.set((x0 + x1) / 2, 0, (z0 + z1) / 2).applyMatrix4(e.M); e.M.decompose(_rsS, _rsQ2, _rsT);
+    w.push({ l: e.label === 'ceiling' ? 'c' : 'w', p: [r2(_rsC.x), r2(_rsC.y), r2(_rsC.z)], q: [r3(_rsQ2.x), r3(_rsQ2.y), r3(_rsQ2.z), r3(_rsQ2.w)], w: r2(x1 - x0), h: r2(z1 - z0) });
+    if (e.label !== 'wall' || e.pts.length < 3) continue;
+    const top = Math.max(...e.pts.map(p => p.y)); if (top < 1.8) continue;
+    _rsT.crossVectors(e.n, _rsU).normalize(); let a = null, b = null, ka = 1e9, kb = -1e9;
+    for (const p of e.pts) { if (p.y < top - 0.2) continue; const k = p.dot(_rsT); if (k < ka) { ka = k; a = p; } if (k > kb) { kb = k; b = p; } }
+    if (a && b && kb - ka > 0.3) ends.push({ e, p: a }, { e, p: b });
+  }
+  const c = [], used = new Set();
+  for (let i = 0; i < ends.length; i++) for (let j = i + 1; j < ends.length; j++) {
+    if (used.has(i) || used.has(j) || ends[i].e === ends[j].e || ends[i].p.distanceTo(ends[j].p) > 0.45) continue;
+    used.add(i); used.add(j); _rsA.copy(ends[i].p).add(ends[j].p).multiplyScalar(0.5); c.push([r2(_rsA.x), r2(_rsA.y), r2(_rsA.z)]);
+  }
+  return (roomSt = c.length || w.length ? { c: c.slice(0, 8), w: w.slice(0, 12) } : null);
+}
+// #877 MARK ROOM L / R with a laser: while marking, each controller shows a beam; it stops where it meets a scanned wall,
+// ceiling, door or window (green dot = a point can be marked there, red = no scanned surface on that line). The next
+// TRIGGER press (after 0.7 s) marks that point. Needs the room scan (Space Setup); bare hands can't mark.
+const markLas = (() => {
+  const m = new THREE.MeshBasicMaterial({ color: 0x39ff8a, transparent: true, opacity: 0.85, toneMapped: false, depthTest: false });
+  const g = new THREE.Group(), beam = new THREE.Mesh(new THREE.CylinderGeometry(0.002, 0.002, 1, 6), m), dot = new THREE.Mesh(new THREE.SphereGeometry(0.03, 12, 8), m);
+  beam.renderOrder = dot.renderOrder = 999; g.add(beam, dot); g.visible = false; scene.add(g); return { g, beam, dot, m };
+})();
+const _mlO = new THREE.Vector3(), _mlD = new THREE.Vector3(), _mlP = new THREE.Vector3(), _mlE = new THREE.Vector3(), _mlQ = new THREE.Quaternion(), _mlY = new THREE.Vector3(0, 1, 0);
+function markRay(st) {   // world ray -> nearest scanned surface; returns { world, rig } or null
+  st.ray.updateMatrixWorld(); _mlO.setFromMatrixPosition(st.ray.matrixWorld); _mlD.set(0, 0, -1).transformDirection(st.ray.matrixWorld);
+  if (!roomScan || !roomScan.ok) return null;
+  rig.updateMatrixWorld(); const o = rig.worldToLocal(_mlO.clone()), d = _mlD.clone().applyQuaternion(rig.getWorldQuaternion(_mlQ).invert());
+  let best = null, bt = 30;
+  for (const e of roomScan.planes) {
+    const dn = d.dot(e.n); if (Math.abs(dn) < 1e-4) continue;
+    const tt = _mlE.copy(e.o).sub(o).dot(e.n) / dn; if (tt <= 0.2 || tt >= bt) continue;
+    _mlP.copy(o).addScaledVector(d, tt); if (!roomScan.inside(e, _mlP, 0.05)) continue; bt = tt; best = _mlP.clone();
+  }
+  return best ? { rig: best, world: rig.localToWorld(best.clone()), t: bt } : null;
+}
+function markRoomTick() {
+  const want = !!(dirroMark.want && xr && renderer.xr.isPresenting && dirro); markLas.g.visible = false; if (!want) return;
+  const now = performance.now();
+  for (const st of xr.inputs) {
+    if (!st.connected || st.isHand || !st.source || !st.source.gamepad || !st.ray) continue;
+    const hit = markRay(st), end = hit ? hit.world : _mlE.copy(_mlO).addScaledVector(_mlD, 6);
+    const L = _mlP.copy(end).sub(_mlO), len = Math.max(0.05, L.length());
+    markLas.beam.position.copy(_mlO).addScaledVector(L, 0.5); markLas.beam.scale.set(1, len, 1); markLas.beam.quaternion.setFromUnitVectors(_mlY, L.normalize());
+    markLas.dot.position.copy(end); markLas.dot.scale.setScalar(Math.max(1, len / 4)); markLas.m.color.set(hit ? 0x39ff8a : 0xff4040); markLas.g.visible = true;
+    const down = !!(st.source.gamepad.buttons[0] && st.source.gamepad.buttons[0].pressed), was = dirroMark.prev[st.i]; dirroMark.prev[st.i] = down;
+    if (!down || was || now - dirroMark.t0 < 700) continue;
+    if (!hit) { toast(roomScan && roomScan.ok ? 'No scanned wall or ceiling on that line: aim at one' : 'No room scan yet: run Space Setup on the Quest', 2500); xr.buzz && xr.buzz(st, 0.2, 30); continue; }
+    const k = dirroMark.want; dirroMark.want = ''; dirro.setBeacon(k, hit.rig);
+    toast(`Room point ${k === 'L' ? 'LEFT' : 'RIGHT'} marked, ${hit.t.toFixed(1)} m away`, 2200); xr.buzz && xr.buzz(st, 0.6, 60); drawMixScreen(); break;
   }
 }
 function snapPortal(f) {   // called each frame while the B laser carries a frame (movieprops.js)
@@ -1458,6 +1738,55 @@ function applyRates() {
   set(led && led.video, vr); set(sclip.el, vr); set(pfeed && pfeed.el, vr);
 }
 setInterval(applyRates, 500);
+// #832 START FROM (VISUALS > PANO and VIDEO): per video file, the second it starts from and loops back to (skips a black
+// intro). Kept in settings.vStart { name: seconds }. Applies to the dome's video pano, the CYCLOWALL clip, the stream's
+// clip copy and the SCREEN portal feed (each <video> is tagged with its file name, _vname).
+const vDur = {};   // name -> length in seconds (from the file's metadata)
+const vStartOf = n => (n && settings.vStart && settings.vStart[n]) || 0;
+const vEndOf = n => (n && settings.vEnd && settings.vEnd[n]) || 0;   // #836 <TO: loop end (0 = the file's end)
+function stepVStart() {
+  let L; try { L = [skyVid, led && led.video, sclip.el, pfeed && pfeed.el]; } catch (e) { return; }   // start-up: some aren't declared yet
+  for (const v of L) {
+    if (!v || v.tagName !== 'VIDEO' || !v._vname) continue;
+    const S = vStartOf(v._vname), d = v.duration, E0 = vEndOf(v._vname);
+    if (isFinite(d) && d > 0) vDur[v._vname] = d;
+    if ((!S && !E0) || !isFinite(d) || v.readyState < 1) continue;
+    const E = E0 && E0 > S + 1 && E0 < d ? E0 : d;
+    if (S >= E - 1) continue;
+    if (S && v.currentTime < S - 0.2) v.currentTime = S;
+    else if (E < d && v.currentTime >= E) v.currentTime = v.loop ? S : d - 0.05;   // #836 <TO: back to FROM (a one-shot clip ends instead)
+    else if (S && v.loop && d - v.currentTime < 0.3) v.currentTime = S;   // jump back before the loop wraps to the black start
+  }
+}
+setInterval(stepVStart, 150);
+function vLength(folder, name) {   // reads the length once (metadata only), then redraws the tablet
+  if (vDur[name] != null || !name) return vDur[name] || 0;
+  vDur[name] = 0;
+  Promise.resolve(media.getFile(folder, name)).then(f => {
+    if (!f) return; const p = document.createElement('video'); p.preload = 'metadata'; p.muted = true; p.src = URL.createObjectURL(f);
+    p.onloadedmetadata = () => { vDur[name] = isFinite(p.duration) ? p.duration : 0; URL.revokeObjectURL(p.src); p.removeAttribute('src'); p.load(); drawMixScreen(); };
+  }).catch(() => {});
+  return 0;
+}
+const mmss = t => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
+function endSlider(g, x, y, w, h, folder) {   // #836 <TO: the selected video's loop end
+  const isVid = !!vpSel && (folder === 'Video' || folder === 'Video pano');
+  const d = isVid ? vLength(folder, vpSel) : 0, E = isVid ? vEndOf(vpSel) : 0, S = isVid ? vStartOf(vpSel) : 0;
+  tSlider(g, x, y, w, h, '<TO', d ? (E || d) / d : 1, isVid ? (d ? (E ? mmss(E) : 'END') : '…') : '--', v => {
+    if (!isVid || !d) return; settings.vEnd = settings.vEnd || {};
+    const t = Math.round(v * d); if (t >= d - 1 || t <= S + 1) delete settings.vEnd[vpSel]; else settings.vEnd[vpSel] = t;
+    saveSettings(); stepVStart(); drawMixScreen();
+  }, !isVid || !d, 50);
+}
+function startSlider(g, x, y, w, h, folder) {   // the selected thumbnail's START FROM (videos only)
+  const isVid = !!vpSel && (folder === 'Video' || folder === 'Video pano');
+  const d = isVid ? vLength(folder, vpSel) : 0, S = isVid ? vStartOf(vpSel) : 0;
+  tSlider(g, x, y, w, h, 'FROM>', d ? S / d : 0, isVid ? (d ? mmss(S) : '…') : '--', v => {
+    if (!isVid || !d) return; settings.vStart = settings.vStart || {};
+    const t = Math.round(v * Math.max(0, d - 2)); if (t) settings.vStart[vpSel] = t; else delete settings.vStart[vpSel];
+    saveSettings(); stepVStart(); drawMixScreen();
+  }, !isVid || !d, 62);   // #835 short label, more room for the bar
+}
 // #598 SOFT ROOM LIGHT in passthrough (Settings, on by default): the shiny studio environment is swapped for a dim,
 // soft, low-contrast one (a plain grey dome: lighter overhead, darker below, no hot spots) and the key light is
 // softened, so gear and props stop looking lit by a different room. Back to the studio light when the session ends.
@@ -1485,19 +1814,93 @@ setInterval(applyArLook, 1000);   // keeps it applied if the env light is rebuil
 // frame, so audio is untouched. Off / dome off: back to Settings > Lighting. In passthrough it replaces SOFT ROOM LIGHT.
 let domeLitKey = '', domeCanvas = null;
 function domeLightOn() { return !CAMERA_ROLE && settings.domeLight !== false && dome.on && !!skybox.tex; }   // hoisted: applySkyTurn may run first
+// #826 an EAC pano's light: unfold the 3x2 cubemap into a small equirect (same face fit as skybox.js eacUV) before it lights the scene
+function eacToEqui(src, W = 512) {
+  const H = W / 2, sw = src.width || src.videoWidth, sh = src.height || src.videoHeight;
+  const a = document.createElement('canvas'); a.width = Math.min(1024, sw); a.height = Math.round(a.width * sh / sw);
+  const ga = a.getContext('2d', { willReadFrequently: true }); ga.drawImage(src, 0, 0, a.width, a.height);
+  const S = ga.getImageData(0, 0, a.width, a.height).data, AW = a.width, AH = a.height;
+  const o = document.createElement('canvas'); o.width = W; o.height = H; const go = o.getContext('2d'), D = go.createImageData(W, H);
+  const K = 2 / Math.PI;
+  for (let y = 0; y < H; y++) {
+    const v = 1 - (y + 0.5) / H, ph = (v - 0.5) * Math.PI, dy = Math.sin(ph), cp = Math.cos(ph);
+    for (let x = 0; x < W; x++) {
+      const th = 2 * Math.PI * (1 - (x + 0.5) / W), dz = cp * Math.sin(th), dx = -cp * Math.cos(th);
+      const ax = Math.abs(dx), ay = Math.abs(dy), az = Math.abs(dz); let tx, ty, fu, fv;
+      if (ax >= ay && ax >= az) { if (dx > 0) { tx = 1; ty = 1; fu = dz / ax; fv = dy / ax; } else { tx = 1; ty = 0; fu = dy / ax; fv = dz / ax; } }
+      else if (az >= ay) { if (dz < 0) { tx = 0; ty = 1; fu = dx / az; fv = dy / az; } else { tx = 2; ty = 1; fu = -dx / az; fv = dy / az; } }
+      else { if (dy < 0) { tx = 0; ty = 0; fu = -dx / ay; fv = dz / ay; } else { tx = 2; ty = 0; fu = dx / ay; fv = dz / ay; } }
+      const U = (tx + Math.atan(fu) * K + 0.5) / 3, V = (ty + Math.atan(fv) * K + 0.5) / 2;
+      const sx = Math.min(AW - 1, Math.max(0, (U * AW) | 0)), sy = Math.min(AH - 1, Math.max(0, ((1 - V) * AH) | 0)), i = (sy * AW + sx) * 4, j = (y * W + x) * 4;
+      D.data[j] = S[i]; D.data[j + 1] = S[i + 1]; D.data[j + 2] = S[i + 2]; D.data[j + 3] = 255;
+    }
+  }
+  go.putImageData(D, 0, 0); return o;
+}
 function domeLightTick() {
-  const on = domeLightOn(), k = on ? (skybox.tex.uuid + '|' + skybox.layout + '|' + skybox.swap) : '';
+  const on = domeLightOn();
+  if (on && skybox.isGen && skydome && skydome.active) {
+    const gk = 'gen|' + skydome.S.world + '|' + skydome.S.grade + '|' + Math.floor(skydome.S.phase * 12);
+    if (gk === domeLitKey) return;
+    domeLitKey = gk;
+    const al = skydome.analyticalLight();
+    envLight.mix = 0.85; domeCanvas = al.canvas;
+    envLight.setImage(al.canvas);
+    skyKeyLight = al.key;
+    skyAvg = panoAvg(al.canvas);
+    applyArLook(); applySkyTurn();
+    return;
+  }
+  const vid = on && skybox.tex.isVideoTexture ? skybox.tex.image : null;   // #831 a video pano: wait for a decoded frame, take it again once it has played 3 s (past any fade-in)
+  if (vid && (vid.readyState < 2 || !vid.videoWidth)) return;
+  const base = on ? (skybox.tex.uuid + '|' + skybox.layout + '|' + skybox.swap + '|' + (dome.eac ? 'eac' : '') + (vid ? '|v' + (vid.currentTime > 3 ? 1 : 0) : '')) : '';   // #826 + EAC
+  const per = settings.domeLightSec ?? 30;   // #834 a video pano: grab again every `per` s (0 = once), faded in over 2 s
+  const k = base + (vid && per > 0 ? '|t' + Math.floor(performance.now() / (per * 1000)) : ''), fade = !!vid && !!domeLitKey && domeLitKey.split('|t')[0] === base;
   if (k === domeLitKey && (!on || envLight._lastSrc === domeCanvas)) return;   // also re-applies if Settings > Lighting replaced it (start-up race)
   const was = domeLitKey; domeLitKey = k;
   if (on) {
     try {
-      const c = skybox.lightStill || leftEyeCanvas(skybox.tex.image, skybox.layout, skybox.swap, 1024);   // still: kept at load; video: this frame
-      envLight.mix = 0.9; domeCanvas = c; envLight.setImage(c); skyKeyLight = brightestDir(c); skyAvg = panoAvg(c);
-    } catch (e) { console.warn('dome light', e); }
+      let c = skybox.lightStill || leftEyeCanvas(skybox.tex.image, skybox.layout, skybox.swap, 1024);   // still: kept at load; video: this frame
+      if (dome.eac) c = eacToEqui(c);   // #826
+      envLight.mix = 0.9; domeCanvas = c;
+      if (fade) { envLight.fadeTo(c, 2000); fadeKeyLight(brightestDir(c), 2000); }   // #834
+      else { envLight.setImage(c); skyKeyLight = brightestDir(c); }
+      skyAvg = panoAvg(c);
+    } catch (e) { console.warn('dome light', e); domeLitKey = ''; }   // #831 try again next tick
   } else if (was) applyEnv();
   applyArLook(); applySkyTurn();
 }
 setInterval(domeLightTick, 1500);
+// #875 the dome's picture for the Dirrogram phones' WINDOW portals: one 512 x 256 equirect frame (EAC unfolded), sent
+// once and again every DOME LIGHT interval (at least 30 s; ONCE = once) for a video pano, never before its FROM point
+let domePic = null, domePicKey = '', domePicN = 0;
+function domePicTick() {
+  if (!dirro || !dirro.on || !dome.on || !skybox.tex || skybox.isGen || (skydome && skydome.active)) return;
+  const vid = skybox.tex.isVideoTexture ? skybox.tex.image : null;
+  if (vid && (vid.readyState < 2 || !vid.videoWidth || vid.currentTime < vStartOf(vid._vname) - 0.05)) return;
+  const sec = settings.domeLightSec ?? 30, once = !vid || !sec;
+  const k = skybox.tex.uuid + '|' + (dome.eac ? 1 : 0) + '|' + skybox.layout + (once ? '' : '|' + Math.floor(performance.now() / (Math.max(30, sec) * 1000)));
+  if (k === domePicKey) return; domePicKey = k;
+  try {
+    let c = vid ? leftEyeCanvas(vid, skybox.layout, skybox.swap, 1024) : (skybox.lightStill || leftEyeCanvas(skybox.tex.image, skybox.layout, skybox.swap, 1024));
+    if (dome.eac) c = eacToEqui(c, 512);
+    const o = document.createElement('canvas'); o.width = 512; o.height = 256; o.getContext('2d').drawImage(c, 0, 0, 512, 256);
+    domePic = { cv: o, id: 'dp' + (++domePicN) + Date.now().toString(36) };
+  } catch (e) { console.warn('dome picture', e); domePicKey = ''; }
+}
+setInterval(domePicTick, 1500);
+let keyFade = null;
+function fadeKeyLight(to, ms) {   // #834 the key light's direction and colour follow the faded dome light
+  if (keyFade) clearInterval(keyFade);
+  const from = skyKeyLight ? { dir: skyKeyLight.dir.clone(), color: skyKeyLight.color.clone() } : to, t0 = performance.now();
+  if (!skyKeyLight) { skyKeyLight = to; return; }
+  keyFade = setInterval(() => {
+    const f = Math.min(1, (performance.now() - t0) / ms), e = f * f * (3 - 2 * f);
+    skyKeyLight = { dir: from.dir.clone().lerp(to.dir, e).normalize(), color: from.color.clone().lerp(to.color, e) };
+    applySkyTurn(); if (f >= 1) { clearInterval(keyFade); keyFade = null; }
+  }, 100);
+}
+const DL_EVERY = [0, 10, 15, 20, 30, 45, 60, 90, 120];   // #834 PORTALS SETUP > DOME LIGHT EVERY (seconds, video panos)
 // #612 NIGHT LOOK (PORTALS SETUP > NIGHT LOOK): the real room as night under the dome (night.js). The moon comes from
 // the dome picture's brightest spot, turned with the dome; it shines in through the PANO frames (stripes under slats).
 const night = portals && !CAMERA_ROLE ? new NightLook(rig, portals, camera) : null;
@@ -1532,6 +1935,8 @@ function setDomeEv(ev) { dome.ev = Math.min(1, Math.max(-3, Math.round(ev * 4) /
 skybox.setExposure(dome.ev);
 function setDomeGam(k) { dome.gam = Math.min(2, Math.max(0.5, Math.round(k * 20) / 20)); saveDome(); skybox.setGamma(dome.gam); drawMixScreen(); }   // #638 DOME GAMMA (replaces #629 DOME CONTRAST)
 skybox.setGamma(dome.gam);
+function setDomeSharp(k) { dome.sharp = Math.min(1, Math.max(0, Math.round(k * 20) / 20)); saveDome(); skybox.setSharp(dome.sharp); drawMixScreen(); }   // Gemini_NEON #853 DOME SHARP CAS (0..1)
+skybox.setSharp(dome.sharp);
 function setDomeEac(on) { dome.eac = !!on; saveDome(); skybox.setEac(dome.eac); drawMixScreen(); }   // #797 native YouTube 3x2 EAC projection
 skybox.setEac(dome.eac);
 const gamPos = g => (Math.log2(g) + 1) / 2, gamOf = v => Math.pow(2, v * 2 - 1);   // #638 slider: 0.5 .. 1 (middle) .. 2
@@ -1647,7 +2052,7 @@ function drawTabNote(s) {
 for (const sc of [mixScreen, mixScreenP, acidScreen]) { const c0 = sc.commit.bind(sc); sc.commit = () => { if (tabNote.text && performance.now() < tabNote.until) drawTabNote(sc); c0(); }; }
 // #467 a WebRTC handshake (spectator phone, DirroTV) had to go through ntfy.sh because our relay hub didn't carry it
 onRelayFallback((what, how) => { tabletNote(`NTFY.SH FALLBACK · ${what}`, 6000); toast(`${what}: handshake ${how} via ntfy.sh (backup relay; relay.dirrodj.club hub not reached)`, 6000); });
-const vpPer = () => (scrDir === 'up' ? (vpFolder === 'Pano' || vpFolder === 'Video' ? 4 : 8) : vpFolder === 'Pano' ? 6 : vpFolder === 'Video' ? 8 : 10);   // #596 / #597 room for the bars   // #596 landscape PANO: one row, the TURN / EXPOSURE bars under it   // #379 portrait PANO: 4 rows, the PANO SPIN slider under them   // thumbnails a page on the Video page (#206 portrait: 5 rows, a third tab row)
+const vpPer = () => (scrDir === 'up' ? (vpFolder === 'Pano' || vpFolder === 'Video' ? 4 : 8) : vpFolder === 'Pano' ? 2 : vpFolder === 'Video' ? 8 : 10);   // #832 / #836 portrait PANO 2 (four rows of sliders)   // #596 / #597 room for the bars   // #596 landscape PANO: one row, the TURN / EXPOSURE bars under it   // #379 portrait PANO: 4 rows, the PANO SPIN slider under them   // thumbnails a page on the Video page (#206 portrait: 5 rows, a third tab row)
 function stepScrDir() {
   const dir = toolsPage === 'acid' ? 'up' : tabletDir(scrDir); if (dir === scrDir) return;   // #607 owner: the ACID page is landscape only
   scrDir = dir;
@@ -1787,7 +2192,55 @@ if (gopro2 && goproRec) {
     else goproRec.start();
   };
 }
+if (!CAMERA_ROLE) {
+  cine = new CyberCinematics(rig);
+  const syncGpLed = () => {
+    const secs = goproRec && goproRec.on ? goproRec.secs : 0;
+    if (gopro)  gopro.updateLed(cine.S.mist, cine.dofFor(1), secs);
+    if (gopro2) gopro2.updateLed(cine.S.mist, cine.dofFor(2), secs);
+  };
+  cine.onChange = () => { syncGpLed(); if (toolsPage === 'cine' || toolsPage === 'stream' || toolsPage === 'setup') drawMixScreen(); };
+  for (const [idx, gp] of [[1, gopro], [2, gopro2]]) {
+    if (!gp) continue;
+    gp.onMistTap = () => { const m = cine.cycleMist(); toast(`BLACK PRO-MIST: ${m.toUpperCase()}`, 1400); };
+    gp.onDofTap = () => { const d = cine.cycleDof(idx); toast(`GOPRO ${idx} DoF: ${d.toUpperCase()}`, 1400); };
+  }
+  syncGpLed();
+}
+// #914 DirroVJdude playlist file: a SAVE PLAYLIST button on the 2D page (downloads from inside VR are unreliable on the Quest)
+let dplFileWant = false;
+function dplFileOffer() {
+  if (!vjdude || !vjdude.custom || document.getElementById('dplSave')) return;
+  const b = document.createElement('button'); b.id = 'dplSave'; b.textContent = `SAVE PLAYLIST "${vjdude.custom.name}" TO DOWNLOADS`;
+  Object.assign(b.style, { position: 'fixed', left: '50%', top: '64px', transform: 'translateX(-50%)', zIndex: 100000, padding: '14px 22px', font: '700 16px system-ui, sans-serif',
+    background: '#1f9d55', color: '#fff', border: 'none', borderRadius: '10px', boxShadow: '0 4px 18px rgba(0,0,0,0.5)', cursor: 'pointer' });
+  b.onclick = () => { dplFileWant = false; b.remove(); dplDownload(); };
+  document.body.appendChild(b);
+}
+function dplDownload() {
+  if (!vjdude || !vjdude.custom) return;
+  const d = new Date(), z = n => String(n).padStart(2, '0'), safe = vjdude.custom.name.replace(/[^A-Za-z0-9]+/g, '_').replace(/^_|_$/g, '').toLowerCase() || 'playlist';
+  const name = `dirrovjdude_playlist_${safe}_${d.getFullYear()}${z(d.getMonth() + 1)}${z(d.getDate())}-${z(d.getHours())}${z(d.getMinutes())}.json`;
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(vjdude.playlistObj(), null, 1)], { type: 'application/json' })); a.download = name;
+  document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000); toast('Saved to Downloads: ' + name, 4000);
+}
+function vjMovesOffer() {   // #893 a SAVE MOVES button on the 2D page: one tap = the recorded moves as a .json in Downloads
+  if (!vjdude || !vjdude.movesNew || document.getElementById('vjMovesSave')) return;
+  const b = document.createElement('button'); b.id = 'vjMovesSave';
+  b.textContent = `SAVE ${vjdude.movesNew} DIRROVJDUDE MOVE${vjdude.movesNew > 1 ? 'S' : ''} TO DOWNLOADS`;
+  Object.assign(b.style, { position: 'fixed', left: '50%', top: '18px', transform: 'translateX(-50%)', zIndex: 100000, padding: '14px 22px', font: '700 16px system-ui, sans-serif',
+    background: '#1f9d55', color: '#fff', border: 'none', borderRadius: '10px', boxShadow: '0 4px 18px rgba(0,0,0,0.5)', cursor: 'pointer' });
+  b.onclick = () => {
+    const d = new Date(), z = n => String(n).padStart(2, '0'), name = `dirrovjdude_moves_${d.getFullYear()}${z(d.getMonth() + 1)}${z(d.getDate())}-${z(d.getHours())}${z(d.getMinutes())}.json`;
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([vjdude.movesJson()], { type: 'application/json' })); a.download = name;
+    document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
+    vjdude.movesNew = 0; b.remove(); toast('Saved to Downloads: ' + name, 4000);
+  };
+  document.body.appendChild(b);
+}
 renderer.xr.addEventListener('sessionend', () => {
+  if (vjdude && vjdude.movesNew) setTimeout(vjMovesOffer, 700);   // #893
+  if (dplFileWant) setTimeout(dplFileOffer, 800);   // #914
   if (masterRec.pending.length) setTimeout(() => masterRec.offer(), 400);
   if (goproRec && goproRec.pending.length) setTimeout(() => goproRec.offer(), 550);
 });   // #598 / #795 files stopped in VR go to Downloads once out of it via SAVE buttons on the 2D page
@@ -1805,7 +2258,7 @@ function vidRecTap() {
 // #331 LIVE STREAM: master bus (never CUE) + a picture source, straight to Twitch from the headset (stream.js)
 streamer = CAMERA_ROLE ? null : new Streamer({
   smsList: () => (dirro && dirro.sms) || [],   // #507 HoloSMS for DirroVJ's scroller desk
-  engine, renderer, djcam, scene, camera, realDepth: () => realDepth,   // #745 HEADSET CAM soft occlusion   // #333 scene / camera for the MR headset picture
+  engine, renderer, djcam, scene, camera, inAR: () => !!arMode, realDepth: () => realDepth,   // #942 inAR: HEADSET CAM uses virtual VR eye in FULL VR, physical cam only in Passthrough   // #745 HEADSET CAM soft occlusion   // #333 scene / camera for the MR headset picture
   // #336 SHOW / VIDEOWALL
   avLayer: AV_LAYER, showCam: () => djcam && djcam.cam, scroller: () => (ledMode === 'meta' && vd.mp.fs ? null : scroller), chat: () => chat,   /* #761 the flat scroller hides while the floor scroller runs */   // #340
   showState: () => vjShowState(),   // #523 SHOWTIME! state for DirroVJ's desk
@@ -1815,11 +2268,16 @@ streamer = CAMERA_ROLE ? null : new Streamer({
     hide(room); blankProgramWall(undo);
     if (spect && spect.helpers) spect.helpers.forEach(hide);   // #385 the blue camera outline and the calibration panel are for the headset, never in the picture
     if (O.backdrop !== 'dome') hide(skybox.group);
+    const cab = cabinSkyPrep(undo, hide);   // #887 the dude's cut: the club panorama behind him
     propHides(hide, O, true);
-    if (xr) for (const st of xr.inputs) { hide(st.hand); hide(st.grip); hide(st.tipDot); hide(st.hitDot); hide(st.occS); hide(st.occC); hide(st.ray); if (st.ctlHand) hide(st.ctlHand.root); }
-    if (xr && xr.glove) hide(xr.glove.root);
+    const robotGhost = djSet.style === 'robot' && xr && (xr.getCtlLook() === 'ghostglove' || xr.getCtlLook() === 'holohand');
+    const keepFloatingHands = (!!(AVATAR_STYLES[djSet.style] && AVATAR_STYLES[djSet.style].noBody) || robotGhost) && xr;
+    const keepGripCtl = keepFloatingHands && xr.getCtlLook() === 'controller';
+    if (robotGhost && avatars.robot && avatars.robot.hands) for (const H of avatars.robot.hands) hide(H.mesh);
+    if (xr) for (const st of xr.inputs) { hide(st.hand); if (!keepGripCtl) hide(st.grip); hide(st.tipDot); hide(st.hitDot); hide(st.occS); hide(st.occC); hide(st.ray); if (st.ctlHand && !keepFloatingHands) hide(st.ctlHand.root); }
+    if (xr && xr.glove && !(keepFloatingHands && xr.getCtlLook() === 'glove')) hide(xr.glove.root);
     const bg = scene.background; scene.background = null;
-    return () => { for (const o of undo) o.visible = true; scene.background = bg; };
+    return () => { for (const o of undo) o.visible = true; scene.background = bg; if (cab) cabinSky.visible = false; };
   },
   mrPrep: () => {   // #372 HEADSET CAM: you are the robot and the real room is the picture, so the robot is out of this render only; the OBJECTS toggles decide the rest (and keep their values)
     const undo = [], hide = o => { if (o && o.visible) { o.visible = false; undo.push(o); } };
@@ -1855,6 +2313,8 @@ streamer = CAMERA_ROLE ? null : new Streamer({
   },
   pcamPrep: cam => pcamPrep(cam), pcamLayers: () => pcamExtra,   // #734
   boothCam: () => boothCamPose(), boothPrep: () => boothPrep(),   // #746 WEBCAM+GEAR!: the gear strip along the bottom of the webcam picture
+  cine,
+  rackOn: () => djSet.preset === 'cabin' && !gpActive(),   // #912 DIRRODJ CAM: depth rack focus + vignette
   studio: () => (spect && spect.studio) || null,   // #380 S8 STUDIO: the spectator link's studio slots
   ledClip: () => (ledMode === 'clips' && led.on && led.name && led.video ? led.name : ''),   // #380 the LED clip the S8 can play from its own copy
   monitorOn: () => monOn,   // #376 the venue screen keeps the shot running unless PREVIEW wants it   // #374 the phone camera, for the 'behind the DJ' rule
@@ -1944,7 +2404,7 @@ function propHides(hide, O, ownCam) {   // #372 the object toggles (OBJECTS page
   for (const gp of [gopro, gopro2]) if (gp && (!O.gopro || (ownCam && gp.on))) hide(gp.obj);   // a prop other cameras film; hidden only from its own camera
   if (chatPanel && !O.panel) hide(chatPanel.obj);   // #377 two objects, two toggles
   if (chalkboard && !O.chalk) hide(chalkboard.obj);
-  if (!O.scroll) hide(scroller.mesh);
+  if (!O.scroll) { hide(scroller.mesh); if (holoScr) { hide(holoScr.obj); hide(holoScr.wallStrip); } }
   if (!O.gear) {
     hide(deckGroups[0]); hide(deckGroups[1]);
     if (deckInst) for (const p of deckInst.pairs) hide(p.im);
@@ -2088,7 +2548,7 @@ function streamClip() {
     if (sclip.img) createImageBitmap(f).then(b => { if (sclip.name === name) sclip.el = b; else b.close(); }).catch(() => {});
     else {
       const v = document.createElement('video'); v.muted = true; v.playsInline = true; v.loop = true; v.preload = 'auto';
-      sclip.url = URL.createObjectURL(f); v.src = sclip.url; sclip.el = v;
+      sclip.url = URL.createObjectURL(f); v.src = sclip.url; sclip.el = v; v._vname = name;   // #832
       v.loop = follow || led.files.length < 2;   // running the list itself: next clip at the end (one clip: loop it)
       v.addEventListener('loadedmetadata', () => { try { v.currentTime = follow ? led.state().t || 0 : 0; } catch (e) {} v.play().catch(() => {}); }, { once: true });
       if (!follow) v.addEventListener('ended', streamClipNext);
@@ -2367,8 +2827,9 @@ function openNativeKeyboard() {
   return ok;
 }
 // XR: a trigger press or pinch at the mic button (a real user gesture, so the system keyboard may open)
-function crateMicSelect(P) {
-  if (sysKbPending) { sysKbPending = false; if (openSysKb()) return true; }   // #387 the tablet KEYBOARD page asked for the Meta keyboard; this trigger / pinch is the user gesture it needs
+function crateMicSelect(P, btn) {
+  if (sysKbPending && performance.now() - sysKbPendingT > 10000) sysKbPending = false;   // #907 a waiting keyboard request lapses after 10 s
+  if (sysKbPending && btn !== 'grip') { sysKbPending = false; if (openSysKb()) return true; }   // #907 never the grip: a GoPro grip opened dictation   // #387 the tablet KEYBOARD page asked for the Meta keyboard; this trigger / pinch is the user gesture it needs
   if (!crateLidOpen() || !search.btns.length) return false;
   const scr = crate.userData.screen, l = scr.worldToLocal(P.clone());
   const sw = scr.geometry.parameters.width, sh = scr.geometry.parameters.height, c = crateScreen.canvas;
@@ -2991,10 +3452,14 @@ const crateDisc = (() => {
 // Album jackets on the sleeves nearest the selection only (the rest are plain): ~10 small textures,
 // covers read from each track's ID3 tag in the background (CLAUDE.md #41).
 const COVER_N = 10;
+function softenSleeveEdge(g, S) {
+  const b = Math.max(2, Math.round(S * 0.004));
+  g.save(); g.strokeStyle = 'rgba(18,16,14,0.42)'; g.lineWidth = b * 2; g.strokeRect(0, 0, S, S); g.restore();
+}
 const coverPool = Array.from({ length: COVER_N }, () => {
   const c = document.createElement('canvas'); c.width = c.height = 256;
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
-  const m = new THREE.Mesh(new THREE.PlaneGeometry(0.312, 0.312), new THREE.MeshStandardMaterial({ map: t, roughness: 0.75 }));
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter;
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(0.312, 0.312), applyGSAA(new THREE.MeshStandardMaterial({ map: t, roughness: 0.78 })));
   m.visible = false; m.userData = { canvas: c, tex: t, rec: null, hasArt: false, crateCover: true }; crate.add(m);
   return m;
 });
@@ -3013,6 +3478,7 @@ function drawJacket(mesh, r) {
     g.font = '400 16px system-ui'; g.fillStyle = 'rgba(255,255,255,0.8)'; fitText2(g, r.artist || '', 16, 58, 224);
     if (r.bpm) { g.font = '700 15px system-ui'; g.textAlign = 'right'; g.fillText(`${r.bpm.toFixed(r.bpm % 1 ? 1 : 0)} BPM`, 240, 240); }
   }
+  softenSleeveEdge(g, 256);
   u.tex.needsUpdate = true;
 }
 // #262 a plain 7" sleeve: kraft paper, the record's label seen through the 89 mm centre hole, the title on top
@@ -3144,15 +3610,15 @@ const SLEEVE7 = { ...SLEEVE, H: 0.184, PEEK: 0.03, OUT: 0.18 };
 const sleeveDims = r => (r && r.size === 7 ? SLEEVE7 : SLEEVE);
 const sleeves = [];   // { rec, g, mesh, disc, tex: [front, back], anchor, off, s, hasRec, slotM, back, placedT }
 let sleeveOut = null;   // kept for older checks: the most recent sleeve (or null)
-const sleeveCard = new THREE.MeshStandardMaterial({ color: 0xd9d2c3, roughness: 0.85 });
-const sleeveVinyl = new THREE.MeshStandardMaterial({ color: 0x0b0b0c, roughness: 0.35, metalness: 0.1 });
+const sleeveCard = applyGSAA(new THREE.MeshStandardMaterial({ color: 0x6e6a63, roughness: 0.96, envMapIntensity: 0.35 }));
+const sleeveVinyl = applyGSAA(new THREE.MeshStandardMaterial({ color: 0x0b0b0c, roughness: 0.35, metalness: 0.1 }));
 const sleeveDiscGeo = new THREE.CylinderGeometry(REC.R, REC.R, REC.THICK, 64), sleeveLabelGeo = new THREE.CircleGeometry(REC.LABEL, 40);
 const sleeveDiscGeo7 = new THREE.CylinderGeometry(REC7.R, REC7.R, REC7.THICK, 48), sleeveLabelGeo7 = new THREE.RingGeometry(REC7.HOLE, REC7.LABEL, 40);   // #257
 function sleeveOf(r) { return sleeves.find(x => x.rec === r && !x.gone) || null; }
-function canvasTex(size) { const c = document.createElement('canvas'); c.width = c.height = size; const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t; }
+function canvasTex(size) { const c = document.createElement('canvas'); c.width = c.height = size; const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; return t; }
 function makeSleeve(r) {
   const fT = canvasTex(1024), bT = canvasTex(1024), lT = canvasTex(256);
-  const front = new THREE.MeshStandardMaterial({ map: fT, roughness: 0.7 }), back = new THREE.MeshStandardMaterial({ map: bT, roughness: 0.8 });
+  const front = applyGSAA(new THREE.MeshStandardMaterial({ map: fT, roughness: 0.74 })), back = applyGSAA(new THREE.MeshStandardMaterial({ map: bT, roughness: 0.84 }));
   // box faces: +x, -x, +y (the opening edge), -y, +z (front cover, toward you in the crate), -z (back)
   const sz = sleeveDims(r), D = dimsOf(r), s7 = D === REC7;   // #257
   const mesh = new THREE.Mesh(new THREE.BoxGeometry(sz.H, sz.H, 0.003), [sleeveCard, sleeveCard, sleeveCard, sleeveCard, front, back]);
@@ -3175,19 +3641,21 @@ function drawSleeveArt(sl) {
       const c = document.createElement('canvas'); c.width = c.height = 256; const x = c.getContext('2d');
       x.fillStyle = '#fff'; x.fillRect(0, 0, 256, 256); x.fillStyle = '#000'; x.beginPath(); x.arc(128, 128, 62, 0, Math.PI * 2); x.fill();
       sl.holeMap = new THREE.CanvasTexture(c); sl.tex.push(sl.holeMap);
-      for (const m of [sl.mats[0], sl.mats[1]]) { m.alphaMap = sl.holeMap; m.alphaTest = 0.5; m.needsUpdate = true; }
+      for (const m of [sl.mats[0], sl.mats[1]]) { m.alphaMap = sl.holeMap; m.alphaTest = 0.5; m.alphaToCoverage = true; m.needsUpdate = true; }
       sl.mesh.material = [sleeveCard, sleeveCard, sleeveCard, sleeveCard, sl.mats[0], sl.mats[1]];
     }
   }
   else { const pm = coverPool.find(m => m.userData.rec === r); if (pm) g.drawImage(pm.userData.canvas, 0, 0, 1024, 1024); else { g.fillStyle = '#333'; g.fillRect(0, 0, 1024, 1024); } }
+  softenSleeveEdge(g, 1024);
   sl.tex[0].needsUpdate = true;
   const b = sl.tex[1].image.getContext('2d');   // back: plain card with title and artist, unless the file has a Back cover (#231)
   b.fillStyle = '#d9d2c3'; b.fillRect(0, 0, 1024, 1024); b.fillStyle = '#2b2b2b'; b.textAlign = 'center';
   b.font = '700 60px system-ui'; fitText2Center(b, r.title || '', 512, 480, 880); b.font = '400 52px system-ui'; fitText2Center(b, r.artist || '', 512, 568, 880);
   if (r.size === 7 && !art) drawPlain7(b, 1024, r, true);   // #262 both sides of a paper sleeve
+  softenSleeveEdge(b, 1024);
   sl.tex[1].needsUpdate = true;
   const bb = t && backBlobs.get(t.id);
-  if (bb) createImageBitmap(bb).then(im => { if (sl.gone) return; const k = Math.max(1024 / im.width, 1024 / im.height); b.drawImage(im, 512 - im.width * k / 2, 512 - im.height * k / 2, im.width * k, im.height * k); im.close && im.close(); sl.tex[1].needsUpdate = true; }).catch(() => {});
+  if (bb) createImageBitmap(bb).then(im => { if (sl.gone) return; const k = Math.max(1024 / im.width, 1024 / im.height); b.drawImage(im, 512 - im.width * k / 2, 512 - im.height * k / 2, im.width * k, im.height * k); im.close && im.close(); softenSleeveEdge(b, 1024); sl.tex[1].needsUpdate = true; }).catch(() => {});
   const lg = sl.tex[2].image.getContext('2d'), la = labelOf(t);   // the record's own label (#231)
   lg.fillStyle = '#c8202c'; lg.fillRect(0, 0, 256, 256);
   if (la) { const k = Math.max(256 / la.width, 256 / la.height); lg.drawImage(la, 128 - la.width * k / 2, 128 - la.height * k / 2, la.width * k, la.height * k); }
@@ -3213,14 +3681,14 @@ function sleeveGrabTest(P) {
     if (Math.abs(l.x) < sl.sz.H / 2 + 0.02 && Math.abs(l.y) < sl.sz.H / 2 + 0.02 && Math.abs(l.z) < 0.04) return { sl };
   }
   { const mh = milkSleeveHit(P); if (mh) return mh; }   // #398 a sleeve standing in a milk crate (its top edge)
-  if (!crateLidOpen() || !crateDisc.visible) return null;
-  const r = currentList()[crateState.sel]; if (!r || r.missing || sleeveOf(r)) return null;
+  if (!crateLidOpen()) return null;   /* #926 no longer needs the record riding out (it hides while finger-walking) */
+  const r = currentList()[crateState.sel]; if (!r || r.missing || sleeveOf(r) || copiesOut(r) >= COPIES || (held && held.rec === r)) return null;
   const pose = selectedSlotPose(); if (!pose) return null;
   const cl = crate.worldToLocal(P.clone());
   // #274 (owner): grab the selected sleeve anywhere up to 1.5 cm above its top edge and the sleeve comes out with the
   // record inside; only the part of the record riding out above that is the record on its own (step 4 in xr.js)
   const top = pose.p.y + sleeveDims(r).H / 2;
-  return Math.abs(cl.x) < sleeveDims(r).H / 2 + 0.02 && Math.abs(cl.z - pose.p.z) < 0.035 && cl.y > -0.01 && cl.y < top + 0.015 ? { crate: true } : null;   // #242 edges and lower corners too
+  return Math.abs(cl.x) < sleeveDims(r).H / 2 + 0.02 && Math.abs(cl.z - pose.p.z) < 0.055 && cl.y > -0.01 && cl.y < top + 0.015 ? { crate: true } : null;   // #926 5.5 cm either side (the touch point is the index fingertip now)   // #242 edges and lower corners too
 }
 function sleeveGrab(anchor, P) {
   const hit = P ? sleeveGrabTest(P) : { crate: true }; if (!hit) return false;
@@ -3311,8 +3779,8 @@ function layoutMilkSleeves(mc) {
   im.instanceMatrix.needsUpdate = true;
   let pool = mc.userData.coverPool;
   if (!pool && list.length) pool = mc.userData.coverPool = Array.from({ length: COVER_N }, () => {
-    const c = document.createElement('canvas'); c.width = c.height = 256; const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
-    const cm = new THREE.Mesh(msCoverGeo, new THREE.MeshStandardMaterial({ map: t, roughness: 0.75 }));
+    const c = document.createElement('canvas'); c.width = c.height = 256; const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter;
+    const cm = new THREE.Mesh(msCoverGeo, applyGSAA(new THREE.MeshStandardMaterial({ map: t, roughness: 0.78 })));
     cm.visible = false; cm.userData = { canvas: c, tex: t, rec: null, hasArt: false, move: mc.userData.key }; mc.add(cm); return cm;
   });
   if (!pool) return;
@@ -4300,12 +4768,19 @@ function liftNeedle(d, park) {
   d.arm.targetLift = 1; d.arm.onLand = null;
   if (park) { d.arm.parking = true; }
 }
+function vrealPhaseSnap(d, time) {
+  if (!isVReal() || !d.duration) return time;
+  const revSec = 1.8 / (d.speed || 1);
+  const phase = (((d.recAngle || 0) / (2 * Math.PI)) % 1 + 1) % 1;
+  return clamp((Math.floor(time / revSec) + phase) * revSec, 0, Math.max(0, d.duration - 0.05));
+}
 function dropNeedleAt(d, time) {
   if (!d.loaded) { toast(d.loading ? 'Still loading…' : `Deck ${d.name} has nothing to play`); return; }
   engine.deck(d.i, 'needle', false);
   d.arm.parking = false;
   d.arm.targetLift = 1;
-  d.arm.cueTime = time;
+  d.arm.dropVel = 0;
+  d.arm.cueTime = vrealPhaseSnap(d, time);
   d.arm.targetYaw = armYawForRadius(d.g.userData.pivot, DECK.spindle, timeToRadius(time, d.duration, recD(d)));
   d.arm.onLand = () => { engine.post({ type: 'seek', deck: d.i, time: d.arm.cueTime }); engine.deck(d.i, 'needle', true); };
   d.arm.wantDown = true;
@@ -4361,12 +4836,23 @@ function armRelease(d) {
   if (d.loaded && r < D.EDGE && r > D.IN - 0.004) {
     // #323 let go over the lead-in: the stylus runs into the first groove (lands there, plays from the start)
     if (r > D.OUT) a.yaw = armYawForRadius(u.pivot, DECK.spindle, D.OUT);
-    a.cueTime = radiusToTime(Math.min(r, D.OUT), d.duration, D); a.targetYaw = a.yaw; a.parking = false; a.wantDown = true;
+    a.cueTime = vrealPhaseSnap(d, radiusToTime(Math.min(r, D.OUT), d.duration, D)); a.targetYaw = a.yaw; a.parking = false; a.wantDown = true; a.dropVel = 0;
     a.onLand = () => { engine.post({ type: 'seek', deck: d.i, time: a.cueTime }); engine.deck(d.i, 'needle', true); };
   } else if (d.record && d.track && !d.loaded && r < D.EDGE && r > D.IN - 0.004) {
     // #181 (owner): let go over a record whose grooves are still loading: hover there and drop by itself once it's ready
     a.targetYaw = a.yaw; a.parking = false; a.pendingR = r;
   } else { a.targetYaw = a.yaw; a.parking = r > D.R; }
+}
+// #935/#937 Reel FX: optional warped-vinyl surfing + tonearm gimbal pivot + cantilever shock-absorber lag (session-only, OFF at every start)
+let vinylWarpOn = false, vinylWarpLvl = 4;   // #937 1..10 level (1 = 0.00022 subtle, 4 = 0.00088 gentle, 10 = 0.0022 heavy)
+const vinylWarpAmp = () => vinylWarpOn ? vinylWarpLvl * 0.00022 : 0;
+function setVinylWarpOn(on) {
+  vinylWarpOn = !!on;
+  setVinylWarp(vinylWarpAmp());
+}
+function setVinylWarpLvl(lvl) {
+  vinylWarpLvl = clamp(Math.round(lvl), 1, 10);
+  setVinylWarp(vinylWarpAmp());
 }
 function updateArm(d, dt) {
   const a = d.arm, u = d.g.userData;
@@ -4380,11 +4866,14 @@ function updateArm(d, dt) {
   }
   if (a.manual) {
     a.yaw = a.manualYaw; a.lift = a.dragDown ? 0 : Math.min(1, a.lift + dt * 6);
+    a.warpY = 0; if (u.arm.userData.cantilever) u.arm.userData.cantilever.rotation.x = 0;
     u.arm.userData.yaw.rotation.y = a.yaw; u.arm.userData.pitch.rotation.x = armTilt(u, a.lift); return;
   }
+  let warpR = null;
   if (st.needle && d.loaded) {
     // stylus rides the groove
     let r = timeToRadius(engine.pos(d.i), d.duration, recD(d));
+    warpR = r;
     if (d.wob) {   // #260 the off-centre 45 swings the arm in and out once a turn, and the music wows with it
       const ph = stylusAngle(d); r += d.wob * Math.cos(d.recAngle - ph);
       const depth = Math.round(d.wob / Math.max(0.03, r) * 1000) / 1000;
@@ -4400,15 +4889,45 @@ function updateArm(d, dt) {
       a.lift = Math.min(1, a.lift + dt * 5);
       if (a.lift >= 1) a.yaw += Math.sign(a.targetYaw - a.yaw) * Math.min(Math.abs(a.targetYaw - a.yaw), dt * 1.4);
     } else if (a.wantDown && a.onLand) {
-      a.lift = Math.max(0, a.lift - dt * (a.lift > 0.25 ? 3.2 : 1.6));   // #104: ease the last bit onto the vinyl
-      if (a.lift <= 0) { const f = a.onLand; a.onLand = null; a.wantDown = false; f(); }
+      if (isVReal()) {
+        // VReal TonearmView drop physics: gravity acceleration + subtle bounce (restitution 0.5) before settling
+        if (dt < 0.05) {
+          a.dropVel = (a.dropVel || 0) + 18.0 * dt;
+          a.lift -= a.dropVel * dt;
+          if (a.lift <= 0) {
+            a.lift = 0;
+            const b = -a.dropVel * 0.5;
+            if (Math.abs(b) > 1.2) { a.dropVel = b; }
+            else { a.dropVel = 0; const f = a.onLand; a.onLand = null; a.wantDown = false; f(); }
+          }
+        }
+      } else {
+        a.lift = Math.max(0, a.lift - dt * (a.lift > 0.25 ? 3.2 : 1.6));   // #104: ease the last bit onto the vinyl
+        if (a.lift <= 0) { const f = a.onLand; a.onLand = null; a.wantDown = false; f(); }
+      }
     } else {
       a.lift += (a.targetLift - a.lift) * Math.min(1, dt * 8);
       if (a.parking && yawDone) a.parking = false;
     }
   }
   u.arm.userData.yaw.rotation.y = a.yaw;
-  u.arm.userData.pitch.rotation.x = armTilt(u, a.lift);
+  let pitchAdd = 0;
+  const cant = u.arm.userData.cantilever;
+  if (vinylWarpOn && warpR != null && d.record && a.lift < 0.02) {
+    // #935 exact vinyl warp height under the stylus; tonearm follows with inertia lag, cantilever absorbs the difference
+    const ph = stylusAngle(d), sideB = d.record.sideUp === 'B';
+    const ang = sideB ? Math.PI - (ph - d.recAngle) : (ph - d.recAngle);
+    const rn = Math.min(1, warpR / recD(d).R);
+    const surfY = (sideB ? -1 : 1) * (Math.sin(ang) + 0.35 * Math.sin(2 * ang + 0.9)) * rn * rn * vinylWarpAmp();
+    const k = 1 - Math.exp(-Math.min(0.05, dt) * 26);
+    a.warpY = (a.warpY || 0) + (surfY - (a.warpY || 0)) * k;
+    pitchAdd = -Math.atan2(a.warpY, ARM.L);
+    if (cant) cant.rotation.x = clamp(-Math.atan2(surfY - a.warpY, 0.0065) * 1.4, -0.28, 0.28);
+  } else {
+    a.warpY = 0;
+    if (cant) cant.rotation.x = 0;
+  }
+  u.arm.userData.pitch.rotation.x = armTilt(u, a.lift) + pitchAdd;
 }
 
 // ------------------------------------------------------------------ SYNC (CLAUDE.md #2, #8, #12)
@@ -4975,23 +5494,46 @@ function micLevel() {
 const _micVisOut = { rms: 0, lo: 0, mid: 0, hi: 0 };
 function micVisemes() {
   const m = engine.mic;
-  if (!m || !micOn) { _micVisOut.rms = _micVisOut.lo = _micVisOut.mid = _micVisOut.hi = 0; return _micVisOut; }
-  m.meter.getFloatTimeDomainData(m.meterBuf);
+  if (!m || !micOn) { _micVisOut.rms = _micVisOut.lo = _micVisOut.mid = _micVisOut.hi = _micVisOut.nasal = 0; _micVisOut.v15 = null; return _micVisOut; }
+  // Gemini_NEON #852 Prefer on-Quest pre-pitch MFCC 15-viseme AudioWorklet when ready (0% CPU when silent)
+  if (engine.lipsync && engine.lipsync.ready) {
+    _micVisOut.rms = engine.lipsync.rms;
+    _micVisOut.v15 = engine.lipsync.vis;
+    return _micVisOut;
+  }
+  _micVisOut.v15 = null;
+  const A = m.vmeter || m.meter, AB = m.vmeterBuf || m.meterBuf;   // #833 pre-pitch tap
+  A.getFloatTimeDomainData(AB);
   let sum2 = 0;
-  for (let i = 0; i < m.meterBuf.length; i++) { const x = m.meterBuf[i]; sum2 += x * x; }
-  _micVisOut.rms = Math.sqrt(sum2 / m.meterBuf.length) * 2.2;
-  const nBins = m.meter.frequencyBinCount;
+  for (let i = 0; i < AB.length; i++) { const x = AB[i]; sum2 += x * x; }
+  _micVisOut.rms = Math.sqrt(sum2 / AB.length) * 2.2;
+  const nBins = A.frequencyBinCount;
   if (!m.freqBuf || m.freqBuf.length !== nBins) m.freqBuf = new Uint8Array(nBins);
-  m.meter.getByteFrequencyData(m.freqBuf);
-  const binHz = ((engine.ctx && engine.ctx.sampleRate) || 48000) / m.meter.fftSize;
+  A.getByteFrequencyData(m.freqBuf);
+  const binHz = ((engine.ctx && engine.ctx.sampleRate) || 48000) / A.fftSize;
   const avg = (hz0, hz1) => {
     const a = Math.max(1, Math.floor(hz0 / binHz)), b = Math.min(nBins - 1, Math.ceil(hz1 / binHz));
     let s = 0; for (let i = a; i <= b; i++) s += m.freqBuf[i];
     return b >= a ? s / ((b - a + 1) * 255) : 0;
   };
-  _micVisOut.lo = avg(180, 900);
-  _micVisOut.mid = avg(900, 3000);
-  _micVisOut.hi = avg(3000, 7500);
+  // #831 the bytes are dB, so the three bands always came out near a third each and only the mouth OPEN moved. Now:
+  // linear band level, divided by that band's own running average while speaking, then sharpened, so each sound's
+  // difference from this voice's average decides round (low) / wide (mid) / fricative (high).
+  if (A.smoothingTimeConstant !== 0.35) A.smoothingTimeConstant = 0.35;
+  const dbMin = A.minDecibels, dbR = A.maxDecibels - dbMin;
+  const lin = (hz0, hz1) => {
+    const a = Math.max(1, Math.floor(hz0 / binHz)), b = Math.min(nBins - 1, Math.ceil(hz1 / binHz));
+    let s = 0; for (let i = a; i <= b; i++) s += Math.pow(10, (dbMin + m.freqBuf[i] / 255 * dbR) / 20);
+    return b >= a ? s / (b - a + 1) : 0;
+  };
+  const B = [lin(180, 900), lin(900, 3000), lin(3000, 7500)], M = _micVisOut._m || (_micVisOut._m = B.map(v => v || 1e-4));
+  if (_micVisOut.rms > 0.03) for (let i = 0; i < 3; i++) M[i] += (B[i] - M[i]) * 0.01;   // ~3 s average, only while speaking
+  const R = B.map((v, i) => Math.pow(v / (M[i] + 1e-6), 1.6));
+  _micVisOut.lo = R[0]; _micVisOut.mid = R[1]; _micVisOut.hi = R[2];
+  // #836 'Mmm' (a hum through the nose): nearly all the energy below ~450 Hz and very little from 450 to 1500 Hz
+  // (vowels, even OO, keep a second formant there). nasal 0..1, eased; drives closed, pressed lips.
+  const hr = lin(180, 450) / (lin(450, 1500) + 1e-6), nt = _micVisOut.rms > 0.02 ? Math.min(1, Math.max(0, (hr - 3.5) / 4)) : 0;
+  _micVisOut.nasal = (_micVisOut.nasal || 0) + (nt - (_micVisOut.nasal || 0)) * 0.35;
   return _micVisOut;
 }
 function crateScreenPress(uv) {
@@ -5038,7 +5580,7 @@ function crateScreenPress(uv) {
       return;   // a short tap on the selected one pulls it on release
     }
     crateHold = null;
-    if (idx === crateState.sel) pullSelected();
+    if (idx === crateState.sel) { if (!renderer.xr.isPresenting) pullSelected(); else layoutSleeves(); }   /* #926 in the headset a row tap only selects (the record pops up in its sleeve); take it with the grip */
     else if (idx < currentList().length) { crateState.sel = idx; drawCrateScreen(); layoutSleeves(); }
   }
 }
@@ -5047,7 +5589,7 @@ let crateHold = null, crateHoldSeq = 0, crateDel = null, crateMsg = null;
 const CDEL_W = 210;
 function crateScreenRelease() {
   const h = crateHold; crateHold = null;
-  if (h && h.pull) pullSelected();
+  if (h && h.pull && !renderer.xr.isPresenting) pullSelected();   // #926 headset: the grip takes it
 }
 function crateSay(text, ok, ms = 4000) {
   crateMsg = { text, ok, until: performance.now() + ms }; toast(text, ms); drawCrateScreen();
@@ -5094,8 +5636,9 @@ function scratchBegin(d, localPoint, nudge = false, force) {
 const RIM_FORCE_LIGHT = 0.35;   // N: a fingertip resting on the platter's side
 function handRate(s) { return s.rate; }
 function postHand(s, holding) {
-  if (s.nudge) engine.post({ type: 'touch', deck: s.deck.i, active: holding, rate: s.rate, force: s.force });
-  else engine.post(holding ? { type: 'hand', deck: s.deck.i, holding: true, rate: s.rate, ang: s.ang, t: s.t || undefined } : { type: 'hand', deck: s.deck.i, holding: false });   // #423 t: the reading's time stamp
+  if (s.nudge) engine.post({ type: 'touch', deck: s.deck.i, active: holding, rate: s.rate, force: s.force, vNudge: holding ? (s.vNudge || 0) : 0 });
+  else engine.post(holding ? { type: 'hand', deck: s.deck.i, holding: true, rate: s.rate, ang: s.ang, t: s.t || undefined }
+    : { type: 'hand', deck: s.deck.i, holding: false, t: renderer.xr.isPresenting && frameT ? frameT : performance.now(), comp: relTimingMs() / 1000 });   // #423 t: the reading's time stamp; #829 the release is stamped too, + RELEASE TIMING
 }
 function scratchMove(s, localPoint, force) {
   const d = s.deck;
@@ -5105,7 +5648,14 @@ function scratchMove(s, localPoint, force) {
   const ang = Math.atan2(localPoint.z - DECK.spindle.z, localPoint.x - DECK.spindle.x);
   let da = ang - s.lastAng; if (da > Math.PI) da -= 2 * Math.PI; if (da < -Math.PI) da += 2 * Math.PI;
   s.lastAng = ang;
-  if (s.nudge) {   // finger on the platter rim: unchanged (#120)
+  if (s.nudge) {   // finger on the platter rim: unchanged (#120) in Original; VReal sends XR-timed delta to SmoothDamp(0.1s)
+    if (isVReal()) {
+      const dtm = Math.min(0.1, Math.max(0.004, (tS - (s.t || tS)) / 1000)); s.t = tS;
+      const degPerSec = (da * 180 / Math.PI) / dtm;
+      s.vNudge = clamp(degPerSec * (0.03 / 72), -0.85, 0.85);   // matches PlatterController DEFAULT_PITCH_BEND_SENSITIVITY = 0.03 at 72 Hz
+      s.rate = (da / dtm) / W33; s.ang += da;
+      s.lastT = now; s.lastMove = now; postHand(s, true); return;
+    }
     const dtm = Math.max(4, now - s.lastT) / 1000;
     s.rate = s.rate * 0.4 + ((da / dtm) / W33) * 0.6; s.ang += da;
     s.lastT = now; s.lastMove = now; postHand(s, true); return;
@@ -5147,14 +5697,18 @@ function spindleTwist(d, seconds) {
   engine.post({ type: 'shift', deck: d.i, delta: seconds * FEEL.spin / 100 }); d.twistT = performance.now();   // #423 SPINDLE TWIST
 }
 // #322 VR: fingers pinching the spindle (a friction torque on the platter, see the worklet); rate = their turning speed
-function spindleHold(d, rate) { engine.post({ type: 'spin', deck: d.i, active: true, rate }); d.twistT = performance.now(); }
-function spindleRelease(d) { engine.post({ type: 'spin', deck: d.i, active: false }); }
+function spindleHold(d, rate, vSpin) { engine.post({ type: 'spin', deck: d.i, active: true, rate, vSpin }); d.twistT = performance.now(); }
+function spindleRelease(d) { engine.post({ type: 'spin', deck: d.i, active: false, vSpin: 1 }); }
 function scratchEnd(s) { if (s.holding) postHand(s, false); scratches.delete(s); }
 function scratchIdle() { // a still hand holds the record still
   const now = performance.now();
   for (const s of scratches) if (s.holding && now - s.lastMove > 45) {
     s.rate *= 0.5; if (Math.abs(s.rate) < 0.01) s.rate = 0;
-    if (!s.nudge) { s.t = renderer.xr.isPresenting && frameT ? frameT : now; s.ang = s.raw; s.dx = 0; }   // #423 no new reading: the hand is still
+    if (s.nudge && isVReal()) { s.vNudge = (s.vNudge || 0) * 0.5; if (Math.abs(s.vNudge) < 0.002) s.vNudge = 0; }
+    if (!s.nudge) {
+      s.t = renderer.xr.isPresenting && frameT ? frameT : now;
+      if (isVReal()) { s.raw = s.ang; s.dx = 0; } else { s.ang = s.raw; s.dx = 0; }   // #423 no new reading: the hand is still
+    }
     postHand(s, true);
   }
 }
@@ -5188,7 +5742,16 @@ function pointerDown(p) {
       const mc = milkOf(hit.object); if (mc) { const r = held; held = null; scene.attach(r.group); milkDrop(r, mc); layoutSleeves(); return true; }
     }
   }
-  if (!hit) return false;
+  if (!hit) {
+    if (traffic && traffic.armMode) {
+      const res = traffic.capturePoint(p.ray.direction);
+      if (res === 'A') toast('Start A pinned! Aim at End B in the sky and click.', 3500);
+      else if (res) toast(`Sky Traffic lane #${traffic.lanes.length} added!`, 2200);
+      drawMixScreen();
+      return true;
+    }
+    return false;
+  }
   const obj = controlOf(hitTarget(hit)); if (!obj) return false;
   const u = obj.userData;
   p.start = { x: p.x, y: p.y, t: performance.now(), point: hit.point.clone() };
@@ -5703,39 +6266,50 @@ const MS_HIT = [null, null];   // tap areas on the mixer screen canvas, set whil
 let videoPage = false, vpFolder = 'Pano', vpItems = [], vpPg = 0, vpSel = null, vpSelFolder = null, toolsPage = null, vpLastTap = { name: '', t: 0 };   // #224 vpSelFolder: Pano tab mixes Pano + Video pano
 const VP_HIT = [], vpThumbs = new Map();   // 'folder/name' -> ImageBitmap | 'loading' | null
 const VP_LIB = ['Pano', 'Video', 'Images'];   // #224 one PANO tab for still and video panoramas
-const VP_TABS = { Pano: 'PANO', 'Video pano': 'VIDEO PANO', Video: 'CLIPS', Images: 'IMAGES', Camera: 'REMOTE CAM', Sync: 'SYNC', Look: 'LOOK', 'DJ Cam': 'GOPROS', Fx: 'FX' };   // #389 CAMERA is REMOTE CAM; the AVACAM tab is GOPROS, which opens SHOWTIME! OBJECTS   // #379 FX   // #241 the DJ CAM tab is AVACAM (owner)
+const VP_TABS = { Pano: 'PANO', Skydome: 'SKYDOME', 'Video pano': 'VIDEO PANO', Video: 'CLIPS', Images: 'IMAGES', Camera: 'REMOTE CAM', Sync: 'SYNC', Look: 'LOOK', 'DJ Cam': 'GOPROS', Fx: 'FX' };   // #859 + SKYDOME; #389 CAMERA is REMOTE CAM; the AVACAM tab is GOPROS, which opens SHOWTIME! OBJECTS   // #379 FX   // #241 the DJ CAM tab is AVACAM (owner)
 // #234 add pictures and videos from the Quest's own files (Downloads, Pictures, Movies) to the media library, from
 // the start page ('Add pictures / videos…'). Folder by shape: 2:1 (or a big square, over-under stereo) = 360.
 // (#235: the in-VR + IMPORT tile was removed: the Quest did not open its file picker from inside a VR session.)
-async function mediaShape(file) {
-  const vid = (file.type || '').startsWith('video/') || /\.(mp4|m4v|webm|mov)$/i.test(file.name);
+async function mediaShape(file, skipProbe = false) {
+  const vid = (file.type || '').startsWith('video/') || /\.(mp4|m4v|webm|mov|mkv)$/i.test(file.name);
+  if (skipProbe || isEacName(file.name)) return { vid, pano: true };   // #872b don't open <video> on _eac / explicit pano before OPFS copy!
   let w = 0, h = 0;
   try {
     if (vid) {
       const v = document.createElement('video'); v.preload = 'metadata'; v.muted = true; v.src = URL.createObjectURL(file);
       await new Promise(res => { v.onloadedmetadata = res; v.onerror = res; setTimeout(res, 4000); });
-      w = v.videoWidth; h = v.videoHeight; URL.revokeObjectURL(v.src);
+      w = v.videoWidth; h = v.videoHeight;
+      v.removeAttribute('src'); v.load(); URL.revokeObjectURL(v.src);
     } else { const b = await createImageBitmap(file); w = b.width; h = b.height; b.close && b.close(); }
   } catch {}
-  const pano = h > 0 && (Math.abs(w / h - 2) < 0.08 || (w === h && w >= 3840));
+  const pano = (h > 0 && (Math.abs(w / h - 2) < 0.08 || (w === h && w >= 3840))) || isEacName(file.name);   // #821 YouTube EAC (3x2 cubemap, 16:9 or 3:2): by name
   return { vid, pano };
 }
-async function importMedia(files, tab = null, say = null) {
-  const done = { Pano: 0, 'Video pano': 0, Video: 0, Images: 0 }; let skipped = 0, n = 0;
+// #822 the Quest's photo picker hands over files named by number (1000001234.mp4): ask for a name on the start page
+const numName = n => /^\d{4,}(\.\w+)?$/.test(n || '') || /^(image|video|document|media)[:_%]/i.test(n || '');
+async function importMedia(files, tab = null, say = null, as = 'auto') {   // #822 as: 'auto' | 'pano' | 'eac' (start page 'Add as')
+  const done = { Pano: 0, 'Video pano': 0, Video: 0, Images: 0 }, errs = []; let skipped = 0, n = 0;
   for (const f of files) {
-    const { vid, pano } = await mediaShape(f);
+    let { vid, pano } = await mediaShape(f, as === 'pano' || as === 'eac');
+    if (!vid && !/^image\//.test(f.type || '') && !/\.(jpe?g|png|webp|avif|gif|heic)$/i.test(f.name)) { skipped++; errs.push(`${f.name}: unsupported type`); continue; }   // #822 the picker now shows all files
+    if (as === 'pano' || as === 'eac') pano = true;
+    const ext = (f.name.match(/\.[^.]+$/) || [''])[0];
+    let name = f.name;
+    if (numName(name) && typeof prompt === 'function' && !renderer.xr.isPresenting) { const t = prompt(`Name for this ${vid ? 'video' : 'picture'} (the Quest's picker gave it only a number, ${f.name}):`, ''); if (t && t.trim()) name = t.trim().replace(/\.[^.]+$/, '') + ext; }
+    if (as === 'eac' && !isEacName(name)) name = name.replace(/(\.[^.]+)?$/, '_eac$1');   // the name carries EAC from now on
     let folder = tab === 'Video' ? (vid ? 'Video' : null) : tab === 'Images' ? (vid ? null : 'Images') : tab === 'Pano' ? (vid ? 'Video pano' : 'Pano')
       : vid ? (pano ? 'Video pano' : 'Video') : (pano ? 'Pano' : 'Images');
-    if (!folder) { skipped++; continue; }
-    if (say) say(`Importing ${++n} of ${files.length}: ${f.name}`, true);
-    try { await media.importFile(folder, f); done[folder]++; } catch (e) { skipped++; console.warn('import', e); }
+    if (!folder) { skipped++; errs.push(`${f.name}: wrong tab`); continue; }
+    if (say) say(`Importing ${++n} of ${files.length}: ${f.name} (${(f.size / 1048576).toFixed(0)} MB)…`, true);
+    if (folder === 'Video pano' && settings.skyFile === name) closeSkyVideo();   // release OPFS read lock before overwriting the active sky video
+    try { await media.importFile(folder, f, name); done[folder]++; } catch (e) { skipped++; console.warn('import', e); errs.push(e && e.name === 'NotReadableError' ? `${f.name}: this browser could not read the file (NotReadableError). Microsoft Edge reads these files fine, so import it there, or in Chrome try a Guest window or a fresh profile. Nothing in the library was changed.` : `${f.name}: ${e.name || 'Error'} ${e.message || e}`); }   // #873
   }
   const parts = Object.entries(done).filter(([, k]) => k).map(([k, v]) => `${v} to ${k === 'Video pano' ? 'PANO (video)' : k.toUpperCase()}`);
   if (videoPage) vpLoad();
-  return (parts.length ? 'Added ' + parts.join(', ') : 'Nothing added') + (skipped ? ` (${skipped} skipped)` : '');
+  return (parts.length ? 'Added ' + parts.join(', ') : 'Nothing added') + (skipped ? ` (${skipped} skipped${errs.length ? ': ' + errs[0] : ''})` : '');
 }
 async function vpLoad() {
-  if (vpFolder === 'Camera' || vpFolder === 'Look' || vpFolder === 'DJ Cam' || vpFolder === 'LedList' || vpFolder === 'Fx') { vpItems = []; drawMixScreen(); return; }
+  if (vpFolder === 'Camera' || vpFolder === 'Look' || vpFolder === 'DJ Cam' || vpFolder === 'LedList' || vpFolder === 'Fx' || vpFolder === 'Skydome') { vpItems = []; drawMixScreen(); return; }
   if (vpFolder === 'Sync') { vpItems = []; syncLoad(); return; }   // #206
   vpItems = vpFolder === 'Pano' ? [...await media.list('Pano'), ...await media.list('Video pano')].sort((a, b) => a.name.localeCompare(b.name)) : await media.list(vpFolder);
   if (vpFolder === 'Video') vpItems = [...grab.loops.map((L, i) => ({ name: 'LOOP ' + (grab.loops.length - i) + ' (5 s)', folder: 'Video', loopId: L.id })), ...vpItems];   // #441 grabbed loops first
@@ -5758,10 +6332,43 @@ function setVideoPage(on) { videoPage = on; if (!on) vd.pick = null; if (on) { t
 async function vpAct(what) {
   // #367 SKY OFF works without a thumbnail picked (it was behind this check: a desktop-only toast and nothing else), and
   // turns the whole panorama off: the sky setting, the DOME (#346, which kept it showing in passthrough); a video pano pauses
-  if (what === 'skyoff') { settings.sky = 'off'; saveSettings(); syncSettingsUI(); if (dome.on) { dome.on = false; saveDome(); } applySky(); drawMixScreen(); return; }   // applySky pauses a video pano while hidden
+  if (what === 'skyoff') { if (skydome) skydome.active = false; settings.sky = 'off'; saveSettings(); syncSettingsUI(); if (dome.on) { dome.on = false; saveDome(); } applySky(); drawMixScreen(); return; }   // applySky pauses a video pano while hidden
   const name = vpSel; if (!name) { toast('Pick a thumbnail first'); return; }
   const vpFolder = videoPageFolder();   // #224 the Pano tab holds two library folders (local, shadows the tab name)
   if (what === 'sky') return panoToDome(vpFolder, name);   // #731 SKY = the picked pano as the sky AND the DOME (a thumbnail tap only picks it)
+  if (what === 'skyground') {
+    if (!skydome) return;
+    const gf = await media.getFile(vpFolder, name);
+    if (!gf) return;
+    try {
+      const bmp = await createImageBitmap(gf);
+      skydome.setCustomGround(bmp);
+      if (!skydome.active) activateSkyDome(true);
+      else drawMixScreen();
+      toast('SkyDome ground patch: ' + name, 2200);
+    } catch (e) { toast('Ground image failed: ' + e.message, 3000); }
+    return;
+  }
+  if (what === 'skycutout') {
+    const gf = await media.getFile(vpFolder, name);
+    if (!gf) return;
+    try {
+      const full = await createImageBitmap(gf, { imageOrientation: 'flipY' });
+      const [w, h] = skybox.fit(full.width, full.height);
+      const bmp = (w === full.width && h === full.height) ? full : await createImageBitmap(full, { resizeWidth: w, resizeHeight: h, resizeQuality: 'high' });
+      if (bmp !== full) full.close();
+      skybox.setOverlay(bmp);
+      if (skydome) {
+        skydome.set('ground', 'off');   // let the equirectangular cutout's own flattened floor take over
+        if (!skydome.active) activateSkyDome(true);
+        else drawMixScreen();
+      } else drawMixScreen();
+      toast('Alpha-cutout overlay: ' + name, 2400);
+    } catch (e) { toast('Cutout overlay failed: ' + e.message, 3000); }
+    return;
+  }
+  if (what === 'panoadd') { if (cine) { const n = cine.addPano(vpFolder, name); toast(`PANO LIST: ${n} item${n > 1 ? 's' : ''} (${name})`, 2000); drawMixScreen(); } return; }
+  if (what === 'panolist') { videoPage = false; setTools('panolist'); return; }
   if (what === 'light') return lightPhone(vpFolder, name);   // #214
   const lpItem = vpItems.find(i => i.name === name && i.loopId);   // #441 a grabbed loop: only the CYCLOWALL
   if (what === 'portal') { if (lpItem) { toast('A grabbed loop plays on the CYCLOWALL: set SCREEN to CYCLOWALL', 2500); return; } pScrSet(vpFolder === 'Images' ? 'image' : 'video', name, vpFolder); return; }   // #589
@@ -6091,7 +6698,7 @@ function drawVideoPage() {
   };
   const pick = f => () => { vpFolder = f; vpSel = null; vpSelFolder = null; vpPg = 0; vpLoad(); };
   if (P) {   // #198 portrait: tabs in rows of 3 (#206: 3 rows, SYNC added, MIXER last); top and bottom keep clear of the corner L
-    const tabs = ['Video', 'Images', 'Pano', 'Fx'], tw = (W - 30 - 12) / 3;   // #771 CLIPS, IMAGES, PANO, FX (REMOTE CAM / LOOK left the tablet, SYNC is in SETUP, GOPROS in SHOWTIME!)   // #379 + FX   // #214 LOOK, #220 DJ CAM
+    const tabs = ['Video', 'Images', 'Pano', 'Skydome', 'Fx'], tw = (W - 30 - 12) / 3;   // #859 + SKYDOME; #771 CLIPS, IMAGES, PANO, FX
     // #363 a top row of its own: title, then DJ MIXER and BACK at the top right; the tabs move down a row
     btn(22, 28, tw, 34, 'PREVIEW', monOn, () => setMonitor(!monOn));   // #389 the master PREVIEW (where the title was)
     btn(22 + (tw + 6), 28, tw, 34, 'MAIN MENU', false, () => setVideoPage(false));   // #603
@@ -6099,16 +6706,15 @@ function drawVideoPage() {
     const pos = i => [22 + (i % 3) * (tw + 6), 68 + Math.floor(i / 3) * 40];
     btn(...pos(0), tw, 34, 'CYCLOWALL ⁺¹', cycloState() === 'on', () => { videoPage = false; openCycloWall(); });   // #771 first: the wall and its generators
     tabs.forEach((f, i) => btn(...pos(i + 1), tw, 34, VP_TABS[f], f === vpFolder, pick(f)));
-    btn(...pos(5), tw, 34, 'SCROLLER', !!(scroller && scroller.on), openScrollerFromVP);   // #379 moved one over for FX   // #342 the scroller editor
+    btn(...pos(6), tw, 34, 'SCROLLER', !!(scroller && scroller.on), openScrollerFromVP);   // #859 row 3 slot 0 (y=148, clears y0=192)
   } else {
-    let x = 8;   // #214 seven tabs fit left of MIXER; #220 eight (narrower); #363 narrower again for BACK
-    btn(x, 8, 112, 32, 'CYCLOWALL ⁺¹', cycloState() === 'on', () => { videoPage = false; openCycloWall(); }); x += 116;   // #771 the wall and its generators first
-    for (const f of ['Video', 'Images', 'Pano', 'Fx']) { const w = { Pano: 56, Video: 62, Images: 70, Fx: 44 }[f]; btn(x, 8, w, 32, VP_TABS[f], f === vpFolder, pick(f)); x += w + 4; }   // #771 CLIPS, IMAGES, PANO, FX
-    btn(x, 8, 88, 32, 'SCROLLER', !!(scroller && scroller.on), openScrollerFromVP); x += 92;   // #379 narrower again for FX
-    // #701 owner: SCROLLER and CYCLOWALL ▸ left the landscape bar (CYCLOWALL ▸ is on the mixer page, the CYCLOWALL buttons on this page's bottom bar, SCROLLER on VJ TOOLS), so MAIN MENU / PREVIEW / BACK draw full size
-    btn(W - 8 - 66 - 4 - 72 - 4 - 96, 8, 96, 32, 'MAIN MENU', false, () => setVideoPage(false));   // #225 (#603 MAIN = the main menu)
-    btn(W - 8 - 66 - 4 - 72, 8, 72, 32, 'PREVIEW', monOn, () => setMonitor(!monOn));   // #389 the master PREVIEW
-    btn(W - 8 - 66, 8, 66, 32, '◀ BACK', false, navCan() ? navBack : null, !navCan());   // #363
+    let x = 8;
+    btn(x, 8, 102, 32, 'CYCLOWALL ⁺¹', cycloState() === 'on', () => { videoPage = false; openCycloWall(); }); x += 106;
+    for (const f of ['Video', 'Images', 'Pano', 'Skydome', 'Fx']) { const w = { Pano: 50, Skydome: 78, Video: 54, Images: 62, Fx: 38 }[f]; btn(x, 8, w, 32, VP_TABS[f], f === vpFolder, pick(f)); x += w + 4; }
+    btn(x, 8, 76, 32, 'SCROLLER', !!(scroller && scroller.on), openScrollerFromVP); x += 80;
+    btn(W - 8 - 64 - 4 - 68 - 4 - 84, 8, 84, 32, 'MAIN MENU', false, () => setVideoPage(false));
+    btn(W - 8 - 64 - 4 - 68, 8, 68, 32, 'PREVIEW', monOn, () => setMonitor(!monOn));
+    btn(W - 8 - 64, 8, 64, 32, '◀ BACK', false, navCan() ? navBack : null, !navCan());
   }
   const y0 = P ? 192 : 48;   // #363 portrait: one more header row
   if (vpFolder === 'Camera') { drawCamTab(btn, y0); return; }
@@ -6116,6 +6722,7 @@ function drawVideoPage() {
   if (vpFolder === 'Look') { drawLookTab(btn, y0); return; }   // #214
   if (vpFolder === 'DJ Cam') { drawDjCamTab(btn, y0); return; }   // #220
   if (vpFolder === 'LedList') { drawLedList(btn, y0); return; }   // #222
+  if (vpFolder === 'Skydome') { drawSkydomeTab(btn, y0); return; }   // #859
   if (vpFolder === 'Fx') { drawFxTab(btn, y0); return; }   // #379
   // thumbnails: 4 x 2 (portrait 2 x 6)
   const COLS = P ? 2 : 4, CW = (W - 16 - (COLS - 1) * 8) / COLS, TH = P ? 64 : 76, CH = TH + 20;
@@ -6168,23 +6775,46 @@ function drawVideoPage() {
   const by = P ? H - 62 : H - 44, bh = 36, bx = P ? 26 : 8;
   btn(bx, by, 44, bh, '‹', false, () => { vpPg = Math.max(0, vpPg - 1); drawMixScreen(); }, vpPg === 0);
   btn(bx + 48, by, 44, bh, '›', false, () => { vpPg = Math.min(pages - 1, vpPg + 1); drawMixScreen(); }, vpPg >= pages - 1);
-  const T = { Pano: [[dome.on ? 'DOME: ON' : 'DOME: OFF', 'dometog'], [dome.eac ? 'EAC: ON' : 'EAC: OFF', 'eactog']], 'Video pano': [[dome.on ? 'DOME: ON' : 'DOME: OFF', 'dometog'], [dome.eac ? 'EAC: ON' : 'EAC: OFF', 'eactog']],   /* #769 tap a pano = it goes on the DOME; #797 EAC toggle */
-    Video: [['DECK A', 'deckA'], ['DECK B', 'deckB'], ['CYCLOWALL NOW', 'lednow'], ['+ CYCLOWALL', 'ledadd'], ['→ PORTAL', 'portal']], Images: [['CYCLOWALL NOW', 'lednow'], ['+ CYCLOWALL', 'ledadd'], ['→ PORTAL', 'portal']] }[vpFolder];   // #589 → PORTAL: the SCREEN frames' feed
-  const tw = P ? (W - 16 - (T.length - 1) * 6) / T.length : T.length > 4 ? 76 : 86, ty = P ? H - 106 : by;   // #589 five targets on Video
-  let x = P ? 8 : 108;
-  for (const [label, what] of T) { const dim = !vpSel && what !== 'dometog' && what !== 'eactog'; btn(x, ty, tw, bh, label, what === 'dometog' ? !!dome.on : what === 'eactog' ? !!dome.eac : false, dim ? null : what === 'dometog' ? () => { if (dome.on) vpAct('skyoff'); else if (vpSel) vpAct('sky'); else { setBackdrop('dome'); drawMixScreen(); } } : what === 'eactog' ? () => { setDomeEac(!dome.eac); toast('Dome projection: ' + (dome.eac ? 'YouTube EAC (3×2)' : 'Equirectangular'), 1800); } : () => vpAct(what), dim); x += tw + 6; }
+  const gLbl = dome.grade === 'miami' ? 'MIAMI' : dome.grade === 'tealorange' ? 'TEAL-ORG' : 'GRADE: OFF';
+  const T = { Pano: [[dome.on ? 'DOME: ON' : 'DOME: OFF', 'dometog'], [dome.eac ? 'EAC: ON' : 'EAC: OFF', 'eactog'], [gLbl, 'panograde'], ['+ PANO LIST', 'panoadd'], [cine ? `PANO LIST (${cine.panoList.length})` : 'PANO LIST', 'panolist'], ['→ CUTOUT', 'skycutout']], 'Video pano': [[dome.on ? 'DOME: ON' : 'DOME: OFF', 'dometog'], [dome.eac ? 'EAC: ON' : 'EAC: OFF', 'eactog'], [gLbl, 'panograde'], ['+ PANO LIST', 'panoadd'], [cine ? `PANO LIST (${cine.panoList.length})` : 'PANO LIST', 'panolist']],   /* #769 tap a pano = it goes on the DOME; #797 EAC toggle; #858 PANO LIST; #860 → CUTOUT; #871 MIAMI / TEAL-ORANGE grade */
+    Video: [['DECK A', 'deckA'], ['DECK B', 'deckB'], ['CYCLOWALL NOW', 'lednow'], ['+ CYCLOWALL', 'ledadd'], ['→ PORTAL', 'portal']], Images: [['CYCLOWALL NOW', 'lednow'], ['+ CYCLOWALL', 'ledadd'], ['→ PORTAL', 'portal'], ['→ GROUND', 'skyground'], ['→ CUTOUT', 'skycutout']] }[vpFolder];   // #589 → PORTAL; #859 → GROUND; #860 → CUTOUT
+  const hasList0 = vpFolder === 'Video' || vpFolder === 'Images';
+  const availW = P ? (W - 16) : ((hasList0 ? 516 : (W - 8 - 140 - 6)) - 104);
+  const tw = Math.floor((availW - (T.length - 1) * 5) / T.length), ty = P ? H - 106 : by;   // #589/#871 auto-fit full bottom bar width cleanly
+  let x = P ? 8 : 104;
+  for (const [label, what] of T) { const dim = !vpSel && what !== 'dometog' && what !== 'eactog' && what !== 'panolist' && what !== 'panograde'; btn(x, ty, tw, bh, label, what === 'dometog' ? !!dome.on : what === 'eactog' ? !!dome.eac : what === 'panograde' ? dome.grade !== 'off' : what === 'panolist' ? !!(cine && cine.panoList.length) : false, dim ? null : what === 'dometog' ? () => { if (dome.on) vpAct('skyoff'); else if (vpSel) vpAct('sky'); else { setBackdrop('dome'); drawMixScreen(); } } : what === 'eactog' ? () => { setDomeEac(!dome.eac); settings.skyType = dome.eac ? 'eac' : isEacName(settings.skyFile) ? 'mono' : 'auto'; saveSettings(); saveSkyPrefs(); syncSettingsUI();   /* #821 remembered for this file */ toast('Dome projection: ' + (dome.eac ? 'YouTube EAC (3×2)' : 'Equirectangular'), 1800); } : what === 'panograde' ? () => { const ord = ['off', 'miami', 'tealorange']; dome.grade = ord[(ord.indexOf(dome.grade || 'off') + 1) % ord.length]; skybox.setColorGrade(dome.grade); saveDome(); drawMixScreen(); toast('Pano grade: ' + (dome.grade === 'tealorange' ? 'TEAL-ORANGE' : dome.grade.toUpperCase()), 1500); } : () => vpAct(what), dim); x += tw + 5; }
   if (vpFolder === 'Pano') {   // #379 PANO SPIN 0 to 5 (degrees a second); landscape: between the SKY buttons and the LED button, portrait: a row of its own
     // #596 / #597 three bars: PANO TURN, EXPOSURE (the same DOME EXPOSURE as PORTALS SETUP) and SPEED (video panos);
     // landscape: a full-width row above the buttons; portrait: TURN + EXPOSURE, then SPEED under them
-    const ry = P ? H - 194 : by - bh - 10, rx = P ? 26 : 8, rw = P ? W - 52 : W - 16, hw = P ? (rw - 8) / 2 : (rw - 24) / 4,   /* #638 four across: + GAMMA */ pr = settings.panoRate || 1;
-    tSlider(g, rx, ry, hw, bh, P ? 'TURN' : 'PANO TURN', settings.skyTurn / 359, `${settings.skyTurn}°`, v => setSkyTurn(v * 359), false, 100);   // #389 was SPIN: a bar that turns the pano by hand
-    tSlider(g, rx + hw + 8, ry, hw, bh, P ? 'EV' : 'EXPOSURE', (dome.ev + 3) / 4, `${dome.ev > 0 ? '+' : ''}${dome.ev.toFixed(2)}`, v => setDomeEv(-3 + v * 4), false, 100);
-    tSlider(g, P ? rx + hw + 8 : rx + 2 * (hw + 8), P ? ry + 44 : ry, hw, bh, 'GAMMA', gamPos(dome.gam), dome.gam.toFixed(2), v => setDomeGam(gamOf(v)), false, 100);   // #638 the same DOME GAMMA as PORTALS SETUP
-    tSlider(g, P ? rx : rx + 3 * (hw + 8), P ? ry + 44 : ry, hw, bh, 'SPEED', RATES.indexOf(pr) / (RATES.length - 1), rateTxt(pr), v => setRate('panoRate', RATES[Math.round(v * (RATES.length - 1))]), false, 100);   // #597 video panos only
+    // #836 two rows (landscape): TURN, EXPOSURE, GAMMA / SPEED, LIGHT EVERY, FROM>, <TO. Portrait: four rows of two.
+    const pr = settings.panoRate || 1, F = vpSelFolder || 'Video pano', dle = settings.domeLightSec ?? 30, di = Math.max(0, DL_EVERY.indexOf(dle));
+    const S = [
+      [P ? 'TURN' : 'PANO TURN', settings.skyTurn / 359, `${settings.skyTurn}°`, v => setSkyTurn(v * 359)],
+      [P ? 'EV' : 'EXPOSURE', (dome.ev + 3) / 4, `${dome.ev > 0 ? '+' : ''}${dome.ev.toFixed(2)}`, v => setDomeEv(-3 + v * 4)],
+      ['GAMMA', gamPos(dome.gam), dome.gam.toFixed(2), v => setDomeGam(gamOf(v))],
+      ['SHARP', dome.sharp, `${Math.round(dome.sharp * 100)}%`, v => setDomeSharp(v)],
+      ['SPEED', RATES.indexOf(pr) / (RATES.length - 1), rateTxt(pr), v => setRate('panoRate', RATES[Math.round(v * (RATES.length - 1))])],
+      ['LIGHT', di / (DL_EVERY.length - 1), dle ? dle + ' s' : 'ONCE', v => { settings.domeLightSec = DL_EVERY[Math.round(v * (DL_EVERY.length - 1))]; saveSettings(); drawMixScreen(); }, settings.domeLight === false],   // #834 LIGHT EVERY (moved here from PORTALS SETUP)
+    ];
+    const rw = P ? W - 52 : W - 16, rx = P ? 26 : 8;
+    if (P) {
+      const hw = (rw - 8) / 2, y1 = H - 238;
+      S.forEach((q, i) => tSlider(g, rx + (i % 2) * (hw + 8), y1 + Math.floor(i / 2) * 44, hw, bh, q[0], q[1], q[2], q[3], !!q[4], 70));
+      startSlider(g, rx + hw + 8, y1 + 88, hw, bh, F); endSlider(g, rx, y1 + 132, hw, bh, F);
+    } else {
+      const r1 = by - 2 * bh - 18, r2 = by - bh - 10, w4 = (rw - 24) / 4;
+      for (let i = 0; i < 3; i++) tSlider(g, rx + i * (w4 + 8), r1, w4, bh, S[i][0], S[i][1], S[i][2], S[i][3], false, 92);
+      { const bx4 = rx + 3 * (w4 + 8), hb = (w4 - 5) / 2, dl = settings.domeLight !== false;   // #929 DOME LIGHT and DOME 2D / 3D (same switches as PORTALS SETUP)
+        btn(bx4, r1, hb, bh, dl ? 'DOME LIGHT: ON' : 'DOME LIGHT', dl, () => { settings.domeLight = !dl; saveSettings(); domeLightTick(); toast(settings.domeLight ? 'DOME LIGHT on: the dome lights the scene' : 'DOME LIGHT off: lighting back to Settings', 2000); drawMixScreen(); });
+        btn(bx4 + hb + 5, r1, hb, bh, settings.dome3d ? 'DOME 3D' : 'DOME 2D', !!settings.dome3d, () => { settings.dome3d = !settings.dome3d; saveSettings(); skybox.set3D(settings.dome3d); toast(settings.dome3d ? 'DOME 3D: stereo panoramas in stereo' : 'DOME 2D: one picture for both eyes', 2000); drawMixScreen(); }); }
+      for (let i = 3; i < 5; i++) tSlider(g, rx + (i - 3) * (w4 + 8), r2, w4, bh, S[i][0], S[i][1], S[i][2], S[i][3], !!S[i][4], 62);
+      startSlider(g, rx + 2 * (w4 + 8), r2, w4, bh, F); endSlider(g, rx + 3 * (w4 + 8), r2, w4, bh, F);
+    }
   }
   if (vpFolder === 'Video') {   // #597 SPEED for the clips (CYCLOWALL / LED wall, SCREEN portals): a row of its own above the buttons
     const vr = settings.vidRate || 1;
-    tSlider(g, P ? 26 : 8, P ? H - 150 : by - bh - 10, P ? W - 52 : W - 16, bh, 'CLIP SPEED', RATES.indexOf(vr) / (RATES.length - 1), rateTxt(vr), v => setRate('vidRate', RATES[Math.round(v * (RATES.length - 1))]), false, 120);
+    { const sw = P ? (W - 60) / 2 : (W - 24) / 2; startSlider(g, (P ? 26 : 8) + sw + 8, P ? H - 150 : by - bh - 10, sw, bh, 'Video'); }   // #832
+    tSlider(g, P ? 26 : 8, P ? H - 150 : by - bh - 10, P ? (W - 60) / 2 : (W - 24) / 2, bh, 'CLIP SPEED', RATES.indexOf(vr) / (RATES.length - 1), rateTxt(vr), v => setRate('vidRate', RATES[Math.round(v * (RATES.length - 1))]), false, 120);
   }
   const hasList = vpFolder === 'Video' || vpFolder === 'Images';   // #222 the LED playlist, one tap away
   if (hasList) btn(P ? 124 : 522, by, P ? 70 : 92, bh, `CYCLOWALL LIST ${led.files.length}`, false, () => { vpBack = vpFolder; vpFolder = 'LedList'; vpLoad(); });
@@ -6203,7 +6833,87 @@ function tSlider(g, x, y, w, h, label, v, txt, set, dim, lwMax = 110) {   // #42
   g.fillStyle = dim ? '#56627a' : '#dfe6f2'; g.beginPath(); g.arc(tx + tw * v, ty, 8, 0, 2 * Math.PI); g.fill();
   g.textAlign = 'right'; g.font = '600 13px system-ui'; g.fillText(txt, x + w - 6, ty + 1);
   g.textBaseline = 'alphabetic';
-  VP_HIT.push({ x: tx - 10, y, w: tw + 20, h, drag: true, act: px => set(clamp((px - tx) / tw, 0, 1)) });   // #422 drag: finger / mouse held on the bar keeps moving it
+  VP_HIT.push({ x: tx - 10, y, w: tw + 20, h, drag: true, act: px => set(clamp((px - tx) / tw, 0, 1)), nv: v, nset: dim ? null : set });   // #422 drag: finger / mouse held on the bar keeps moving it; #835 nv / nset: thumbstick nudge
+}
+// #859/#860 VISUALS > SKYDOME: Generative 2K 4-strip SkyDomes (6 worlds, NASA Moon, Sun Halo, Alpha-Cutout Overlay)
+function drawSkydomeTab(btn, y0) {
+  const { g, canvas: c } = scr(); const W = c.width, H = c.height, P = portrait();
+  g.textAlign = 'left';
+  if (!skydome) { g.fillStyle = '#8c96a8'; g.font = '500 17px system-ui'; wrapText(g, 'SkyDome runs on the headset / desktop page.', 16, y0 + 30, W - 32, 24, 2); return; }
+  const S = skydome.S, live = skydome.active && dome.on, hasCut = !!skybox.overTex;
+  const rx = P ? 16 : 8, rw = W - rx * 2, bh = P ? 32 : 30;
+
+  let curY = y0;
+  if (P) {
+    // Portrait Row 1: SKYDOME ON/OFF + MONOLITH FX toggle (or CLEAR CUTOUT)
+    const hw = (rw - 6) / 2;
+    btn(rx, curY, hw, bh, live ? 'SKYDOME: ON' : 'SKYDOME: OFF', live, () => activateSkyDome(!live));
+    btn(rx + hw + 6, curY, hw, bh, S.monolith ? '+ MONOLITH: ON' : '+ MONOLITH', live && !!S.monolith, () => { skydome.set('monolith', !S.monolith); if (!live) activateSkyDome(true); else drawMixScreen(); });
+    curY += bh + 6;
+    // 5 Pure Sky Worlds in 2 rows of 3 (+ CLEAR CUTOUT if active)
+    const ww = (rw - 12) / 3;
+    const pWorlds = SKY_WORLDS.map(w => [w.label, live && S.world === w.id, () => activateSkyDome(true, w.id)]);
+    if (hasCut) pWorlds.push(['CLEAR CUTOUT', true, () => { skybox.setOverlay(null); drawMixScreen(); toast('Cutout overlay cleared', 1600); }]);
+    pWorlds.forEach(([l, on, act], i) => btn(rx + (i % 3) * (ww + 6), curY + Math.floor(i / 3) * (bh + 6), ww, bh, l, on, act));
+    curY += 2 * (bh + 6) + 4;
+  } else {
+    // Landscape Row 1: Power + 5 Sky Worlds + combinable MONOLITH kit effect toggle!
+    const r1 = [
+      [live ? 'DOME: ON' : 'DOME: OFF', live, () => activateSkyDome(!live)],
+      ...SKY_WORLDS.map(w => [w.label, live && S.world === w.id, () => activateSkyDome(true, w.id)]),
+      [S.monolith ? '+ MONOLITH' : 'MONOLITH', live && !!S.monolith, () => { skydome.set('monolith', !S.monolith); if (!live) activateSkyDome(true); else drawMixScreen(); }],
+    ];
+    const w1 = (rw - (r1.length - 1) * 5) / r1.length;
+    r1.forEach(([l, on, act], i) => btn(rx + i * (w1 + 5), curY, w1, bh, l, on, act));
+    curY += bh + 6;
+  }
+
+  // Row 2: Quick Hold/Step, Color Grade, Ground Patch, Motion Speed, Bass Breathe (+ CLEAR CUTOUT in landscape when active)
+  const spdObj = SKY_SPEEDS.find(x => x.id === S.speed) || SKY_SPEEDS[1];
+  const r2 = [
+    [S.cycle === 0 ? 'PHASE: HOLD' : 'HOLD PHASE', S.cycle === 0, () => { skydome.set('cycle', S.cycle === 0 ? 64 : 0); drawMixScreen(); }],
+    [`GRADE: ${S.grade.toUpperCase()}`, S.grade !== 'auto', () => { skydome.cycle('grade', SKY_GRADES); domeLightTick(); drawMixScreen(); }],
+    [`GROUND: ${S.ground.toUpperCase()}`, S.ground !== 'off', () => { const list = skydome._customGroundTex ? [...SKY_GROUNDS, 'custom'] : SKY_GROUNDS; skydome.cycle('ground', list); drawMixScreen(); }],
+    [`SPEED: ${spdObj.label}`, S.speed !== 'drift', () => { skydome.cycle('speed', SKY_SPEEDS.map(x => x.id)); drawMixScreen(); }],
+    [S.bass ? 'BASS: SOFT' : 'BASS: OFF', !!S.bass, () => { skydome.set('bass', !S.bass); drawMixScreen(); }],
+  ];
+  if (!P && hasCut) r2.push(['CLEAR CUTOUT', true, () => { skybox.setOverlay(null); drawMixScreen(); toast('Cutout overlay cleared', 1600); }]);
+  const per2 = P ? 2 : r2.length, w2 = (rw - (per2 - 1) * 5) / per2;
+  r2.forEach(([l, on, act], i) => btn(rx + (i % per2) * (w2 + 5), curY + Math.floor(i / per2) * (bh + 6), w2, bh, l, on, act));
+  curY += (P ? Math.ceil(r2.length / 2) : 1) * (bh + 6) + 6;
+
+  // Row 3: Sliders (Phase Bars: HOLD/32/64/128/256/512, Haze, Wetness, Cutout Y / Tile Size, Dome Turn, Exposure)
+  const sh = P ? 32 : 32;
+  const ci = Math.max(0, SKY_CYCLES.indexOf(S.cycle));
+  const sliders = [
+    ['PHASE BARS', ci / (SKY_CYCLES.length - 1), S.cycle ? `${S.cycle}B` : 'HOLD', v => { skydome.set('cycle', SKY_CYCLES[Math.round(v * (SKY_CYCLES.length - 1))]); drawMixScreen(); }],
+    ['HAZE', S.haze, `${Math.round(S.haze * 100)}%`, v => { skydome.set('haze', v); drawMixScreen(); }],
+    ['WETNESS', S.wet, S.wet >= 0.95 ? 'OCEAN' : `${Math.round(S.wet * 100)}%`, v => { skydome.set('wet', v); drawMixScreen(); }],
+    (hasCut || S.monolith)
+      ? ['CUTOUT Y', (((hasCut ? skybox.overY : S.monolithY) || 0) + 0.25) / 0.5, `${Math.round(((hasCut ? skybox.overY : S.monolithY) || 0) * 180)}°`, v => { const val = -0.25 + v * 0.5; if (hasCut) skybox.setOverlayY(val); if (S.monolith) skydome.set('monolithY', val); drawMixScreen(); }]
+      : ['TILE SIZE', (S.tileScale - 0.8) / 5.2, `${S.tileScale.toFixed(1)}m`, v => { skydome.set('tileScale', 0.8 + v * 5.2); drawMixScreen(); }],
+    [P ? 'TURN' : 'DOME TURN', settings.skyTurn / 359, `${settings.skyTurn}°`, v => setSkyTurn(v * 359)],
+    [P ? 'EV' : 'EXPOSURE', (dome.ev + 3) / 4, `${dome.ev > 0 ? '+' : ''}${dome.ev.toFixed(2)}`, v => setDomeEv(-3 + v * 4)],
+  ];
+  const cols = P ? 1 : 2, sw = (rw - (cols - 1) * 8) / cols;
+  sliders.forEach(([l, v, txt, set], i) => {
+    const cx = rx + (i % cols) * (sw + 8), cy = curY + Math.floor(i / cols) * (sh + 6);
+    if (l === 'HAZE' && S.world === 'solstice') {
+      // Split HAZE slot in half: HAZE on the left, SUN/MOON SIZE on the right
+      const hw = (sw - 6) / 2, bs = S.bodySize || 1.0;
+      tSlider(g, cx, cy, hw, sh, 'HAZE', v, txt, set, false, 52);
+      tSlider(g, cx + hw + 6, cy, hw, sh, 'SUN/MOON', (bs - 0.4) / 2.6, `${bs.toFixed(1)}×`, nv => { skydome.set('bodySize', 0.4 + nv * 2.6); drawMixScreen(); }, false, 72);
+    } else {
+      tSlider(g, cx, cy, sw, sh, l, v, txt, set, false, 96);
+    }
+  });
+
+  // Footer hint
+  const fy = curY + Math.ceil(sliders.length / cols) * (sh + 6) + 4;
+  if (fy + 16 < H) {
+    g.fillStyle = '#7e8aa0'; g.font = '500 13px system-ui'; g.textAlign = 'left';
+    fitText2(g, 'PANO/IMAGES → CUTOUT layers an alpha-sky pano over any live SkyDome; IMAGES → GROUND warps a floor.', rx + 2, fy + 10, rw - 4);
+  }
 }
 // #379 VISUALS > FX: FLOAT balls (the DJ drops them on gear in the headset; here the list with each one's float amount) and WATER
 let dvSecQ = null, dvSecT = 0;   // #710 the PER SCENE slider while it is dragged
@@ -6365,8 +7075,26 @@ function mixScreenGrabAt(uv) {   // #630 the trigger pulled while touching: grab
 function mixScreenRelease() { const d = screenDrag; screenHold = null; screenDrag = null; if (d && d.release) { d.release(); drawMixScreen(); } }   // #607 detented knobs step on a tap's release
 function scrUvPx(uv) { const c = scr().canvas; return [(scrDir === 'px' ? 1 - uv.y : scrDir === 'nx' ? uv.y : uv.x) * (c.lw || c.width), (scrDir === 'px' ? 1 - uv.x : scrDir === 'nx' ? uv.x : 1 - uv.y) * (c.lh || c.height)]; }
 function mixScreenDrag(uv) {   // #422 finger still on the screen (XR) / mouse held (desktop): a grabbed slider follows it
-  if (!screenDrag || !uv || screenDrag.btn) return; const [px, py] = scrUvPx(uv);   // #633 a held button keeps its 0.6 s long press
+  if (!screenDrag || !uv || screenDrag.btn || screenDrag.stick) return; const [px, py] = scrUvPx(uv);   // #835 once the thumbstick moved it, the tip no longer drags it   // #633 a held button keeps its 0.6 s long press
   screenHold = null; screenDrag.act(px, py); drawMixScreen();
+}
+// #835 a slider held with the trigger: the same controller's thumbstick left / right nudges it slowly. Sliders with
+// few steps move one step per push (hold = repeat); fine ones glide (deeper push = faster, full push ~8 % a second).
+function mixScreenNudge(ax, dt) {
+  const d = screenDrag; if (!d || !d.nset) return false;
+  const a = Math.abs(ax), before = d.nv;
+  if (d.nstep && d.nstep >= 0.02) {
+    const dir = ax > 0.6 ? 1 : ax < -0.6 ? -1 : 0;
+    if (!dir) { d.nArm = true; return false; }
+    d.nT = (d.nT || 0) - dt;
+    if (d.nArm || d.nT <= 0) { d.nv = clamp(d.nv + dir * d.nstep, 0, 1); d.nT = d.nArm ? 0.4 : 0.14; d.nArm = false; }
+  } else {
+    if (a < 0.15) return false;
+    d.nv = clamp(d.nv + Math.sign(ax) * ((a - 0.15) / 0.85) ** 2 * 0.08 * dt, 0, 1);
+  }
+  d.stick = true;
+  if (d.nv === before) return false;
+  d.nset(d.nv); drawMixScreen(); return true;
 }
 function mixScreenLong(px, py) {
   if (toolsPage) { const b = VP_HIT.find(h => h.long && px >= h.x && px <= h.x + h.w && py >= h.y && py <= h.y + h.h); if (b) b.long(); return; }   // #404 tablet buttons with a long press (the GOPRO buttons: reset)
@@ -6424,9 +7152,10 @@ function drawDeckPanel(g, d, x0, y0, w, h, P) {
   fitText2(g, t ? `${deckVid[d.i].v ? 'VV  ·  ' : ''}${t.artist}${d.side ? '  ·  side ' + d.side : ''}${t.split ? '  ·  split' : ''}` : '', x0 + 12, 90 + dy, w - 24);
   const st = engine.state.decks[d.i];
   const rd = readout(d, st);
-  g.fillStyle = '#fff'; g.font = '700 25px system-ui'; g.fillText(rd.big, x0 + 12, 148 + dy);   // #643 smaller
-  g.fillStyle = '#8c96a8'; g.font = '500 17px system-ui'; fitText2(g, rd.label, x0 + 14, 172 + dy, w * 0.62);
-  MS_HIT[d.i] = { x: x0 + 6, y: 100 + dy, w: w * 0.62, h: 84 };
+  const ears = !!settings.earsOnly;   // #829 EARS ONLY: no BPM, pitch % or beat dots (the strobe dots and your ears, as on real decks)
+  g.fillStyle = ears ? '#56627a' : '#fff'; g.font = '700 25px system-ui'; g.fillText(ears ? 'EARS' : rd.big, x0 + 12, 148 + dy);   // #643 smaller
+  g.fillStyle = '#8c96a8'; g.font = '500 17px system-ui'; fitText2(g, ears ? 'EARS ONLY' : rd.label, x0 + 14, 172 + dy, w * 0.62);
+  MS_HIT[d.i] = ears ? null : { x: x0 + 6, y: 100 + dy, w: w * 0.62, h: 84 };
   // #319 (owner): the +/- readout is the platter's live speed, so a spindle twist or a rim nudge shows as it happens
   // (eased ~150 ms like a real speed display; within 0.015 % of the fader it reads the fader, so it doesn't flicker)
   let pl = d.pitch;
@@ -6434,7 +7163,7 @@ function drawDeckPanel(g, d, x0, y0, w, h, P) {
   d.pDisp = d.pDisp == null ? pl : d.pDisp + (pl - d.pDisp) * 0.35;
   const shown = Math.abs(d.pDisp - d.pitch) < 0.00015 ? d.pitch : d.pDisp;
   g.textAlign = 'right'; g.fillStyle = Math.abs(shown) < 0.0005 ? '#40ff70' : '#f2b640'; g.font = '600 24px system-ui';
-  g.fillText(`${shown >= 0 ? '+' : ''}${(shown * 100).toFixed(2)}%`, x0 + w - 12, 128 + dy);
+  if (!ears) g.fillText(`${shown >= 0 ? '+' : ''}${(shown * 100).toFixed(2)}%`, x0 + w - 12, 128 + dy);   // #829
   g.fillStyle = '#8c96a8'; g.font = '500 17px system-ui'; g.fillText(d.speed > 1.1 ? '45 RPM' : '33 RPM', x0 + w - 12, 152 + dy);
   if (d.loaded) {
     const pos = engine.pos(d.i), rem = Math.max(0, d.duration - pos);
@@ -6443,7 +7172,7 @@ function drawDeckPanel(g, d, x0, y0, w, h, P) {
     // #165 (owner): no progress bar; the grooves on the record show where you are
     // beat phase dots
     const beatInBar = ledBeat(d);   // #117: grey until beat 1 and a BPM exist
-    for (let k = 0; k < 4; k++) { g.fillStyle = k === beatInBar ? '#39a8ff' : '#26324a'; g.fillRect(x0 + 12 + k * 30, DOTS, 24, 10); }
+    if (!ears) for (let k = 0; k < 4; k++) { g.fillStyle = k === beatInBar ? '#39a8ff' : '#26324a'; g.fillRect(x0 + 12 + k * 30, DOTS, 24, 10); }   // #829
     // #768 phase meter removed (owner: distracting); it was display only and never moved a record
     if (t && tapEntry(t)) {   // sidecar save state for this track (portrait: its own line, the panel is narrower)
       const tx = { saved: 'taps saved', saving: 'saving…', retry: 'not saved: retrying', static: 'saved on this device', local: 'saved on this device' }[taps.status] || '';
@@ -6471,6 +7200,26 @@ let pickItems = [], pickPg = 0;   // toolsPage is declared with videoPage (drawM
 const maker = { kind: 'blank', song: null, video: null, image: null, name: '', busy: false, msg: '', msgOk: true, size: 12, art: null, artLabelBmp: null };   // #393 art: { rel, front, label, back } blobs from FETCH ART   // #261 size: 12 or 7 (inches)
 // #225 the Record Maker's answers show on the tablet (toast() is a desktop-only overlay, invisible in the headset)
 let makerMsgT = 0;
+async function writeSongBpm(txt) {   // #925 BPM from the RECORD MAKER into the song file's own ID3 (TBPM): headset copy in OPFS, PC file through the test server
+  const sg = maker.song, v = parseFloat(String(txt || '').replace(',', '.'));
+  if (!sg) return;
+  if (!(v >= 40 && v <= 250)) { makerSay('BPM must be between 40 and 250', false, 4000); drawMixScreen(); return; }
+  makerSay('WRITING BPM ' + bpmText(v) + '…', true, 20000); drawMixScreen();
+  try {
+    if (sg.opfs) { const f = await store.readFile(sg.opfs); await store.writeFile(sg.opfs, writeID3Bpm(await f.arrayBuffer(), v)); }
+    else if (sg.url) {
+      const u = new URL(sg.url, location.href);
+      const r = await fetch(u.origin + '/vire/api/id3bpm', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path: u.pathname, bpm: v }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok || !j.ok) throw new Error(j.error || (r.status === 404 ? 'this server cannot write tags (use the test server, localhost:8100)' : 'server error ' + r.status));
+    } else throw new Error('no file for this song');
+    const rec = sg.rec, mine = t => t && ((sg.opfs && t.opfs === sg.opfs) || (sg.url && t.url === sg.url));
+    for (const t of rec ? [rec.sides.A, rec.sides.B] : []) if (mine(t)) { if (t.bpmSrc !== 'id3') t.rbBpm = t.bpm; t.bpm = v; t.bpmSrc = 'id3'; }
+    sg.bpm = v;
+    makerSay('✓ BPM ' + bpmText(v) + ' written into "' + cleanText(sg.title, 28) + '"', true, 5000);
+  } catch (e) { makerSay('BPM not written: ' + (e && e.message || e), false, 7000); }
+  drawMixScreen();
+}
 function makerSay(text, ok, ms = 5000) {
   maker.msg = text; maker.msgOk = ok; toast(text, ms);
   clearTimeout(makerMsgT); makerMsgT = setTimeout(() => { maker.msg = ''; if (toolsPage === 'maker') drawMixScreen(); }, ms);
@@ -6527,28 +7276,82 @@ async function loadPick(folder) { pickItems = (await media.list(folder)).map(i =
 function openKbd(title, text, emoji, max, done, back) { Object.assign(kbd, { title, text: text || '', emoji, max, done, back }); setTools('kbd'); }
 // #387 the Meta system keyboard (with voice dictation) for the tablet KEYBOARD page: a real <input> focused from a user gesture,
 // like the crate search. Its text is mirrored into kbd.text; Enter in it = ENTER on the page.
-let sysKbPending = false;
+let sysKbPending = false, sysKbPendingT = 0;
+let sysKbTarget = 'kbd';   // #870b 'kbd' (tablet KEYBOARD page) | 'chat' (popout 3D Twitch ChatPanel board)
 const sysKbInput = document.createElement('input');
 Object.assign(sysKbInput, { type: 'text', autocomplete: 'off', spellcheck: false, enterKeyHint: 'done' });
 sysKbInput.id = 'tabletText';
 sysKbInput.style.cssText = 'position:fixed;left:50%;top:52px;transform:translateX(-50%);width:min(460px,76vw);padding:8px 12px;font:500 15px system-ui,sans-serif;border-radius:8px;border:1px solid #4aa8f0;background:#141925;color:#e6e9ec;z-index:50;opacity:0;pointer-events:none';
 document.body.appendChild(sysKbInput);
 sysKbInput.addEventListener('focus', () => { sysKbInput.style.opacity = 1; sysKbInput.style.pointerEvents = 'auto'; });
-sysKbInput.addEventListener('blur', () => { sysKbInput.style.opacity = 0; sysKbInput.style.pointerEvents = 'none'; sysKbPending = false; });
-sysKbInput.addEventListener('input', () => { if (toolsPage !== 'kbd') return; kbd.text = [...sysKbInput.value].slice(0, kbd.max).join(''); drawMixScreen(); });
+sysKbInput.addEventListener('blur', () => { sysKbInput.style.opacity = 0; sysKbInput.style.pointerEvents = 'none'; sysKbPending = false; if (sysKbTarget === 'say') sayMicBack(); });
+sysKbInput.addEventListener('focus', () => { if (sysKbTarget === 'say') sayMicOff(); });   // #884 dictation never reaches the master
+sysKbInput.addEventListener('input', () => {
+  if (sysKbTarget === 'say') { if (vjdude) vjdude.setDraft([...sysKbInput.value].slice(0, 120).join('')); return; }   // #884 the draft card
+  if (sysKbTarget === 'chat') {
+    chatDraft = [...sysKbInput.value].slice(0, 240).join('');
+    if (chatPanel && chatPanel.on && chat) chatPanel.draw(chat, chatRedraw, chatDraft);
+    return;
+  }
+  if (toolsPage !== 'kbd') return;
+  kbd.text = [...sysKbInput.value].slice(0, kbd.max).join('');
+  drawMixScreen();
+});
 sysKbInput.addEventListener('keydown', e => {
   e.stopPropagation();
-  if (e.key === 'Enter') { sysKbInput.blur(); if (toolsPage === 'kbd') kbdKey('ENTER'); }
+  if (e.key === 'Enter') {
+    sysKbInput.blur();
+    if (sysKbTarget === 'say') { /* #884 the green tick on the draft card sends it */ }
+    else if (sysKbTarget === 'chat') {
+      chatDraft = [...sysKbInput.value].slice(0, 240).join('').trim();
+      if (chatPanel && chatPanel.on && chat) chatPanel.draw(chat, chatRedraw, chatDraft);
+    } else if (toolsPage === 'kbd') kbdKey('ENTER');
+  }
   if (e.key === 'Escape') sysKbInput.blur();
 });
 function openSysKb() {
-  sysKbInput.maxLength = kbd.max || 200; sysKbInput.value = kbd.text || '';
+  if (sysKbTarget === 'say') { sysKbInput.maxLength = 120; sysKbInput.value = vjdude ? vjdude.draft : ''; }
+  else if (sysKbTarget === 'chat') { sysKbInput.maxLength = 240; sysKbInput.value = chatDraft || ''; }
+  else { sysKbInput.maxLength = kbd.max || 200; sysKbInput.value = kbd.text || ''; }
   try { sysKbInput.focus({ preventScroll: true }); sysKbInput.setSelectionRange(sysKbInput.value.length, sysKbInput.value.length); } catch (e) {}
   return document.activeElement === sysKbInput;
 }
-function sysKbTap() {   // the tablet button: try now (works with a trigger tap); a fingertip poke is not always a gesture, so keep it armed for the next trigger / pinch
+function sysKbTap(target) {   // the button: try now (works with a trigger tap); a fingertip poke is not always a gesture, so keep it armed for the next trigger / pinch
+  if (target) sysKbTarget = target;
   if (openSysKb()) { sysKbPending = false; return; }
-  sysKbPending = true; toast('Pull the trigger or pinch anywhere to open the headset keyboard', 3500);
+  sysKbPending = true; sysKbPendingT = performance.now(); toast('Pull the trigger or pinch anywhere to open the headset keyboard', 3500);
+}
+// #884 SAY: the dude's draft. Opened by holding the right GRIP in empty air and letting go (xr.js), or by tapping the draft text.
+// While the field is open the DJ's MIC is taken off the master, so the dictation never reaches the PA or the stream.
+let sayMic = null;
+let vjdudeTapT = 0;
+function vjdudeTap() {
+  if (!vjdude) return; const now = performance.now();
+  if (now - vjdudeTapT < 700) { vjdudeTapT = 0; vjdude.reset(); toast('DirroVJdude back at his start spot', 1500); drawMixScreen(); return; }
+  vjdudeTapT = now; vjdude.setOn(!vjdude.on); drawMixScreen();
+}
+function sayMicOff() { if (sayMic == null) { sayMic = micOn; if (micOn) engine.setMicOn(false); } if (vjdude) vjdude.setDictating(true); }
+function sayMicBack() { if (sayMic != null) { if (sayMic && micOn) engine.setMicOn(true); sayMic = null; } if (vjdude) vjdude.setDictating(false); }
+function sayOpen() {
+  if (!vjdude) return false;
+  if (!vjdude.on) vjdude.setOn(true);
+  vjdude.setDraft(vjdude.draft); sysKbTap('say'); return true;
+}
+let sayRun = null;   // { prev: { on, text }, until }
+function vjSaySend(raw) {
+  const t = cleanText(raw, 120); if (!t.trim()) { toast('Nothing the scroller can show', 1500); return; }
+  vjdude.setStatus('TYPING');
+  vjdude.type(t).then(() => {
+    if (!sayRun) sayRun = { prev: { on: scroller.on, text: scroller.text } };
+    sayRun.until = performance.now() + 30000; sayRun.text = t;
+    scroller.start(t); vjdude.setStatus('ON THE SCROLLER'); toast('DirroVJdude: on the scroller for 30 s', 1500);
+  });
+}
+function stepSay() {   // after 30 s the scroller goes back to what it was showing
+  if (!sayRun || performance.now() < sayRun.until) return;
+  const r = sayRun; sayRun = null;
+  if (scroller.text === r.text) { if (r.prev.on && r.prev.text) scroller.start(r.prev.text); else scroller.stop(); }
+  if (vjdude) vjdude.setStatus('');
 }
 function kbdKey(k) {
   const n = [...kbd.text].length;
@@ -6848,11 +7651,12 @@ async function pressBytes(track) {
 const FEEL_DEF = {
   fric: { label: 'PLATTER FRICTION', lo: 25, hi: 300, v: 100, unit: '%' },   // slipmat friction against the platter (stick / slip)
   scr: { label: 'SCRATCH & DRAG', lo: 25, hi: 150, v: 100, unit: '%' },      // record turn per hand turn (100 % = 1:1, a real record)
-  smooth: { label: 'HAND SMOOTHING', lo: 0, hi: 100, v: 85, unit: '%' },     // tracking-noise filter on the hand on the record
-  even: { label: 'RADIUS EVEN-OUT', lo: 0, hi: 100, v: 100, unit: '%' },     // #424 any touch radius moves the record like the outer music area
+  smooth: { label: 'HAND SMOOTHING', lo: 0, hi: 100, v: 0, unit: '%' },      // tracking-noise filter on the hand on the record (default 0%)
+  even: { label: 'RADIUS EVEN-OUT', lo: 0, hi: 100, v: 0, unit: '%' },     // #424 any touch radius moves the record like the outer music area (default 0% = true 1:1 polar angle)
   spin: { label: 'SPINDLE TWIST', lo: 25, hi: 300, v: 100, unit: '%' },      // pinch on the spindle: torque passed to the platter
   nudge: { label: 'NUDGE AMOUNT', lo: 25, hi: 300, v: 100, unit: '%' },      // finger on the platter rim: drag / push strength
   grv: { label: 'RECORD GROOVES', lo: 0, hi: 300, v: 100, unit: '%' },       // #455 ring contrast + sheen on the vinyl (looks only, no physics)
+  rel: { label: 'RELEASE TIMING', lo: 0, hi: 200, v: -1, unit: 'ms' },       // #829 latency made up when letting go of a held record (-1 = AUTO estimate until calibrated)
 };
 const FEEL = Object.fromEntries(Object.entries(FEEL_DEF).map(([k, r]) => [k, r.v]));
 // #605 MIXER FEEL (DJ TOOLS > MIXER FEEL): knob friction for the controllers / hands (xr.js knob turn); KNOB TWIST is PINCH FIT's kt
@@ -6861,6 +7665,48 @@ const MIXFEEL = Object.fromEntries(Object.entries(MIXFEEL_DEF).map(([k, r]) => [
 try { Object.assign(MIXFEEL, JSON.parse(localStorage.getItem('vire.mixfeel') || '{}')); } catch (e) {}
 function setMixFeel(k, v) { MIXFEEL[k] = v; try { localStorage.setItem('vire.mixfeel', JSON.stringify(MIXFEEL)); } catch (e) {} }
 try { Object.assign(FEEL, JSON.parse(localStorage.getItem('vire.feel') || '{}')); } catch (e) {}
+// #829 RELEASE TIMING: the delay between the beat the DJ hears and his release reaching the deck. AUTO = the audio
+// output delay the browser reports + ~20 ms of hand pipeline; CALIBRATE (tap the trigger with clicks) measures the lot.
+function relAuto() { const c = engine && engine.ctx; return Math.round(((c && c.outputLatency) || 0) * 1000 + ((c && c.baseLatency) || 0) * 1000 + 20); }
+function relTimingMs() { return FEEL.rel >= 0 ? FEEL.rel : Math.min(200, relAuto()); }
+const relCal = { on: false, taps: [], clicks: [], next: 0, timer: 0, stopT: 0, msg: '', msgT: 0 };
+function relCalClick(t) {
+  const c = engine.ctx, o = c.createOscillator(), gn = c.createGain();
+  o.frequency.value = 1600; gn.gain.setValueAtTime(0, t); gn.gain.linearRampToValueAtTime(0.45, t + 0.002); gn.gain.exponentialRampToValueAtTime(0.001, t + 0.04);
+  o.connect(gn); gn.connect(c.destination); o.start(t); o.stop(t + 0.05);
+}
+function relCalSched() { const c = engine.ctx; while (relCal.next < c.currentTime + 0.25) { relCalClick(relCal.next); relCal.clicks.push(relCal.next); relCal.next += 0.5; } }
+function relCalStart() {
+  const c = engine && engine.ctx; if (!c) { toast('Start the audio first (open a record)', 2500); return; }
+  if (c.state === 'suspended') c.resume();
+  Object.assign(relCal, { on: true, taps: [], clicks: [], next: c.currentTime + 0.8, msg: '' });
+  relCal.timer = setInterval(relCalSched, 50); relCalSched(); relCal.stopT = setTimeout(() => relCalEnd(false), 30000); drawMixScreen();
+}
+function relCalTap() {   // a trigger press (XR, from xr.js) or a press on the button (desktop); stamped like a record release
+  if (!relCal.on) return false;
+  const ts = (renderer.xr.isPresenting && frameT ? frameT : performance.now()) / 1000;
+  relCal.taps.push({ ts, now: engine.ctx.currentTime });
+  if (relCal.taps.length >= 20) relCalEnd(true); else drawMixScreen();
+  return true;
+}
+function relCalEnd(done) {
+  clearInterval(relCal.timer); clearTimeout(relCal.stopT); relCal.on = false;
+  if (done) {
+    const off = Math.min(...relCal.taps.map(p => p.now - p.ts)), errs = [];
+    relCal.taps.slice(4).forEach(p => {   // the first four taps are finding the beat
+      const eff = p.ts + off + 0.008; let best = null;
+      for (const c of relCal.clicks) { const e = eff - c; if (best == null || Math.abs(e) < Math.abs(best)) best = e; }
+      if (best != null && Math.abs(best) < 0.25) errs.push(best);
+    });
+    errs.sort((a, b) => a - b);
+    if (errs.length >= 8) {
+      const med = errs[errs.length >> 1], spr = errs[Math.floor(errs.length * 0.75)] - errs[Math.floor(errs.length * 0.25)];
+      setFeel('rel', Math.max(0, Math.min(200, Math.round(med * 1000))));
+      relCal.msg = `RELEASE TIMING ${FEEL.rel} ms (spread ${Math.round(spr * 1000)} ms)`;
+    } else relCal.msg = 'Calibration: not enough taps on the clicks, try again';
+  } else relCal.msg = relCal.taps.length ? 'Calibration stopped' : '';
+  relCal.msgT = performance.now(); drawMixScreen();
+}
 setGrooveK((FEEL.grv != null ? FEEL.grv : 100) / 100);   // #455
 function setFeel(k, v) { FEEL[k] = v; try { localStorage.setItem('vire.feel', JSON.stringify(FEEL)); } catch (e) {} if (k === 'grv') setGrooveK(v / 100); if (k !== 'scr' && k !== 'smooth' && k !== 'even' && k !== 'grv') sendPhysics(); }
 // #422 PINCH FIT sliders: key -> range, default (must match xr.js PF)
@@ -6872,7 +7718,7 @@ const PINCH_FIT_DEF = {
 };
 // #513 the TV's address, from where this page runs (cabin.dirrodj.club/ = the cly3dj-dev folder on Cloudflare; github.io/cly3dj/ ...); no 'https://'
 const venueUrl = () => new URL('venue.html', location.href).href.replace(/[?#].*$/, '').replace(/^https?:\/\//, '');
-const TOOLS_NAME = { balls: 'BOUNCE BALLS', desk: 'VJ DESK', dverse: 'DIRROVERSE', acid: 'ACID', mixfeel: 'MIXER FEEL', card: 'CARD', retro: 'RETRO-SCENE', vdancer: 'VECTOR-DANCER', wall: 'VISUALS', dirro: 'DIRROGRAM', holosms: 'HOLOSMS', handfit: 'HAND FIT', home: 'TOOLS', dj: 'DJ TOOLS', looper: 'LOOPER', vj: 'VJ TOOLS', stream: 'TWITCH', maker: 'MAKER', art: 'FETCH ART', pcam: 'WEBCAM', portals: 'PORTALS', rooms: 'ROOMS', night: 'NIGHT LOOK', pgrade: 'FRAME LOOK', tv: 'DIRROTV', studio: 'DIRROVJ', studiokey: 'DIRROVJ KEY', perfcap: 'PERFCAP', laser: 'LASER', props: 'MOVIE PROPS' };   // #363 up-button names; #376 / #530 / Gemini_acid
+const TOOLS_NAME = { balls: 'BOUNCE BALLS', desk: 'VJ DESK', dverse: 'DIRROVERSE', acid: 'ACID', mixfeel: 'MIXER FEEL', card: 'CARD', retro: 'RETRO-SCENE', vdancer: 'VECTOR-DANCER', wall: 'VISUALS', dirro: 'DIRROGRAM', holosms: 'HOLOSMS', handfit: 'HAND FIT', home: 'TOOLS', dj: 'DJ TOOLS', looper: 'LOOPER', vj: 'VJ TOOLS', stream: 'TWITCH', maker: 'MAKER', art: 'FETCH ART', pcam: 'WEBCAM', portals: 'PORTALS', rooms: 'ROOMS', night: 'NIGHT LOOK', pgrade: 'FRAME LOOK', tv: 'DIRROTV', studio: 'DIRROVJ', studiokey: 'DIRROVJ KEY', perfcap: 'PERFCAP', laser: 'LASER', props: 'MOVIE PROPS', cine: 'CINEMATICS', panolist: 'PANO LIST' };   // #363 up-button names; #376 / #530 / Gemini_acid
 // #470 LOOPER page (DJ TOOLS > LOOPER, or LOOP on the mixer page) and LOOP BANKS page
 const LOOP_COL = { empty: ['#2a3140', '#8c96a8'], rec: ['#c8202c', '#fff'], play: ['#1f9a4a', '#fff'], stop: ['#d08a10', '#111'] };
 function loopStateLabel() {
@@ -7148,6 +7994,128 @@ function onGreen(label) { return typeof label === 'string' && /(:\s*ON\b|\sON$|^
 function selFill(label) { return /TAP AGAIN|DELETE|FORGET|END STREAM|TAKES OVER|● REC/.test(String(label || '')) ? '#c8202c' : '#1f9d55'; }   // #700 owner: every selected / on button is green; only confirm-again and destructive presses stay red
 let holoLibCache = null;   // #671
 let propsClearT = 0, mpTab = 'props', mpSurfName = '', surfDelT = 0;
+function drawCinePage(T) {
+  const { g, W, H, P, L, R, btn, head, note } = T;
+  const y0 = head('CYBERCINEMATICS', 'setup');
+  if (!cine) { note('CyberCinematics runs on the headset / desktop app.', y0 + 14); return; }
+  const S = cine.S, cc = P ? 1 : 2, cg = 6, cw = (R - L - cg * (cc - 1)) / cc;
+  let CR = P ? 36 : 33, chh = CR - 3;   // #878 landscape: rows shrink so the last ones (BLEND NEXT, PANO LIST) stay on the screen
+  const cells = [
+    { b: 1, label: streamer && streamer.shres === 1280 ? 'SHOWTIME! LAYER: 1280 x 720' : 'SHOWTIME! LAYER: 960 x 540', on: !!(streamer && streamer.shres === 1280), dim: !streamer, act: () => { streamer.setShres(streamer.shres === 1280 ? 960 : 1280); toast(streamer.shres === 1280 ? 'SHOWTIME! drawn at 1280 x 720: sharper, about 1.8x the pixels. Watch the FPS readout.' : 'SHOWTIME! drawn at 960 x 540 (lighter).', 3500); drawMixScreen(); } },   // #913
+    { b: 1, label: `BLACK PRO-MIST: ${S.mist.toUpperCase()}`, on: S.mist !== 'off', act: () => { cine.cycleMist(); drawMixScreen(); } },
+    { s: 1, label: 'CGI EDGE SOFTEN', v: clamp(S.soften / 1.5, 0, 1), txt: S.soften.toFixed(2) + ' px', set: v => { cine.set('soften', +(v * 1.5).toFixed(2)); } },
+    { s: 1, label: 'FILM / SENSOR GRAIN', v: clamp(S.grain / 0.04, 0, 1), txt: (S.grain * 100).toFixed(1) + '%', set: v => { cine.set('grain', +(v * 0.04).toFixed(4)); } },
+    { b: 1, label: S.ca ? 'CORNER CA: ON' : 'CORNER CA: OFF', on: S.ca, act: () => { cine.set('ca', !S.ca); drawMixScreen(); } },
+    { b: 1, label: `GOPRO 1 DoF: ${cine.dofFor(1).toUpperCase()}`, on: cine.dofFor(1) !== 'off', act: () => { cine.cycleDof(1); drawMixScreen(); } },
+    { b: 1, label: `GOPRO 2 DoF: ${cine.dofFor(2).toUpperCase()}`, on: cine.dofFor(2) !== 'off', act: () => { cine.cycleDof(2); drawMixScreen(); } },
+    { b: 1, label: S.hcBokeh ? 'HCAM BG BOKEH: ON' : 'HCAM BG BOKEH: OFF', on: S.hcBokeh, act: () => { cine.set('hcBokeh', !S.hcBokeh); drawMixScreen(); } },
+    { b: 1, label: `BOOTH MOTES: ${S.motes.toUpperCase()}`, on: S.motes !== 'off', act: () => { cine.cycleMotes(); drawMixScreen(); } },
+    { s: 1, label: 'MOTE DENSITY', v: clamp(S.moteDensity, 0, 1), txt: Math.round(S.moteDensity * 100) + '%', set: v => { cine.set('moteDensity', +v.toFixed(2)); } },
+    { b: 1, label: S.haze ? 'BOOTH HAZE BOOST: ON' : 'BOOTH HAZE BOOST: OFF', on: S.haze, act: () => { cine.set('haze', !S.haze); drawMixScreen(); } },
+    { split: 1, label: vinylWarpOn ? 'WARP FX: ON' : 'WARP FX: OFF', on: vinylWarpOn, act: () => { setVinylWarpOn(!vinylWarpOn); toast(vinylWarpOn ? `VINYL WARP FX ON (level ${vinylWarpLvl}/10)` : 'VINYL WARP FX OFF', 2000); drawMixScreen(); },
+      sLabel: 'WARP', v: (vinylWarpLvl - 1) / 9, txt: `${vinylWarpLvl}/10`, set: v => { setVinylWarpLvl(1 + v * 9); } },   // #935/#937 half-width toggle + 1..10 slider
+    { b: 1, label: S.panoRot ? `PANO DRIFT: ${S.panoRot}B (${S.panoRot * 4}b)` : 'PANO DRIFT: OFF', on: S.panoRot > 0, act: () => { const i = PANO_ROTS.indexOf(S.panoRot); cine.set('panoRot', PANO_ROTS[(i + 1) % PANO_ROTS.length]); drawMixScreen(); } },
+    { b: 1, label: `32-BAR GRADE: ${S.panoGrade.toUpperCase()}`, on: S.panoGrade !== 'off', act: () => { const i = PANO_GRADES.indexOf(S.panoGrade); cine.set('panoGrade', PANO_GRADES[(i + 1) % PANO_GRADES.length]); drawMixScreen(); } },
+    { b: 1, label: S.panoBreathe ? '8-BAR BREATHE: ON' : '8-BAR BREATHE: OFF', on: S.panoBreathe, act: () => { cine.set('panoBreathe', !S.panoBreathe); drawMixScreen(); } },
+    { b: 1, label: `PANO AUTO: ${S.panoAuto.toUpperCase()}`, on: S.panoAuto !== 'off', act: () => { cine.cyclePanoAuto(); drawMixScreen(); } },
+    { b: 1, label: cine.panoBlending ? 'BLENDING…' : `BLEND NEXT → (${cine.panoList.length})`, on: cine.panoBlending, act: () => { blendNextPano(); }, dim: !cine.panoList.length },
+    { b: 1, label: `PANO LIST (${cine.panoList.length}) ▸`, on: cine.panoList.length > 0, act: () => setTools('panolist') },
+  ];
+  if (!P) { CR = Math.min(33, Math.floor((H - y0 - 6) / Math.ceil(cells.length / cc))); chh = CR - 3; }
+  cells.forEach((c, i) => {
+    const x = L + (i % cc) * (cw + cg), y = y0 + 4 + Math.floor(i / cc) * CR;
+    if (c.split) {
+      const hw = (cw - 6) / 2;
+      btn(x, y, hw, chh, c.label, c.on, c.act, false, P ? 14 : 12);
+      tSlider(g, x + hw + 6, y, hw, chh, c.sLabel, c.v, c.txt, c.set);
+    } else if (c.s) tSlider(g, x, y, cw, chh, c.label, c.v, c.txt, c.set);
+    else btn(x, y, cw, chh, c.label, c.on, c.dim ? null : c.act, !!c.dim, P ? 15 : 13);
+  });
+  if (P) note('Freeze-Frame Handover holds Video A\'s last frame, frees its decoder, then blends live Video B in (max 1 decoder on Quest 3). Add panos in VISUALS > PANO > + PANO LIST.', y0 + 4 + Math.ceil(cells.length / cc) * CR + 10);
+}
+// #914 DUDE PLAYLIST: the cues DirroVJdude follows, one part at a time. A dealt mix is read-only until EDIT THIS MIX copies it
+// into a playlist of your own (bar + action + value); 6 slots on this headset, files on the 2D page.
+const dpl = { s: 0, sel: null, page: 0, slot: 0, armSave: 0, armDel: 0, armClr: 0 };
+function drawDudePlPage(T) {
+  const { g, W, H, P, L, R, btn, head, note } = T, V = vjdude;
+  const y0 = head('DUDE PLAYLIST', 'setup');
+  if (!V) { note('DirroVJdude runs on the headset / desktop app.', y0 + 14); return; }
+  const cu = V.custom, now = performance.now(), sec = DUDE_SECTIONS[dpl.s], barS = 240 / V.bpms[sec];
+  if (dpl.sel && (!cu || !cu.cues.includes(dpl.sel))) dpl.sel = null;
+  const list = cu ? V.plCues(dpl.s).map(c => ({ b: c.b, c, label: V.plCueLabel(c) }))
+    : V.mix.cues.filter(c => Math.floor(c.t / 7200) === dpl.s).map(c => ({ b: Math.round((c.t - dpl.s * 7200) / barS), c: null, label: V.cueLabel(c) }));
+  const nextT = V.next ? V.next.t : -1;
+  const fs = P ? 15 : 13, gap = 4;
+  // part tabs + status
+  const tw = P ? (R - L - 8) / 3 : 100;
+  DUDE_SECTIONS.forEach((k, i) => btn(L + i * (tw + 4), y0, tw, 28, DUDE_SEC_NAME[k], dpl.s === i, () => { dpl.s = i; dpl.page = 0; dpl.sel = null; drawMixScreen(); }, false, fs));
+  g.textAlign = 'left'; g.textBaseline = 'middle'; g.font = '600 14px system-ui';
+  g.fillStyle = cu ? '#ffd65a' : '#8c96a8';
+  const st = (cu ? 'PLAYING: ' + cu.name : "VJDUDE'S MIX · read-only, tap EDIT THIS MIX") + ` · ${V.bpms[sec]} BPM · ${list.length} cues`;
+  if (P) g.fillText(st.slice(0, 44), L + 2, y0 + 44); else g.fillText(st.slice(0, 50), L + 3 * (tw + 4) + 6, y0 + 14);
+  g.textBaseline = 'alphabetic';
+  // cue list
+  const ly = P ? y0 + 58 : y0 + 34, lw = P ? R - L : Math.round((R - L) * 0.5), rh = P ? 30 : 24;
+  const nRows = P ? 10 : Math.max(4, Math.floor((H - ly - 34) / rh)), pages = Math.max(1, Math.ceil(list.length / nRows));
+  if (dpl.sel) { const i = list.findIndex(r => r.c === dpl.sel); if (i >= 0) dpl.page = Math.floor(i / nRows); }
+  dpl.page = Math.min(dpl.page, pages - 1);
+  for (let r = 0; r < nRows; r++) {
+    const it = list[dpl.page * nRows + r]; if (!it) break;
+    const y = ly + r * rh, t = dpl.s * 7200 + it.b * barS, isNext = Math.abs(t - nextT) < 0.01;
+    const lab = `${isNext ? '▶ ' : ''}BAR ${String(Math.floor(it.b) + 1).padStart(4, ' ')}   ${it.label}`;
+    btn(L, y, lw, rh - 3, lab, !!(it.c && it.c === dpl.sel), () => {
+      if (it.c && it.c === dpl.sel) { V.jumpTo(Math.max(0, t - 1.2)); toast(`DirroVJdude jumps to bar ${Math.floor(it.b) + 1}`, 1500); }   // tap the picked cue again = he plays from here
+      else dpl.sel = it.c || null; drawMixScreen(); }, false, P ? 14 : 12);
+  }
+  const py = ly + nRows * rh + 2, pw = P ? (R - L - 8) / 3 : (lw - 8) / 3;
+  btn(L, py, pw, 26, '‹', false, dpl.page > 0 ? () => { dpl.page--; dpl.sel = null; drawMixScreen(); } : null, dpl.page <= 0, 16);
+  g.fillStyle = '#8c96a8'; g.font = '600 13px system-ui'; g.textAlign = 'center'; g.fillText(`${dpl.page + 1} / ${pages}`, L + pw * 1.5 + 4, py + 18); g.textAlign = 'left';
+  btn(L + 2 * (pw + 4), py, pw, 26, '›', false, dpl.page < pages - 1 ? () => { dpl.page++; dpl.sel = null; drawMixScreen(); } : null, dpl.page >= pages - 1, 16);
+  // edit + playlist buttons
+  const rx = P ? L : L + lw + 8, rw = R - rx, by0 = P ? py + 36 : ly, bh = P ? 40 : 28, row = i => by0 + i * (bh + gap);
+  const c = dpl.sel, can = !!(cu && c);
+  [-4, -1, 1, 4].forEach((d, i) => { const w = (rw - gap * 3) / 4; btn(rx + i * (w + gap), row(0), w, bh, (d > 0 ? '+' : '−') + Math.abs(d) + ' BAR', false, can ? () => { V.plMove(c, d); drawMixScreen(); } : null, !can, fs); });
+  { const w = (rw - gap) / 2;
+    btn(rx, row(1), w, bh, can ? 'ACTION ⟳' : 'ACTION', false, can ? () => { V.plAct(c, 1); drawMixScreen(); } : null, !can, fs);
+    btn(rx + w + gap, row(1), w, bh, can ? 'VALUE ⟳' : 'VALUE', false, can && V.acts[c.a] && c.v !== undefined ? () => { V.plVal(c, 1); drawMixScreen(); } : null, !(can && c.v !== undefined), fs);
+    const delArm = now - dpl.armDel < 3000;
+    btn(rx, row(2), w, bh, delArm ? 'TAP: DELETE' : 'DELETE', delArm, can ? () => { if (now - dpl.armDel < 3000) { V.plDel(c); dpl.sel = null; dpl.armDel = 0; } else dpl.armDel = now; drawMixScreen(); } : null, !can, fs);
+    btn(rx + w + gap, row(2), w, bh, '+ ADD CUE', false, cu ? () => { const b0 = c ? c.b + 8 : (list.length ? list[list.length - 1].b + 16 : 16); dpl.sel = V.plAdd(dpl.s, b0); drawMixScreen(); } : null, !cu, fs); }
+  { const w = (rw - gap * 2) / 3, slots = V.slots(), sl = slots[dpl.slot], saveArm = now - dpl.armSave < 3000;
+    btn(rx, row(3), w, bh, `SLOT ${dpl.slot + 1} ⟳`, !!sl, () => { dpl.slot = (dpl.slot + 1) % slots.length; drawMixScreen(); }, false, fs);
+    btn(rx + w + gap, row(3), w, bh, saveArm ? 'TAP: REPLACE' : 'SAVE', saveArm, () => {
+      if (sl && !saveArm) { dpl.armSave = now; drawMixScreen(); return; }
+      dpl.armSave = 0; const ok = V.saveSlot(dpl.slot); toast(ok ? `Saved in slot ${dpl.slot + 1}: ${V.custom.name}` : 'Could not save: storage full', 2500); drawMixScreen(); }, false, fs);
+    btn(rx + 2 * (w + gap), row(3), w, bh, 'LOAD', false, sl ? () => { const n = V.loadSlot(dpl.slot); dpl.sel = null; dpl.page = 0; toast(n ? `DirroVJdude follows "${V.custom.name}" (${n} cues)` : 'That slot has nothing he can play', 2500); drawMixScreen(); } : null, !sl, fs);
+    g.fillStyle = '#8c96a8'; g.font = '500 12px system-ui'; g.textAlign = 'left';
+    const sn = sl ? `slot ${dpl.slot + 1}: ${sl.name}` : `slot ${dpl.slot + 1}: empty`;
+    g.fillText(sn.slice(0, P ? 46 : 52), rx, row(5) + bh + 14);
+  }
+  { const w = (rw - gap) / 2;
+    btn(rx, row(4), w, bh, 'NAME…', false, cu ? () => openKbd('PLAYLIST NAME', cu.name, false, 32, t => V.plRename(t), 'dudepl') : null, !cu, fs);
+    btn(rx + w + gap, row(4), w, bh, 'FILE → DOWNLOADS', false, cu ? () => { if (renderer.xr.isPresenting) { dplFileWant = true; toast('Leave VR: a SAVE PLAYLIST button appears on the page', 3500); } else dplDownload(); } : null, !cu, fs - 1);
+    btn(rx, row(5), rw, bh, cu ? "BACK TO VJDUDE'S MIX" : 'EDIT THIS MIX', !cu, () => { if (cu) { V.useDealt(); toast('DirroVJdude follows his own mix again (your playlist stays in its slot if you saved it)', 3000); } else { V.editStart(); toast('Now a playlist you can change: pick a cue, then move it, change it or delete it', 3500); } dpl.sel = null; drawMixScreen(); }, false, fs); }
+}
+function drawPanoListPage(T) {
+  const { g, W, H, P, L, R, btn, head, note } = T;
+  const y0 = head('PANO LIST', 'cine', cine && cine.panoList.length ? { label: 'CLEAR ALL', on: false, act: () => { cine.clearPanoList(); drawMixScreen(); } } : null);
+  if (!cine || !cine.panoList.length) {
+    note('Your PANO LIST is empty. Open VISUALS > PANO, tap a still or video pano, then tap + PANO LIST to build your CYBERMoonday set arc.', y0 + 18);
+    btn(L, y0 + 82, R - L, 40, 'OPEN VISUALS > PANO ▸', false, () => { setTools(null); videoPage = true; vpFolder = 'Pano'; vpLoad(); drawMixScreen(); }, false, 15);
+    return;
+  }
+  const rh = P ? 40 : 34, maxShow = Math.min(cine.panoList.length, P ? 10 : 7);
+  for (let i = 0; i < maxShow; i++) {
+    const it = cine.panoList[i], y = y0 + 6 + i * (rh + 4);
+    const active = i === cine.panoIdx;
+    const tag = it.folder === 'Video pano' ? 'VID' : 'IMG';
+    btn(L, y, R - L - 46, rh, `${i + 1}. [${tag}] ${it.name}`, active, () => { cine.panoIdx = i; blendToPano(it.folder, it.name); }, false, P ? 14 : 13);
+    btn(R - 42, y, 42, rh, '✕', false, () => { cine.removePano(i); drawMixScreen(); }, false, 14);
+  }
+  const by = y0 + 10 + maxShow * (rh + 4);
+  btn(L, by, (R - L - 8) / 2, 38, `PANO AUTO: ${cine.S.panoAuto.toUpperCase()}`, cine.S.panoAuto !== 'off', () => { cine.cyclePanoAuto(); drawMixScreen(); }, false, 14);
+  btn(L + (R - L - 8) / 2 + 8, by, (R - L - 8) / 2, 38, cine.panoBlending ? 'BLENDING…' : 'BLEND NEXT →', cine.panoBlending, () => blendNextPano(), false, 14);
+}
 function drawPropsPage(T) {
   const { g, W, H, P, L, R, btn, head, note } = T;
   const y0 = head('MOVIE PROPS', 'vj', mprops ? { label: mpTab !== 'props' ? 'PROPS' : 'FOCUS', on: mpTab === 'cam', act: () => { mpTab = mpTab !== 'props' ? 'props' : 'cam'; drawMixScreen(); } } : null);
@@ -7188,8 +8156,42 @@ function drawPropsPage(T) {
     note('Each slot takes a picture (jpg / png). Diffuse = colour, displacement = height (white high), roughness, normal (OpenGL style) and AO are optional. Added from this device; set TILE SIZE to how many metres one picture covers.', y0 + 4 + Math.ceil(cells.length / cc) * CR + 12);
     return;
   }
+  if (mpTab === 'traffic') {   // #861 MOVIE PROPS > SKY TRAFFIC: laser A->B great-circle space-car lanes
+    if (!traffic) { note('Sky Traffic runs on the headset / desktop page.', y0 + 10); return; }
+    const CR = P ? 36 : 31, cc = P ? 1 : 2, cg = 6, cw = (R - L - cg * (cc - 1)) / cc, chh = CR - 3;
+    const Lsel = traffic.lanes[traffic.sel] || null;
+    const armLbl = traffic.armMode === 'A' ? 'AIM START A… (CANCEL)' : traffic.armMode === 'B' ? 'AIM END B… (CANCEL)' : 'LASER LANE (A → B)';
+    const cells = [
+      { b: 1, label: 'DONE: BACK TO PROPS', act: () => { traffic.cancelLaserPlace(); mpTab = 'props'; drawMixScreen(); } },
+      { b: 1, label: traffic.on ? `TRAFFIC: ON (${traffic.lanes.length})` : 'TRAFFIC: OFF', on: traffic.on && (traffic.lanes.length > 0 || traffic.cruiserOn), act: () => { traffic.on = !traffic.on; traffic.group.visible = traffic.on && (traffic.lanes.length > 0 || traffic.cruiserOn); traffic.save(); drawMixScreen(); } },
+      { b: 1, label: armLbl, on: !!traffic.armMode, act: () => {
+        if (traffic.armMode) traffic.cancelLaserPlace();
+        else { traffic.startLaserPlace(); toast('Aim into the sky and pull trigger / click for Start A, then End B.', 4000); }
+        drawMixScreen();
+      } },
+      { b: 1, label: '+ DEMO SKYWAY', act: () => { traffic.addDemoLane(); toast(`Demo skyway lane #${traffic.lanes.length} added`, 2000); drawMixScreen(); } },
+      { b: 1, label: traffic.cruiserOn ? 'OVERHEAD CRUISER: ON' : 'OVERHEAD CRUISER: OFF', on: traffic.cruiserOn, act: () => { traffic.cruiserOn = !traffic.cruiserOn; traffic.group.visible = traffic.on && (traffic.lanes.length > 0 || traffic.cruiserOn); traffic.save(); drawMixScreen(); } },
+    ];
+    if (Lsel) {
+      cells.push(
+        { b: 1, label: `LANE ${traffic.sel + 1}/${traffic.lanes.length} (NEXT)`, act: () => { traffic.sel = (traffic.sel + 1) % traffic.lanes.length; drawMixScreen(); } },
+        { b: 1, label: Lsel.twoWay ? 'FLOW: TWO-WAY' : 'FLOW: ONE-WAY', on: Lsel.twoWay, act: () => { Lsel.twoWay = !Lsel.twoWay; traffic.save(); drawMixScreen(); } },
+        { s: 1, label: 'CARS', v: (Lsel.count - 2) / 28, txt: String(Lsel.count), set: v => { Lsel.count = Math.round(2 + v * 28); traffic.save(); drawMixScreen(); } },
+        { s: 1, label: 'SPEED', v: (Lsel.speed - 0.01) / 0.19, txt: `${Math.round(Lsel.speed * 100)}`, set: v => { Lsel.speed = 0.01 + v * 0.19; traffic.save(); drawMixScreen(); } },
+        { s: 1, label: 'DISTANCE', v: (Lsel.dist - 6) / 18, txt: `${Lsel.dist.toFixed(0)} m`, set: v => { Lsel.dist = 6 + v * 18; traffic.save(); drawMixScreen(); } },
+        { s: 1, label: 'CAR SIZE', v: (Lsel.scale - 0.15) / 1.35, txt: `${Lsel.scale.toFixed(2)}`, set: v => { Lsel.scale = 0.15 + v * 1.35; traffic.save(); drawMixScreen(); } },
+        { b: 1, label: 'DELETE LANE', act: () => { traffic.removeLane(traffic.sel); drawMixScreen(); } },
+        { b: 1, label: 'CLEAR ALL LANES', act: () => { traffic.clearAll(); drawMixScreen(); } },
+      );
+    }
+    cells.forEach((c, i) => { const x = L + (i % cc) * (cw + cg), y = y0 + 4 + Math.floor(i / cc) * CR; if (c.s) tSlider(g, x, y, cw, chh, c.label, c.v, c.txt, c.set); else btn(x, y, cw, chh, c.label, c.on, c.act, c.dim, P ? 15 : 13); });
+    const ny = y0 + 4 + Math.ceil(cells.length / cc) * CR + 10;
+    if (ny + 18 < H) note('Great-circle 3D spinner lanes respect equirectangular dome space, atmospheric haze, and skylight/window portals (2 draw calls total).', ny);
+    return;
+  }
   const NAMES = { puddle: 'PUDDLE', rain: 'RAIN', fog: 'FOG', neon: 'NEON', graffiti: 'GRAFFITI', decal: 'GROUND DECAL', walldecal: 'WALL DECAL', glb: 'GLB', lamp: 'LAMP', plate: 'BACKDROP', crate: 'RECORD CRATE', pumpkin: 'PUMPKIN', holo: 'HOLODANCER' };   // #671
   const spawn = k => {
+    if (k === 'traffic') { mpTab = 'traffic'; drawMixScreen(); return; }
     const o = {};
     if (k === 'pumpkin') { k = 'glb'; o.src = 'halloween_pumpkin.glb'; }
     // #544 GLB + is a new, empty GLB prop and opens the file picker for it (it used to load the first model in the list: the pumpkin since #541)
@@ -7203,7 +8205,7 @@ function drawPropsPage(T) {
     toast(p && p.floor ? (NAMES[k] || 'GROUND') + ' in front of you. Grip the ring on its post to carry it, trigger the cube to size it.' : (NAMES[k] || 'PROP') + ' in front of you. Grip the ring to carry it, trigger the cube to size it (or grip with both hands and stretch).', 4200);
     drawMixScreen();
   };
-  const kinds = [['HOLODANCER +', 'holo'], ['PUDDLE +', 'puddle'], ['RAIN +', 'rain'], ['FOG +', 'fog'], ['GLB +', 'glb'], ['NEON +', 'neon'], ['GRAFFITI +', 'graffiti'], ['GROUND DECAL +', 'decal'], ['WALL DECAL +', 'walldecal'], ['LAMP +', 'lamp'], ['GROUND +', 'ground'], ['BACKDROP +', 'plate'], ['CRATE +', 'crate'], ['ALLEY SCENE', 'alley'], ['ROAD SCENE', 'road']];
+  const kinds = [['HOLODANCER +', 'holo'], ['PUDDLE +', 'puddle'], ['RAIN +', 'rain'], ['FOG +', 'fog'], ['GLB +', 'glb'], ['NEON +', 'neon'], ['GRAFFITI +', 'graffiti'], ['GROUND DECAL +', 'decal'], ['WALL DECAL +', 'walldecal'], ['LAMP +', 'lamp'], ['GROUND +', 'ground'], ['BACKDROP +', 'plate'], ['CRATE +', 'crate'], ['ALLEY SCENE', 'alley'], ['ROAD SCENE', 'road'], ['SKY TRAFFIC', 'traffic']];
   const per = P ? 4 : 8, gap = 6, bw = (R - L - gap * (per - 1)) / per, bh = P ? 44 : 34;
   kinds.forEach(([l, k], i) => btn(L + (i % per) * (bw + gap), y0 + Math.floor(i / per) * (bh + 6), bw, bh, l, false, () => spawn(k), false, P ? 16 : 14));
   const top = y0 + Math.ceil(kinds.length / per) * (bh + 6) + 4;
@@ -8713,6 +9715,52 @@ function drawAcidPage(T) {
   }
 }
 
+// #899 VOICE CAL lips: a flat drawing of what the avatar's mouth does (values from mouthOfVis, eased per draw).
+const voiceMouth = { t: 0, live: { jaw: 0, fun: 0, puck: 0, str: 0, sm: 0, cl: 0, pr: 0, rl: 0, ld: 0, uu: 0, shl: 0, shu: 0, ru: 0, jf: 0 } };
+function drawMouth(g, cx, cy, s, m, ghost) {
+  const VK = 0.58, n = (x, cap) => clamp(x / (cap * VK), 0, 1);
+  const jaw = n(m.jaw, 0.75), fun = n(m.fun, 0.88), puck = n(m.puck, 0.85), str = n(m.str, 0.78), sm = n(m.sm, 0.48);
+  const cls = n(m.cl, 0.82), pr = n(m.pr, 0.82), rl = n(m.rl, 0.72);
+  const ld = n(m.ld || 0, 1.2), uu = n(m.uu || 0, 0.8), ru = n(m.ru || 0, 0.5);   // #902 lower lip down, upper lip up, upper roll
+  const hw = s * clamp(1 + str * 0.42 + sm * 0.18 - puck * 0.48 - fun * 0.22, 0.42, 1.5);
+  const op = s * (0.95 * jaw + 0.2 * str + 0.1 * fun + 0.12 * ld + 0.08 * uu) * (1 - cls * 0.85) * (1 - pr * 0.55);   // EE / OO part the lips a little even with the jaw nearly shut
+  const cY = cy - sm * s * 0.22 + puck * s * 0.02, rnd = 0.5 + fun * 0.35 + puck * 0.25;
+  const tu = s * 0.24 * (1 + puck * 0.7 + fun * 0.3) * (1 - pr * 0.35) * (1 - ru * 0.5), tl = s * 0.32 * (1 + puck * 0.6) * (1 - rl * 0.65) * (1 - pr * 0.3);
+  const iu = cy - op * 0.42 - uu * s * 0.06, il = cy + op * 0.58 + ld * s * 0.08, cxl = cx - hw, cxr = cx + hw;
+  const inner = () => { g.moveTo(cxl, cY); g.bezierCurveTo(cx - hw * rnd, iu, cx + hw * rnd, iu, cxr, cY); g.bezierCurveTo(cx + hw * rnd, il, cx - hw * rnd, il, cxl, cY); };
+  const upperOuter = () => {   // cupid's bow
+    const t = iu - tu, b = s * 0.07 * (1 - puck * 0.5);
+    g.moveTo(cxl, cY); g.bezierCurveTo(cx - hw * 0.7, t + b * 0.4, cx - hw * 0.25, t - b, cx - hw * 0.1, t - b * 0.6);
+    g.quadraticCurveTo(cx, t + b * 0.6, cx + hw * 0.1, t - b * 0.6); g.bezierCurveTo(cx + hw * 0.25, t - b, cx + hw * 0.7, t + b * 0.4, cxr, cY);
+  };
+  if (ghost) {
+    g.save(); g.setLineDash([6, 5]); g.lineWidth = 2; g.strokeStyle = 'rgba(94,224,255,0.75)';
+    g.beginPath(); upperOuter(); g.bezierCurveTo(cx + hw * 0.6, il + tl, cx - hw * 0.6, il + tl, cxl, cY); g.stroke();
+    g.beginPath(); inner(); g.stroke(); g.restore(); return;
+  }
+  // opening: mouth inside, teeth, tongue
+  if (op > 0.6 || rl > 0.25) {
+    g.save(); g.beginPath(); inner(); g.clip();
+    g.fillStyle = '#2a070b'; g.fillRect(cxl, iu - 2, hw * 2, op + 4);
+    if (jaw > 0.35) { g.fillStyle = '#b4424c'; g.beginPath(); g.ellipse(cx, il + s * 0.06, hw * 0.55, s * 0.2 * jaw, 0, Math.PI, 0); g.fill(); }
+    const tH = s * 0.2, tw = hw * 0.78;
+    g.fillStyle = '#f1ece1'; g.fillRect(cx - tw, iu - 2, tw * 2, tH + 2);
+    g.strokeStyle = 'rgba(120,110,100,0.55)'; g.lineWidth = 1;
+    for (let i = -3; i <= 3; i++) { const x = cx + i * tw / 3.6; g.beginPath(); g.moveTo(x, iu); g.lineTo(x, iu + tH * (Math.abs(i) < 2 ? 1 : 0.85)); g.stroke(); }
+    if (jaw > 0.12 || ld > 0.3) { g.fillStyle = '#e6e0d3'; g.fillRect(cx - tw * 0.86, il - s * 0.13, tw * 1.72, s * 0.15); }
+    g.restore();
+  }
+  // lips
+  const gr = g.createLinearGradient(0, iu - tu * 1.6, 0, il + tl * 1.2); gr.addColorStop(0, '#9c4650'); gr.addColorStop(0.45, '#c9666e'); gr.addColorStop(1, '#a84e58');
+  g.fillStyle = gr; g.strokeStyle = '#5a1f27'; g.lineWidth = 2;
+  g.beginPath(); upperOuter(); g.bezierCurveTo(cx + hw * rnd, iu, cx - hw * rnd, iu, cxl, cY); g.fill(); g.stroke();
+  g.beginPath(); g.moveTo(cxl, cY); g.bezierCurveTo(cx - hw * rnd, il, cx + hw * rnd, il, cxr, cY);
+  g.bezierCurveTo(cx + hw * 0.6, il + tl, cx - hw * 0.6, il + tl, cxl, cY); g.fill(); g.stroke();
+  if (rl > 0.25 && op < s * 0.15) {   // F / V: the top teeth rest on the tucked lower lip
+    const tw = hw * 0.6; g.fillStyle = '#f1ece1'; g.fillRect(cx - tw, cy - 1, tw * 2, s * 0.09 * rl); g.strokeStyle = 'rgba(120,110,100,0.5)'; g.strokeRect(cx - tw, cy - 1, tw * 2, s * 0.09 * rl);
+  }
+  g.fillStyle = 'rgba(255,255,255,0.18)'; g.beginPath(); g.ellipse(cx, il + tl * 0.45, hw * 0.35, tl * 0.18, 0, 0, Math.PI * 2); g.fill();   // gloss
+}
 function drawToolsPage() {
   const { g, canvas: c } = scr(); const W = c.lw || c.width, H = c.lh || c.height, P = portrait();
   g.setTransform(1, 0, 0, 1, 0, 0);
@@ -8748,10 +9796,8 @@ function drawToolsPage() {
       g.fillStyle = dim ? '#56627a' : '#eef2f8'; g.beginPath();
       if (g.roundRect) g.roundRect(kx - pw / 2, cy - ph / 2, pw, ph, ph / 2); else g.rect(kx - pw / 2, cy - ph / 2, pw, ph); g.fill();
       g.fillStyle = dim ? '#2a3140' : '#0d1422'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(val, kx, cy + 1); g.textBaseline = 'alphabetic';
-      if (!dim) VP_HIT.push({ x, y: by - 4, w, h: bh + 6, drag: true, act: px => {
-        let v = lo + clamp((px - x0) / tw, 0, 1) * (hi - lo); v = clamp(lo + Math.round((v - lo) / step) * step, lo, hi); v = Math.round(v * 1e6) / 1e6;
-        if (v !== spec.v) { spec.v = v; spec.set(v); }
-      } });
+      const setU = u => { let v = lo + clamp(u, 0, 1) * (hi - lo); v = clamp(lo + Math.round((v - lo) / step) * step, lo, hi); v = Math.round(v * 1e6) / 1e6; if (v !== spec.v) { spec.v = v; spec.set(v); } };
+      if (!dim) VP_HIT.push({ x, y: by - 4, w, h: bh + 6, drag: true, act: px => setU((px - x0) / tw), nv: t, nstep: step / (hi - lo), nset: setU });   // #835 thumbstick nudge: one step at a time
       return;
     }
     if (spec === 'cycle') { btn(x, by, w, bh, val + '  ⟳', false, act ? () => act(1) : null, !act, opt.fs || 15); return; }
@@ -8786,6 +9832,70 @@ function drawToolsPage() {
   const page = toolsPage;
   if (page === 'acid') { drawAcidPage({ g, W, H, P, L, R, btn, head, note }); return; }   // Gemini_acid: Roland TB-303
   if (page === 'props') { drawPropsPage({ g, W, H, P, L, R, btn, head, note }); return; }   // #478
+  if (page === 'dudepl') { drawDudePlPage({ g, W, H, P, L, R, btn, head, note }); return; }   // #914
+  if (page === 'voicecal') {   // Gemini_NEON #852 20 s personal MFCC voice calibration; #899 lips you can watch, ✓ NEXT / REDO per sound
+    const y0 = head('VOICE LIP-SYNC CAL', 'setup'), ls = engine.lipsync;
+    const cal = ls ? ls.cal : null, running = !!(cal && cal.on), hasProf = !!(ls && ls.hasProfile());
+    const ph = running ? cal.phase : '', step = running ? VOICE_CAL_STEPS[cal.idx] : null;
+    const CW = P ? R - L : Math.round((R - L) * 0.56), MX = P ? L : L + CW + 10, MY = P ? y0 + 330 : y0, MW = P ? R - L : R - MX, MH = P ? 300 : H - y0 - 8;
+    const statusTxt = running
+      ? `${cal.idx + 1}/${VOICE_CAL_STEPS.length} ${step.label}: ${cal.msg}`
+      : (cal && cal.msg ? cal.msg : (hasProf ? (ls.oldProfile() ? 'Old 8-sound profile active. Calibrate again to add TH, N, R and IH.' : 'Personal voice profile active (saved on this headset). Talk to check the lips.') : 'Default profile (works now). Calibrate for your own voice.'));
+    g.fillStyle = ph === 'review' ? '#52e088' : running ? '#5ee0ff' : (hasProf ? '#52e088' : '#dfe6f2');
+    g.font = '700 17px system-ui'; g.textAlign = 'left';
+    wrapText(g, statusTxt, L + 4, y0 + 20, CW - 8, 22, 3);
+    const py = y0 + 68;
+    g.fillStyle = '#182233'; g.fillRect(L + 4, py, CW - 8, 18);
+    const prog = running ? (ph === 'review' ? 1 : clamp(cal.t / cal.dur, 0, 1)) : (hasProf ? 1 : 0);
+    g.fillStyle = ph === 'review' || !running ? '#2ea865' : '#38c8ff'; g.fillRect(L + 4, py, Math.round((CW - 8) * prog), 18);
+    g.fillStyle = '#8c96a8'; g.font = '600 13px system-ui';
+    const lvl = `MIC ${Math.round(clamp((ls ? ls.rms : 0) * 180, 0, 100))}%`;
+    g.fillText(!ls || !ls.ready ? 'TURN MIC ON (mixer) TO USE THIS' : ph === 'wait' ? `QUIET FIRST, THEN HOLD IT · ${lvl}` : ph === 'go' ? `HOLD IT (${Math.max(0, cal.dur - cal.t).toFixed(1)} s left) · ${lvl}` : lvl, L + 4, py + 36);
+    const by = py + 50, bh = 56, gap = 8;
+    if (running) {
+      const bw = (CW - 2 * gap) / 3;
+      btn(L, by, bw, bh, cal.idx + 1 >= VOICE_CAL_STEPS.length ? '✓ SAVE' : '✓ NEXT', ph === 'review', ph === 'review' ? () => { ls.next(); drawMixScreen(); } : null, ph !== 'review', 18);
+      btn(L + bw + gap, by, bw, bh, 'REDO', false, ph !== 'wait' ? () => { ls.redo(); drawMixScreen(); } : null, ph === 'wait', 17);
+      btn(L + 2 * (bw + gap), by, bw, bh, 'CANCEL', false, () => { ls.cancelCal(); drawMixScreen(); }, false, 15);
+    } else {
+      const bw = (CW - gap) / 2;
+      btn(L, by, bw, bh, 'START CALIBRATION', false, () => {
+        if (!ls) return;
+        if (!engine.mic) { toast('Turn MIC ON on the mixer first, then tap START', 3000); return; }
+        const ok = ls.startCal(ev => {   // #897 startCal is false until the lip-sync worklet has loaded
+          if (ev === 'done') toast('Voice profile saved', 2400);
+          drawMixScreen();
+        });
+        if (!ok) toast('Lip-sync engine still loading: try START again in a second', 2600);
+        drawMixScreen();
+      }, false, 16);
+      btn(L + bw + gap, by, bw, bh, 'RESET TO DEFAULT', false, () => {
+        if (!ls) return;
+        ls.cancelCal(); ls.clearProfile();
+        toast('Voice calibration cleared (using the default)', 2000);
+        drawMixScreen();
+      }, !hasProf, 15);
+    }
+    g.fillStyle = '#8c96a8'; g.font = '500 14px system-ui'; g.textAlign = 'left';
+    wrapText(g, running ? `Make the mouth in the dashed outline: ${step.hint}. Watch YOUR LIPS: if they look wrong, REDO.` : `Hold each of ${VOICE_CAL_STEPS.length} sounds about 2 s in your normal voice. After each one, check the lips and tap ✓ NEXT or REDO.`, L + 4, by + bh + 22, CW - 8, 19, P ? 4 : 3);
+    // the lips
+    g.fillStyle = '#0d1422'; g.fillRect(MX, MY, MW, MH);
+    const v = ls && ls.ready ? ls.vis : null, now = performance.now(), live = voiceMouth.live, k = Math.min(1, (now - (voiceMouth.t || now)) / 1000 * 14);
+    voiceMouth.t = now;
+    const tm = v ? mouthOfVis(v) : null;
+    for (const key in live) live[key] += ((tm ? tm[key] : 0) - live[key]) * k;
+    const cx = MX + MW / 2, cy = MY + MH * 0.5, s = Math.min(MW * 0.34, MH * 0.36);
+    drawMouth(g, cx, cy, s, live, false);
+    if (running) { const one = new Array(15).fill(0); one[CAL_VIS[cal.idx]] = 0.6; drawMouth(g, cx, cy, s, mouthOfVis(one), true); }   // target over the live lips
+    g.textAlign = 'center'; g.font = '700 13px system-ui'; g.fillStyle = '#5ee0ff';
+    g.fillText(running ? `TARGET (dashed): ${step.label}` : 'YOUR LIPS', cx, MY + 20);
+    let best = 0, bi = 0; if (v) for (let i = 1; i < 15; i++) if (v[i] > best) { best = v[i]; bi = i; }
+    g.fillStyle = best > 0.08 ? '#eef2f8' : '#56627a'; g.font = '800 18px system-ui';
+    g.fillText(best > 0.08 ? `HEARD: ${VIS_NAMES[bi]}` : 'HEARD: (quiet)', cx, MY + MH - 14);
+    return;
+  }
+  if (page === 'cine') { drawCinePage({ g, W, H, P, L, R, btn, head, note }); return; }   // CyberCinematics
+  if (page === 'panolist') { drawPanoListPage({ g, W, H, P, L, R, btn, head, note }); return; }   // #858 PANO LIST
   if (page === 'looper' || page === 'loopbanks') { drawLooperPage(page, { g, W, H, P, L, R, btn, head, note }); return; }   // #470
   if (page === 'setup' || page === 'home') {   // #771 SETUP: things touched once a night or less (TOOLS and VJ TOOLS were folded away)
     const y0 = head('SETUP', 'mixer');
@@ -8794,17 +9904,25 @@ function drawToolsPage() {
       [streamer ? (streamer.tvUp ? 'DIRROTV: ON' : 'DIRROTV') : 'DIRROTV', !!(streamer && streamer.tvUp), () => setTools('tv'), !streamer],
       [vjOnAir(streamer) ? 'DIRROVJ: ON' : 'DIRROVJ LINK', vjOnAir(streamer), () => setTools('studio'), !streamer],
       ['CAM FIT', false, () => setTools('streamfit'), !streamer],
+      ['PORTALS SETUP', !!(portals && portals.on), () => setTools('portals'), !portals],   // #928 shortcuts to the room-look pages
+      [dome.on ? 'DOMES: ON' : 'DOMES', !!dome.on, () => { setTools(null); videoPage = true; vpFolder = 'Pano'; vpLoad(); drawMixScreen(); }, false],
+      ['SKYDOMES', false, () => { setTools(null); videoPage = true; vpFolder = 'Skydome'; vpLoad(); drawMixScreen(); }, false],
       ['MEDIA SYNC', false, () => { setTools(null); videoPage = true; vpFolder = 'Sync'; vpLoad(); drawMixScreen(); }, false],
       [perf.on ? `PERFCAP ● ${fmt((Date.now() - perf.P.wall) / 1000)}` : 'PERFCAP', perf.on, () => setTools('perfcap'), false],
-      [settings.occlusion !== false ? 'REAL OCCLUSION: ON' : 'REAL OCCLUSION: OFF', settings.occlusion !== false, () => { settings.occlusion = settings.occlusion === false; saveSettings(); const c = document.getElementById('cOccl'); if (c) c.checked = settings.occlusion; drawMixScreen(); }, false],
+      [mprops && mprops.props().length ? `MOVIE PROPS (${mprops.props().length})` : 'MOVIE PROPS', !!(mprops && mprops.props().length), () => setTools('props'), !mprops],
+      [cine ? `CINEMATICS (${cine.S.mist.toUpperCase()})` : 'CINEMATICS', !!(cine && cine.S.mist !== 'off'), () => setTools('cine'), !cine],
       [`AVATAR: ${(AVATAR_STYLES[djSet.style] || AVATAR_STYLES.robot).label}`, djSet.style !== 'robot', nextDjStyle, false],
       [`EYEWEAR: ${eyewear ? EYEWEAR_STYLES[eyewear.style].label : 'OFF'}`, !!(eyewear && eyewear.style !== 'off'), nextEyewear, !eyewear],
-      [`BEANIE: ${CLOTHES_SHADES[(djSet.beanieCol || 0) % CLOTHES_SHADES.length].label}`, (djSet.beanieCol || 0) > 0, nextBeanieCol, false],
+      [`BEANIE: ${(djSet.style === 'real3' || djSet.style === 'cyber_plate') && !((djSet.beanieCol || 0) % CLOTHES_SHADES.length) ? 'SCAN NAVY' : CLOTHES_SHADES[(djSet.beanieCol || 0) % CLOTHES_SHADES.length].label}`, (djSet.beanieCol || 0) > 0, nextBeanieCol, false],
       [`TSHIRT: ${CLOTHES_SHADES[(djSet.shirtCol || 0) % CLOTHES_SHADES.length].label}`, (djSet.shirtCol || 0) > 0, nextShirtCol, false],
+      [`LOOK: ${djSet.look === 'lit' ? 'LIT' : 'SCAN'}`, false, nextAvatarLook, djSet.style !== 'real3' && djSet.style !== 'cyber_plate'],   // #820 CYBERDIRRO only; #822 not lit up for SCAN (read as 'LIT on'), the label says the mode
+      [vjdude && vjdude.on ? 'VJDUDE: ON' : 'VJDUDE: OFF', !!(vjdude && vjdude.on), vjdudeTap, !vjdude],
+      [vjdude && vjdude.custom ? 'DUDE PLAYLIST ▸' : 'DUDE PLAYLIST', !!(vjdude && vjdude.custom), () => setTools('dudepl'), !vjdude],   // #914   // #884 tap = on / off, double tap = back to his start spot
+      [engine.lipsync && engine.lipsync.hasProfile() ? 'VOICE CAL ✓' : 'VOICE CAL', !!(engine.lipsync && engine.lipsync.hasProfile()), () => setTools('voicecal'), false],
     ];
-    const cols = P ? 2 : 4, gap = 8, bh = P ? 76 : 86, bw = (R - L - gap * (cols - 1)) / cols;
+    const cols = P ? 2 : 5, gap = 8, bw = (R - L - gap * (cols - 1)) / cols, bh = Math.min(P ? 76 : 86, Math.floor((H - y0 - 6) / Math.ceil(items.length / cols)) - gap);   /* #928 portrait rows fit too */   // #878 landscape: 5 across, rows fit the screen (LOOK and VOICE CAL were off the bottom)
     items.forEach(([l, on, a, dim], i) => btn(L + (i % cols) * (bw + gap), y0 + 6 + Math.floor(i / cols) * (bh + gap), bw, bh, l, on, dim ? null : a, dim, P ? 18 : 18));
-    const ny = y0 + 6 + Math.ceil(items.length / cols) * (bh + gap) + 14;
+    const ny = y0 + 6 + Math.ceil(items.length / cols) * (bh + gap) + 14; if (ny > H - 10) return;
     note(P ? 'DIRROGRAM: the audience phones. DIRROTV: venue screens. DIRROVJ LINK: the laptop (code, render, desk). CAM FIT: line HEADSET CAM up. MEDIA SYNC: copy pictures / videos between the Quest and a phone.' : 'DIRROGRAM = audience phones · DIRROTV = venue screens · DIRROVJ LINK = the laptop · MEDIA SYNC = copy media with a phone', ny);
     return;
   }
@@ -8821,6 +9939,7 @@ function drawToolsPage() {
       ['CAMERA', [
         ['GOPRO 1', gpOut('gopro'), () => { toShow(); goproPick('gopro'); drawMixScreen(); }, !gopro, gopro ? () => goproReset('gopro') : null],
         ['GOPRO 2', gpOut('gopro2'), () => { toShow(); goproPick('gopro2'); drawMixScreen(); }, !gopro2, gopro2 ? () => goproReset('gopro2') : null],
+        ['DIRRODJ CAM', !hs && !card && S.source === 'show' && djSet.preset === 'cabin', () => { toShow(); setDjPreset('cabin'); drawMixScreen(); }, !djcam],   // #908 the whole cabin from the front, holoscroller in frame
         [(() => { const ga = gpActive(); return ga && !hs ? GOPRO_ZOOMS[ga.zoom].label : 'ZOOM'; })(), false, () => { const ga = gpActive(); if (ga) { ga.nextZoom(); drawMixScreen(); } }, !gpActive() || hs],
         ['HEADSET CAM', hs, () => { if (S.stu.on && S.stu.mode !== 'show') S.setStudio('mode', 'show'); S.setSource('headset'); drawMixScreen(); }, false, () => setTools('streamfit')],
         ['CARD ⁺¹', card, () => { S.setSource('card'); setTools('card'); }, false]]],
@@ -8835,7 +9954,8 @@ function drawToolsPage() {
         [chat && chat.msgs.some(m => !m.sys && performance.now() - m.t < 60000) ? 'CHAT ▸ ●' : 'CHAT ▸', false, chat ? () => setTools('chat') : null, !chat],
         [chalkLbl(), !!(chalkboard && chalkboard.on), chalkTap, !chalkboard],
         ['NOW PLAYING', !!O.np, () => { S.setShowOpt('np', !O.np); drawMixScreen(); }, false],
-        ['LOGO', !!O.logo, () => { S.setShowOpt('logo', !O.logo); drawMixScreen(); }, false]]],
+        ['LOGO', !!O.logo, () => { S.setShowOpt('logo', !O.logo); drawMixScreen(); }, false],
+        [cine ? `CINEMATICS (${cine.S.mist.toUpperCase()}) ▸` : 'CINEMATICS ▸', !!(cine && cine.S.mist !== 'off'), () => setTools('cine'), !cine]]],
       ['SEND TO', [
         [live || st === 'connecting' ? (ending ? 'TAP AGAIN TO END' : 'END TWITCH') : 'GO LIVE ON TWITCH', live || ending, S.hasKey() || S.live ? goAct : null, !S.hasKey() && !S.live, null, true],
         [tvLbl(S), !!(S.tvUp || S.stuRun), () => setTools('tv'), false],
@@ -8934,22 +10054,27 @@ function drawToolsPage() {
     note(P ? 'DOME is the sky dome (VISUALS > PANO > SKY); it and the VISUALS backdrop behind are one at a time, and NONE is the BACK button on the STREAM page. HEADSET CAM turns ROBO-BODY (the full robot avatar) off while it is the camera. GoPro: a prop other cameras film, hidden from its own camera. NEON is the heaviest object.' : (S.source === 'headset' ? 'HEADSET CAM: ROBO-BODY is off. HANDS: REAL = nothing drawn on your hands. DOME: VISUALS > PANO > SKY.' : 'DOME: VISUALS > PANO > SKY, one at a time with the VISUALS backdrop (NONE = BACK on TWITCH).'), ny);
     return;
   }
-  if (page === 'chat') {   // #340 Twitch chat (read-only)
-    const y0 = head('TWITCH CHAT · #' + (chat ? chat.channel : ''), 'stream'); if (!chat) return;
+  if (page === 'chat') {   // #340/#870 Twitch chat (reply bar & [✕] delete live on the popout 3D ChatPanel board!)
+    const tokOk = !!chatToken.get();
+    const y0 = head('TWITCH CHAT · #' + (chat ? chat.channel : ''), 'stream', {
+      label: tokOk ? 'TOKEN ✓' : 'TOKEN…', on: tokOk,
+      act: () => { openKbd('TWITCH CHAT OAUTH TOKEN', chatToken.get(), false, 120, t => { chatToken.set(t); if (chat) { chat.stop(); chat.tries = 0; chat.start(); } toast(t.trim() ? 'Twitch chat token saved — reconnecting…' : 'Twitch chat token cleared', 2400); }, 'chat'); sysKbTap(); }
+    });
+    if (!chat) return;
     const S = streamer, bw = P ? (R - L - 16) / 3 : 150, bh = P ? 48 : 36;
     btn(L, y0, bw, bh, chatPanel && chatPanel.on ? 'PANEL: ON' : 'PANEL', !!(chatPanel && chatPanel.on), chatPanelTap, !chatPanel, 16);
     btn(L + bw + 8, y0, bw, bh, 'TWITCH CHAT', !!(S && S.showOpt.chat), S ? () => S.setShowOpt('chat', !S.showOpt.chat) : null, !S, 16);
     btn(L + 2 * (bw + 8), y0, bw, bh, 'RECONNECT', false, () => { chat.stop(); chat.tries = 0; chat.start(); drawMixScreen(); }, false, 16);
     // #341 CHALKBOARD (a slate with chalks on its ledge; #377 its own object, not the chat panel) and WIPE (tap twice)
     const yb2 = y0 + bh + (P ? 8 : 6), bw2 = P ? (R - L - 8) / 2 : 150, wipeArm = performance.now() - (chalkWipeT || 0) < 2500;
-    btn(L, yb2, bw2, bh, chalkLbl(), !!(chalkboard && chalkboard.on), chalkboard ? () => { chalkboard.setOn(!chalkboard.on); chalkboard.save(); drawMixScreen(); } : null, !chalkboard, 15);   // #377 its own object
+    btn(L, yb2, bw2, bh, chalkLbl(), !!(chalkboard && chalkboard.on), chalkboard ? () => { chalkboard.setOn(!chalkboard.on); chalkboard.save(); drawMixScreen(); } : null, !chalkboard, 15);
     btn(L + bw2 + 8, yb2, bw2, bh, wipeArm ? 'TAP AGAIN TO WIPE' : 'WIPE', wipeArm, chalkboard && chalkboard.on ? () => { if (wipeArm) { chalkWipeT = 0; chalkboard.wipe(); } else { chalkWipeT = performance.now(); setTimeout(drawMixScreen, 2600); } drawMixScreen(); } : null, !(chalkboard && chalkboard.on), 15);
-    const st = { joined: '● connected', connecting: 'connecting…', reconnecting: 'reconnecting…', off: 'off', error: 'error' }[chat.status] || chat.status;
+    const st = { joined: chat.authed ? '● live (can reply)' : '● read-only', connecting: 'connecting…', reconnecting: 'reconnecting…', off: 'off', error: 'error' }[chat.status] || chat.status;
     g.fillStyle = chat.status === 'joined' ? '#40d080' : '#f1b650'; g.font = '700 15px system-ui'; g.textAlign = 'left'; g.textBaseline = 'middle';
     if (P) g.fillText(st, L + 4, y0 + bh + 16); else g.fillText(st, L + 3 * (bw + 8) + 6, y0 + bh / 2);
     g.textBaseline = 'alphabetic';
     const cy = y0 + 2 * bh + (P ? 40 : 14);
-    if (!chat.msgs.some(m => !m.sys)) note('No messages yet. Read-only: replies from the headset need a Twitch login (later). PANEL: a chat screen in the room, grip / pinch to move it, double-tap PANEL = back to its spot. TWITCH CHAT: chat on the right of SHOWTIME!.', cy + 60);
+    if (!chat.msgs.some(m => !m.sys)) note('No messages yet. Turn PANEL ON for the floating Twitch board (with REPLY, SEND & [✕] delete on every line).', cy + 60);
     else drawChat(g, L, cy, R - L, H - cy - (P ? 28 : 6), chat.msgs, { fs: P ? 17 : 16, bg: '#0a0c12', onEmote: chatRedraw });
     return;
   }
@@ -9191,11 +10316,14 @@ function drawToolsPage() {
       g.fillStyle = '#fff'; g.font = '700 17px system-ui'; g.fillText(val, x + w / 2, y + h - 7);
     };
     // #438 MARK LEFT / RIGHT (as the crowd sees them): tap, then touch the light with the controller tip and pull the trigger; CLEAR takes two taps
+    // #876 PUBLIC (phones on dirrodj.club/gram with no room join it), then the room points: the scan's ceiling corners are used
+    // by AIM WITH ROOM on the phones; MARK ROOM L / R add two points by hand when the scan has none (was MARK BEACON, #438)
     const bcnRow = (x, y, w, h) => {
-      const bw3 = (w - 12) / 3, mk = k => () => { dirroMark.want = k; dirroMark.t0 = performance.now(); dirroMark.prev = {}; toast(`Touch the ${k === 'L' ? 'LEFT' : 'RIGHT'} beacon (as the crowd sees it) with the controller tip, pull the trigger`, 4000); drawMixScreen(); };
-      btn(x, y, bw3, h, dirroMark.want === 'L' ? 'TOUCH LEFT…' : d.bcn.L ? 'BEACON L ✓' : 'MARK BEACON L', !!d.bcn.L || dirroMark.want === 'L', mk('L'), false, 14);
-      btn(x + bw3 + 6, y, bw3, h, dirroMark.want === 'R' ? 'TOUCH RIGHT…' : d.bcn.R ? 'BEACON R ✓' : 'MARK BEACON R', !!d.bcn.R || dirroMark.want === 'R', mk('R'), false, 14);
-      btn(x + 2 * (bw3 + 6), y, bw3, h, 'CLEAR BEACONS', false, d.bcn.L || d.bcn.R ? () => { const now = performance.now(); if (now - dirroRoomT < 2500) { dirroRoomT = 0; d.clearBeacons(); } else { dirroRoomT = now; toast('Tap CLEAR BEACONS again', 2000); } } : null, !(d.bcn.L || d.bcn.R), 13);
+      const bw3 = (w - 18) / 4, mk = k => () => { dirroMark.want = k; dirroMark.t0 = performance.now(); dirroMark.prev = {}; toast(`Point the controller at a spot the crowd can see on the ${k === 'L' ? 'LEFT' : 'RIGHT'} (a ceiling corner or a light on a wall) and pull the trigger`, 4000); drawMixScreen(); };
+      btn(x, y, bw3, h, d.pub ? 'PUBLIC: ON' : 'PUBLIC: OFF', d.pub, () => { d.setPublic(!d.pub); toast(d.pub ? 'PUBLIC: phones opening dirrodj.club/gram join this room' : 'PUBLIC off: only the QR / link joins', 3000); }, false, 13);
+      btn(x + bw3 + 6, y, bw3, h, dirroMark.want === 'L' ? 'AIM LEFT…' : d.bcn.L ? 'ROOM L ✓' : 'MARK ROOM L', !!d.bcn.L || dirroMark.want === 'L', mk('L'), false, 13);
+      btn(x + 2 * (bw3 + 6), y, bw3, h, dirroMark.want === 'R' ? 'AIM RIGHT…' : d.bcn.R ? 'ROOM R ✓' : 'MARK ROOM R', !!d.bcn.R || dirroMark.want === 'R', mk('R'), false, 13);
+      btn(x + 3 * (bw3 + 6), y, bw3, h, 'CLEAR POINTS', false, d.bcn.L || d.bcn.R ? () => { const now = performance.now(); if (now - dirroRoomT < 2500) { dirroRoomT = 0; d.clearBeacons(); } else { dirroRoomT = now; toast('Tap CLEAR POINTS again', 2000); } } : null, !(d.bcn.L || d.bcn.R), 12);
     };
     const wallBtn = (x, y, w, h) => btn(x, y, w, h, 'CYCLOWALL: ' + WALL_LABEL[W8.src], W8.src !== 'follow', () => d.setWall('src', cyc(WALL_SRC, W8.src, 1)), false, 16);
     const steps = [
@@ -9227,7 +10355,8 @@ function drawToolsPage() {
     g.fillText(d.status(), tx, ty, tw);
     g.fillStyle = '#8c96a8'; g.font = '500 14px system-ui';
     g.fillText(`Room ${roomKey()}  ·  relay ${relayUrl().replace(/^wss?:\/\//, '') || 'not set'}`, tx, ty + 19, tw);
-    g.fillText(d.beaconInfo() + (d.bcn.L && d.bcn.R ? ' · phones: AIM > AIM WITH BEACON' : ''), tx, ty + 38, tw);   // #438
+    { const rs = roomState(), nc = rs ? rs.c.length : 0, ok = nc >= 2 || (d.bcn.L && d.bcn.R);   // #876
+      g.fillText((nc ? `Room scan: ${nc} ceiling corner${nc > 1 ? 's' : ''}` : rs ? 'Room scan: walls, no corners' : 'No room scan') + (d.bcn.L || d.bcn.R ? ' · ' + d.beaconInfo().replace('Beacons', 'points') : '') + (ok ? ' · phones: AIM > AIM WITH ROOM' : ''), tx, ty + 38, tw); }
     // #463 the portrait help text (WALL on the phones: FOLLOW / AUTO / PICTURES / DIRROTV) was dropped: it was drawn over the QR
     return;
   }
@@ -9546,6 +10675,7 @@ function drawToolsPage() {
       ['DOME SIZE', `${dome.r} m`, null, { v: dome.r, lo: 3, hi: 20, step: 1, set: setDomeSize }],
       ['DOME EXPOSURE', `${dome.ev > 0 ? '+' : ''}${dome.ev.toFixed(2)} EV`, null, { v: dome.ev, lo: -3, hi: 1, step: 0.25, set: setDomeEv }],   // #404 tame blown-out panos
       ['DOME GAMMA', dome.gam.toFixed(2), null, { v: dome.gam, lo: 0.5, hi: 2, step: 0.05, set: setDomeGam }],   // #638 (was #629 DOME CONTRAST)
+      ['DOME SHARP', `${Math.round(dome.sharp * 100)}%`, null, { v: dome.sharp, lo: 0, hi: 1, step: 0.05, set: setDomeSharp }],   // Gemini_NEON #853 CAS sharpen
       ['GLASS RAIN', PS.rain.toUpperCase(), null, { v: Math.max(0, RAIN_ORDER.indexOf(PS.rain)), lo: 0, hi: RAIN_ORDER.length - 1, step: 1, set: rainSet }],   // #639 rain / mist on every PANO frame's glass
       ['FRACTAL SPEED', `${WL.val('speed')}x`, null, wl('speed')],
       ['COLOUR CYCLE', `${WL.val('cycle')}x`, null, wl('cycle')],
@@ -9651,11 +10781,12 @@ function drawToolsPage() {
     // #235 switches for stage pieces (off = hidden and no per-frame work), green = on
     // #276 controllers seen as 3D hands holding them, or bare controllers
     const ctlBtn = (x, y, w, h) => { let X = null; try { X = xr; } catch (e) {}   // xr is set up further down the file
-      const cur = X ? X.getCtlLook() : '3dhands', NEXT = { '3dhands': 'glove', glove: 'controller', controller: '3dhands' };   // #287 three looks, tap to cycle
-      btn(x, y, w, h, `CONTROLLERS: ${{ '3dhands': '3D HANDS', glove: 'GLOVE', controller: 'CONTROLLER' }[cur]}`, cur !== 'controller', () => { if (X) X.setCtlLook(NEXT[cur]); const el = document.getElementById('sHands'); if (el && X) el.value = X.getCtlLook(); drawMixScreen(); }, false, P ? 18 : 20); };
+      const cur = X ? X.getCtlLook() : '3dhands', NEXT = { '3dhands': 'ghostglove', ghostglove: 'holohand', holohand: 'glove', glove: 'controller', controller: '3dhands' };   // #287 five looks, tap to cycle
+      btn(x, y, w, h, `CONTROLLERS: ${{ '3dhands': '3D HANDS', ghostglove: 'GHOST GLOVE', holohand: 'HOLOHAND', glove: 'GLOVE', controller: 'CONTROLLER' }[cur]}`, cur !== 'controller', () => { if (X) X.setCtlLook(NEXT[cur]); const el = document.getElementById('sHands'); if (el && X) el.value = X.getCtlLook(); drawMixScreen(); }, false, P ? 18 : 20); };
     const avBtn = (x, y, w, h) => btn(x, y, w, h, `AVATAR: ${djSet.avatar ? 'ON' : 'OFF'}`, djSet.avatar, () => setDjAvatar(!djSet.avatar), false, P ? 18 : 20);   // #363 the robot DJ (SHOWTIME!) on / off
     const styleBtn = (x, y, w, h) => btn(x, y, w, h, `AVATAR: ${(AVATAR_STYLES[djSet.style] || AVATAR_STYLES.robot).label}`, djSet.style !== 'robot', nextDjStyle, false, P ? 18 : 20);   // #539 tap to cycle ROBOT / DIRROFACE / DIRROCROW
     const caseBtn = (x, y, w, h) => { const t = !!(cases.caseA && cases.caseA.H <= 0.15); btn(x, y, w, h, `FLIGHTCASE: ${t ? 'TRAY' : 'FULL'}`, t, caseTrayToggle, !cases.caseA, P ? 18 : 18); };   // #628 same switch as ROOMS > CASE
+    const wfBtn = (x, y, w, h, fs) => btn(x, y, w, h, isVReal() ? 'DECK MODE: VREAL' : 'DECK MODE: ORIGINAL', isVReal(), () => setTtWorkflow(isVReal() ? 'original' : 'vreal'), false, fs || (P ? 16 : 16));   // Master A/B switch: Original SL-1200 vs VReal (Vinyl Reality)
     const sw = (x, y, w, h, label, k) => { const on = pieceOn(k); btn(x, y, w, h, `${label}: ${on ? 'ON' : 'OFF'}`, on, () => setPiece(k, !on), false, P ? 18 : 20); };
     // #389 / #530 VJ TOOLS: 14 stage & visual extras in a clean grid
     const vjPage = y0 => {
@@ -9682,8 +10813,8 @@ function drawToolsPage() {
         ctlBtn(L, y0 + 176, (R - L - 8) * 0.62, 64); btn(L + (R - L - 8) * 0.62 + 8, y0 + 176, (R - L - 8) * 0.38, 64, 'HAND FIT', false, () => setTools('handfit'), false, 18);   // #291
         { const w3 = (R - L - 16) / 3; lockBtn(L, y0 + 252, w3 * 1.1, 64); btn(L + w3 * 1.1 + 8, y0 + 252, w3 * 0.95, 64, 'TURNTABLE FEEL', false, () => setTools('feel'), false, 15); btn(L + w3 * 2.05 + 16, y0 + 252, w3 * 0.95, 64, 'MIXER FEEL', false, () => setTools('mixfeel'), false, 15); }   // #378, #423, #605
         avBtn(L, y0 + 328, (R - L - 8) * 0.38, 64); styleBtn(L + (R - L - 8) * 0.38 + 8, y0 + 328, (R - L - 8) * 0.62, 64);   // #539
-        caseBtn(L, y0 + 404, R - L, 56);   // #628
-        note('GEAR LOCKDOWN is on at every start: decks and mixer can not be moved or turned until you switch it off. RECORD MAKER: press your own record. MILK CRATE: the first milk crate. CONTROLLERS: 3D hands holding them, or the bare controllers. AVATAR: tap to pick ROBOT, DIRROFACE or DIRROCROW. FLIGHTCASE: TRAY = lid height, carry it by its front handle.', y0 + 474); }
+        { const hw = (R - L - 8) / 2; caseBtn(L, y0 + 404, hw, 56); wfBtn(L + hw + 8, y0 + 404, hw, 56, 16); }   // #628 + DECK MODE switch
+        note('GEAR LOCKDOWN is on at every start. DECK MODE: ORIGINAL (SL-1200 two-body physics) vs VREAL (Vinyl Reality platter, slipmat, scratch & tonearm handling). FLIGHTCASE: TRAY = lid height.', y0 + 474); }
       else vjPage(y0);   // #389
     } else {
       const bw = 300, x2 = L + bw + 12, w2 = R - x2;
@@ -9692,9 +10823,9 @@ function drawToolsPage() {
         { const rw = R - L - 24, xa = L + rw * 0.34 + 8, xb = xa + rw * 0.22 + 8, xc = xb + rw * 0.16 + 8;   // #539 the avatar pair shares this row (the landscape screen is only 304 px tall)
           lockBtn(L, y0 + 154, rw * 0.34, 46); btn(xa, y0 + 154, rw * 0.22, 46, 'TURNTABLE FEEL', false, () => setTools('feel'), false, 18);   // #378, #423
           avBtn(xb, y0 + 154, rw * 0.16, 46); styleBtn(xc, y0 + 154, rw * 0.28, 46); }
-        { const cw = (R - L) * 0.34; caseBtn(L, y0 + 206, cw, 44);   // #628
+        { const cw = (R - L - 16) * 0.32, ww = (R - L - 16) * 0.34; caseBtn(L, y0 + 206, cw, 44); wfBtn(L + cw + 8, y0 + 206, ww, 44, 15);   // #628 + DECK MODE switch
           g.textAlign = 'left'; g.font = '500 12px system-ui'; g.fillStyle = '#8c96a8';
-          wrapText(g, 'GEAR LOCKDOWN is on at every start. FLIGHTCASE: TRAY = the case at lid height, carry it (and the gear) by its front handle, lift it onto a table.', L + cw + 12, y0 + 222, R - L - cw - 12, 15, 2); } }
+          wrapText(g, 'DECK MODE: A/B Original SL-1200 vs VReal (Vinyl Reality) platter, slipmat & tonearm.', L + cw + ww + 16, y0 + 222, R - L - cw - ww - 16, 15, 2); } }
       else vjPage(y0);   // #389
     }
     return;
@@ -9841,22 +10972,29 @@ function drawToolsPage() {
   }
   if (page === 'scroller') {
     const y0 = head('SCROLLER', scrollFromVP ? 'visuals' : 'vj');
-    g.fillStyle = '#0d1422'; g.fillRect(L, y0, R - L, 52);
-    g.save(); g.beginPath(); g.rect(L, y0, R - L, 52); g.clip();
-    drawBitText(g, scroller.text || ' ', L + 10, y0 + 13, 4, x => `hsl(${(x * 0.7) % 360},100%,62%)`); g.restore();
-    let y = y0 + 62; const bw = P ? (R - L - 6) / 2 : 200;
-    btn(L, y, bw, 42, 'EDIT TEXT', false, () => openKbd('SCROLLER TEXT', scroller.text, true, 120, t => { t = cleanText(t, 120); if (t.trim()) scroller.start(t); else scroller.stop(); }, 'scroller'));
-    btn(L + bw + 6, y, bw, 42, scroller.on ? 'STOP' : 'START', scroller.on, () => { if (scroller.on) scroller.stop(); else scroller.start(); });
-    y += 52;
-    for (const [label, k] of [['WAVE', 'wave'], ['SPEED', 'speed']]) {   // #640 sliders (were − n +)
-      ctl([label, String(scroller[k]), null, { v: scroller[k], lo: k === 'speed' ? 1 : 0, hi: 10, step: 1, set: v => { scroller[k] = v; scroller.save(); } }], L, y, Math.min(R - L, 380), 44, { lf: 13 });
-      y += 50;
+    g.fillStyle = '#0d1422'; g.fillRect(L, y0, R - L, 48);
+    g.save(); g.beginPath(); g.rect(L, y0, R - L, 48); g.clip();
+    drawBitText(g, scroller.text || ' ', L + 10, y0 + 11, 4, x => `hsl(${(x * 0.7) % 360},100%,62%)`); g.restore();
+    let y = y0 + 56; const bw = P ? (R - L - 6) / 2 : 200;
+    btn(L, y, bw, 38, 'EDIT TEXT', false, () => openKbd('SCROLLER TEXT', scroller.text, true, 120, t => { t = cleanText(t, 120); if (t.trim()) scroller.start(t); else scroller.stop(); }, 'scroller'));
+    btn(L + bw + 6, y, bw, 38, scroller.on ? 'STOP' : 'START', scroller.on, () => { if (scroller.on) scroller.stop(); else scroller.start(); });
+    y += 46;
+    const slW = P ? (R - L) : Math.floor((R - L - 10) / 2);
+    ctl(['WAVE', String(scroller.wave), null, { v: scroller.wave, lo: 0, hi: 10, step: 1, set: v => { scroller.wave = v; scroller.save(); } }], L, y, slW, 40, { lf: 13 });
+    if (P) {
+      y += 46;
+      ctl(['SPEED', String(scroller.speed), null, { v: scroller.speed, lo: 1, hi: 10, step: 1, set: v => { scroller.speed = v; scroller.save(); } }], L, y, slW, 40, { lf: 13 });
+      y += 46;
+      ctl(['Y POS', `${Math.round(scroller.yPos * 100)}%`, null, { v: scroller.yPos, lo: 0, hi: 1, step: 0.02, set: v => scroller.setYPos(v) }], L, y, slW, 40, { lf: 13 });
+    } else {
+      ctl(['SPEED', String(scroller.speed), null, { v: scroller.speed, lo: 1, hi: 10, step: 1, set: v => { scroller.speed = v; scroller.save(); } }], L + slW + 10, y, slW, 40, { lf: 13 });
+      y += 46;
+      ctl(['Y POS', `${Math.round(scroller.yPos * 100)}%`, null, { v: scroller.yPos, lo: 0, hi: 1, step: 0.02, set: v => scroller.setYPos(v) }], L, y, R - L, 40, { lf: 13 });
     }
-    if (!P) note('ENTER on the keyboard starts it at the bottom of the CYCLOWALL, over whatever is playing.', y + 14);
     return;
   }
   if (page === 'kbd') {
-    const y0 = head(kbd.title, kbd.back, { label: 'MIC / KEYS', on: sysKbPending, act: sysKbTap });   // #387 the headset keyboard + dictation
+    const y0 = head(kbd.title, kbd.back, { label: 'MIC / KEYS', on: sysKbPending && sysKbTarget === 'kbd', act: () => sysKbTap('kbd') });   // #387 the headset keyboard + dictation
     g.fillStyle = '#0d1422'; g.fillRect(L, y0, R - L, 44);
     g.save(); g.beginPath(); g.rect(L, y0, R - L, 44); g.clip();
     {   // #432 (owner) the typed text always in a plain font (was the pixel font; #431 switched only for missing glyphs)
@@ -9941,8 +11079,15 @@ function drawToolsPage() {
   }
   if (page === 'feel') {   // #423 (owner) TURNTABLE FEEL sliders, preset to the current physics
     const y0 = head('TURNTABLE FEEL', 'dj'), D = FEEL_DEF, keys = Object.keys(D);
-    const row = (k, x, y, w, h) => { const r = D[k], v = FEEL[k]; tSlider(g, x, y, w, h, r.label, (v - r.lo) / (r.hi - r.lo), `${v} ${r.unit}`, f => setFeel(k, Math.round(r.lo + f * (r.hi - r.lo))), false, 170); };
+    const row = (k, x, y, w, h) => { const r = D[k], auto = k === 'rel' && FEEL.rel < 0, v = auto ? relTimingMs() : FEEL[k];   // #829 RELEASE TIMING shows AUTO until set
+      tSlider(g, x, y, w, h, r.label, (v - r.lo) / (r.hi - r.lo), auto ? `AUTO ${v} ms` : `${v} ${r.unit}`, f => setFeel(k, Math.round(r.lo + f * (r.hi - r.lo))), false, 170); };
     const reset = () => { for (const k of keys) setFeel(k, D[k].v); drawMixScreen(); };
+    // #829 CALIBRATE: clicks play; tap the trigger with them (20 taps) and RELEASE TIMING is set to what was measured
+    const calLbl = () => relCal.on ? `TAP TRIGGER ${relCal.taps.length}/20` : (relCal.msg && performance.now() - relCal.msgT < 8000 ? (FEEL.rel >= 0 && /ms \(/.test(relCal.msg) ? `CALIBRATED ${FEEL.rel} ms` : 'TRY AGAIN') : 'CALIBRATE TIMING');
+    const calBtn = (x, y, w, h, fs) => btn(x, y, w, h, calLbl(), relCal.on, () => { if (relCal.on) relCalTap(); else relCalStart(); }, false, fs);
+    // #829 EARS ONLY: the deck readouts hide BPM, pitch % and the beat dots, as on real decks (strobe dots and your ears)
+    const earsBtn = (x, y, w, h, fs) => btn(x, y, w, h, settings.earsOnly ? 'EARS ONLY: ON' : 'EARS ONLY: OFF', !!settings.earsOnly, () => { settings.earsOnly = !settings.earsOnly; saveSettings(); drawMixScreen(); }, false, fs);
+    if (relCal.on || (relCal.msg && performance.now() - relCal.msgT < 8000)) setTimeout(() => { if (toolsPage === 'feel') drawMixScreen(); }, 300);
     // #605 TARGET LIGHT: the pop-up lamp lights the platter only when enabled here (off by default: no accidental lamp while performing)
     const tlBtn = (x, y, w, h, fs) => btn(x, y, w, h, settings.targetLight ? 'TARGET LIGHT: ENABLED' : 'TARGET LIGHT: OFF', !!settings.targetLight, () => {
       settings.targetLight = !settings.targetLight; saveSettings();
@@ -9950,14 +11095,15 @@ function drawToolsPage() {
       toast(settings.targetLight ? 'TARGET LIGHT enabled: press the lamp on a deck to raise it' : 'TARGET LIGHT off: the lamps stay down', 2200); drawMixScreen(); }, false, fs);
     if (P) {
       keys.forEach((k, i) => row(k, L, y0 + i * 52, R - L, 46));
-      const yb = y0 + keys.length * 52 + 4; btn(L, yb, (R - L - 8) / 2, 40, 'RESET TO AS BUILT', false, reset, false, 15); tlBtn(L + (R - L) / 2 + 4, yb, (R - L - 8) / 2, 40, 15);   // #605
-      note('Drag a bar. 100 % = the physics as built. PLATTER FRICTION: slipmat grip. SCRATCH & DRAG: record turn per hand turn (100 % = 1:1). RADIUS EVEN-OUT: every touch point moves the record like the outer edge (0 % = true vinyl). HAND SMOOTHING: filters tracking jitter on the record. SPINDLE TWIST: pinch on the spindle. NUDGE: finger on the platter rim.', yb + 58);
+      const yb = y0 + keys.length * 52 + 4, hw = (R - L - 8) / 2; btn(L, yb, hw, 40, 'RESET TO AS BUILT', false, reset, false, 15); tlBtn(L + hw + 8, yb, hw, 40, 15);   // #605
+      calBtn(L, yb + 48, hw, 40, 15); earsBtn(L + hw + 8, yb + 48, hw, 40, 15);   // #829
+      note((relCal.msg && performance.now() - relCal.msgT < 8000 ? relCal.msg + '. ' : '') + '100 % = as built. RELEASE TIMING: the delay between the beat you hear and your release. CALIBRATE: tap the trigger with the clicks.', yb + 106);
     } else {
-      const bw = 170;   // one bar per row, full width; RESET under the label column
-      keys.forEach((k, i) => row(k, L, y0 + i * 31, R - L, 28));   // #424 / #455 seven bars
-      btn(L, y0 + keys.length * 31 + 2, bw, 30, 'RESET TO AS BUILT', false, reset, false, 14);
-      tlBtn(L + bw + 8, y0 + keys.length * 31 + 2, 220, 30, 14);   // #605
-      g.fillStyle = '#8c96a8'; g.font = '500 13px system-ui'; g.textAlign = 'left'; g.textBaseline = 'middle'; fitText2(g, '100 % = as built.  RADIUS EVEN-OUT 0 % = true vinyl.  GROOVES = ring contrast and sheen.', L + bw + 236, y0 + keys.length * 31 + 17, R - (L + bw + 236)); g.textBaseline = 'alphabetic';
+      keys.forEach((k, i) => row(k, L, y0 + i * 27, R - L, 24));   // #424 / #455 / #829 eight bars
+      const yb = y0 + keys.length * 27 + 2, bw = (R - L - 24) / 4;
+      btn(L, yb, bw, 30, 'RESET TO AS BUILT', false, reset, false, 13);
+      tlBtn(L + bw + 8, yb, bw, 30, 13);   // #605
+      calBtn(L + 2 * (bw + 8), yb, bw, 30, 13); earsBtn(L + 3 * (bw + 8), yb, bw, 30, 13);   // #829
     }
     return;
   }
@@ -10005,8 +11151,8 @@ function drawToolsPage() {
     row(y, 'NAME');
     btn(x0 + lw, y + bo, bw, 34, 'NAME…', false, () => openKbd('RECORD NAME', maker.name, false, 32, t => { maker.name = t.trim(); }, 'maker'));
     btn(x0 + lw + bw + 6, y + bo, bw, 34, 'FETCH ART…', !!maker.art, openArtPage, false, 15);   // #393 Discogs / MusicBrainz
-    g.fillStyle = maker.name ? '#ffffff' : '#56627a'; g.font = '600 17px system-ui'; g.textAlign = 'left'; g.textBaseline = 'middle';
-    fitText2(g, maker.name || '(no name yet)', x0 + lw + 2 * bw + 20, y + bo + 17, R - x0 - lw - 2 * bw - 20); g.textBaseline = 'alphabetic';
+    { const sg = maker.kind === 'song' && maker.song, cur = sg && sg.bpm > 0 ? bpmText(sg.bpm) : '';   /* #925 write a BPM into the picked song's ID3 tag */
+      btn(x0 + lw + 2 * (bw + 6), y + bo, bw, 34, cur ? 'BPM ' + cur + '…' : 'BPM…', false, sg ? () => openKbd('BPM FOR "' + cleanText(sg.title, 24) + '" (writes the MP3 tag)', cur, false, 6, t => writeSongBpm(t), 'maker') : null, !sg, 15); }
     y += 46 + bo;
     const sh = P ? 52 : Math.min(52, H - y - 6);
     if (maker.msg && !maker.busy) {   // #225 the answer, on the tablet; tap to clear
@@ -10641,10 +11787,7 @@ function frameBody() {
     if (u.strobe) {
       const S = u.strobe, w = prate * W33;                       // rad/s (#120: the platter's dots)
       d.frameDt = (d.frameDt || 1 / 72) * 0.9 + Math.min(1 / 30, Math.max(1 / 120, dt)) * 0.1;
-      S.uni.uBlur.value = Math.min(0.75, Math.abs(w) * d.frameDt * S.kU);
-      // #266: the stud bumps fade out as the dots smear (the normal map isn't blurred, so at speed it drew
-      // sharp bumps beside the smeared dots, a second image)
-      if (S.mat && S.mat.normalMap) { const b = S.uni.uBlur.value, f = 1 - Math.min(1, Math.max(0, (b - 0.02) / 0.12)); S.mat.normalScale.set(f, f); }
+      S.uni.uBlur.value = 0;   // #830 no smear: the whole rim shows the crisp strobe-held dots (the bumps follow them in the shader)
       // strobe lamp: 100 flashes/s; per flash the dots advance a fraction `a` of their pitch (wrapped), so a
       // row stands still when the speed matches its calibration and drifts slowly either side of it
       const nom = W33 * d.speed, off = [0, 0, 0, 0];
@@ -10798,6 +11941,10 @@ function frameBody() {
     if (boardTools) boardTools.tick(dt, [chalkboard, ...milkLabels()], xr);
     if (chalkboard.on) chalkboard.tickBoard();
   }
+  stepSay();
+  if (vjdude) vjdude.tick(dt, xr && xr.tips && renderer.xr.isPresenting ? xr.tips() : [], renderer.xr.isPresenting, dudeMimic());   // #884 #887 mimic
+  if (vjdude && vjdude.on && streamer && streamer.stuLink && performance.now() - deskRemote.watchT > 2500) { deskRemote.watchT = performance.now(); streamer.stuLink.ctl({ k: 'qdesk', act: 'watch' }); }   // #886 keep the desk's T-bar coming for his panel
+  if (holoScr) holoScr.tick(dt, scroller, beat ? beat.pulse || 0 : 0, facetWall);   // #886 #908 also on the CYCLOWALL
   for (const lb of milkLabels()) lb.tick();   // #394 label ink: upload / save
   stepPlJump(dt);   // #394 playlist records jumping into a milk crate
   stepScrDir();    // #198 portrait menu
@@ -10811,15 +11958,14 @@ function frameBody() {
   }
   for (const gp of [gopro, gopro2]) if (gp) {   // #337 (#389 both cameras)
     gp.tick(dt);
-    const showLive = streamer && streamer.live && streamer.source === 'show';
     gp.setTally(!!(streamer && streamer.state === 'live' && (streamer.source === 'show' || streamer.source === 'avacam')));
-    if (gp.on) gp.setView(showLive && streamer.ly && streamer.layerOk ? streamer.ly.out.texture : (ledMode === 'cam' || gp.aiming || (streamer && streamer.needsCamRT)) && djcam ? djcam.rt.texture : null, !showLive, showLive);
+    if (cine && gp.on) gp.updateLed(cine.S.mist, cine.dofFor(gp === gopro2 ? 2 : 1), goproRec && goproRec.on ? goproRec.secs : 0);
   }
   camCalStep();   // #415
   stepRealWorld(dt);   // #411 depth occlusion on / off, room planes for the laser
   if (facetWall || laser) {   // #345; #346 BEAT: bass onsets on the master, read only while the wall is on with BEAT (#406 or the laser on AUTO)
     if (!beat) beat = new Beat(engine);
-    beat.want = !!((facetWall && facetWall.on && facetWall.beat) || (laser && laser.on && laser.auto) || (dirro && dirro.on) || isFxMode(ledMode) || (portals && portals.holo.beat && portals.holoN > 0));   // #598 HOLO glitches on the beat   // #427 the phones follow the beat; #439 the wall visuals
+    beat.want = !!((facetWall && facetWall.on && facetWall.beat) || (laser && laser.on && laser.auto) || (dirro && dirro.on) || isFxMode(ledMode) || (portals && portals.holo.beat && portals.holoN > 0) || (vjdude && vjdude.obj.visible));   // #598 HOLO glitches on the beat   // #427 the phones follow the beat; #439 the wall visuals
     const bp = beat.tick(dt);
     if (portals) portals.beat = bp || 0;   // #598
     wallCamTick();   // #732
@@ -10830,24 +11976,73 @@ function frameBody() {
   }
   stepWallFx(performance.now());   // #439
   if (dirro) dirro.tick(performance.now());   // #427
-  if (dirroMark.want && xr && renderer.xr.isPresenting) {   // #438 the next trigger press (after 0.7 s) = the beacon, at the controller tip
-    const now = performance.now();
-    for (const st of xr.inputs) {
-      if (!st.connected || st.isHand || !st.source || !st.source.gamepad || !st.tip) continue;
-      const down = !!(st.source.gamepad.buttons[0] && st.source.gamepad.buttons[0].pressed), was = dirroMark.prev[st.i]; dirroMark.prev[st.i] = down;
-      if (!down || was || now - dirroMark.t0 < 700) continue;
-      const k = dirroMark.want; dirroMark.want = ''; dirro.setBeacon(k, rig.worldToLocal(st.tip.clone()));
-      toast(`Beacon ${k === 'L' ? 'LEFT' : 'RIGHT'} marked`, 2000); xr.buzz && xr.buzz(st, 0.6, 60); break;
-    }
-  }
+  markRoomTick();   // #877 MARK ROOM L / R by laser
   if (portals) portals.showLocks = !!(mprops && mprops.placer && mprops.placer.on);   // #626 padlocks only while the B laser is on
   if (portals) { if (!portals.feed) portals.feed = portalFeed; portals.tick(); }
   if (night && night.S.on) night.tick(renderer.xr.isPresenting ? renderer.xr.getFrame() : null, renderer.xr.isPresenting ? renderer.xr.getReferenceSpace() : null, dt, nightMoonDir());   // #612   // #345 #346 (#589 screen feed)
   if (domeBoot) { domeBoot = false; if (dome.on && !CAMERA_ROLE) setDome(true); }   // #346 a dome left on last time: load its sky once everything is up
   if (skySpin.speed > 0 && skybox.group.visible) { skySpin.ang = (skySpin.ang + skySpin.speed * DEG * dt) % (2 * Math.PI); applySkyTurn(); }   // #379 PANO SPIN
+  if (cine) {
+    let activeBpm = vjdude ? vjdude.bpm : 122; cabBpmRef = () => activeBpm;   // #887 nothing playing: the dude's master BPM
+    try {
+      const playing = decks.find(d => d.track && engine.state.decks[d.i] && engine.state.decks[d.i].needle && Math.abs(engine.state.decks[d.i].rate) > 0.2);
+      if (playing) activeBpm = bpmOf(playing.track) * Math.abs(engine.state.decks[playing.i].rate || 1) || 122;
+    } catch {}
+    let macroDist = 99;
+    const gca = gpActive();
+    if (gca) {
+      const gpPos = gca.cam.position;
+      for (const dg of deckGroups) macroDist = Math.min(macroDist, gpPos.distanceTo(dg.getWorldPosition(_djFloor)));
+      if (sleeveOut && sleeveOut.g) macroDist = Math.min(macroDist, gpPos.distanceTo(sleeveOut.g.getWorldPosition(_djFloor)));
+    }
+    cine.tick(dt, activeBpm, macroDist, gca === gopro2 ? 2 : 1);
+    if (skybox.group.visible) {
+      const overFog = (skydome && skydome.active && skydome.S.monolith) ? (0.35 + 0.65 * skydome.S.haze) : 0;
+      skybox.tickOverlay(dt, overFog);
+      if (skydome && skydome.active) {
+        if (beat && skydome.S.bass) beat.want = true;
+        skydome.tick(dt, { bpm: activeBpm, bassPulse: beat ? beat.pulse : 0, camH: settings.skyH, visible: skybox.group.visible });
+      }
+      const evo = cine.panoEvolution(dt, activeBpm);
+      if (evo.dTurnDeg > 0) { skySpin.ang = (skySpin.ang + evo.dTurnDeg * DEG) % (2 * Math.PI); applySkyTurn(); }
+      skybox.setEvo(evo.tint, evo.gainMul);
+      if (skybox.tickCrossfade(dt)) {
+        cine.panoBlending = false;
+        if (toolsPage === 'cine' || toolsPage === 'panolist') drawMixScreen();
+      }
+      if (!(skydome && skydome.active) && cine.shouldAutoBlend(skyVid)) blendNextPano();
+    }
+  }
   if (mprops) mprops.tick(dt);   // #478
+  if (traffic) {
+    if (skydome && skydome.active) {
+      const riseFog = skydome.S.monolith ? (0.35 + 0.65 * skydome.S.haze) : 0;
+      traffic.setAtmosphere(skyKeyLight ? skyKeyLight.color : null, skydome.S.haze, 0.28, riseFog);
+    }
+    // VR right-controller laser placement while SKY TRAFFIC is armed (Start A -> End B)
+    if (traffic.armMode && renderer.xr.isPresenting && xr && xr.hands) {
+      const rh = xr.hands.find(h => h.source && h.source.handedness === 'right' && !h.isHand);
+      if (rh && rh.ray) {
+        const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(rh.ray.getWorldQuaternion(new THREE.Quaternion())).normalize();
+        traffic.updatePreview(dir);
+        const trig = !!(rh.source.gamepad && rh.source.gamepad.buttons[0] && rh.source.gamepad.buttons[0].pressed);
+        if (trig && !traffic._prevTrig) {
+          const res = traffic.capturePoint(dir);
+          if (res === 'A') toast('Start A pinned! Aim at End B and pull trigger.', 3500);
+          else if (res) toast(`Sky Traffic lane #${traffic.lanes.length} added!`, 2200);
+          drawMixScreen();
+        }
+        traffic._prevTrig = trig;
+      }
+    }
+    traffic.tick(dt);
+  }
   if (fx) fx.preRender(dt);   // #379 FLOAT goes on here (every camera below sees it) and comes off after the frame; WATER uniforms
-  if ((ledMode === 'cam' || (streamer && streamer.wantsCam) || (gopro && gopro.aiming) || (gopro2 && gopro2.aiming)) && djcam) stepDjCam(dt);   // #220 (#331 also while the stream shows AVACAM)
+  stepDirroMorph(dt);
+  if (engine.lipsync && engine.lipsync.cal.on) engine.lipsync.stepCal(dt);
+  if (engine.lipsync && toolsPage === 'voicecal' && Math.floor(t / 66) !== Math.floor((t - dt * 1000) / 66)) drawMixScreen();   // #899 the lips move ~15 fps while the page is open
+  if ((ledMode === 'cam' || (streamer && streamer.wantsCam) || (gopro && gopro.on) || (gopro2 && gopro2.on) || (goproRec && goproRec.on)) && djcam) stepDjCam(dt);   // #907 GOPRO 1 out too: its screens went dark 600 ms after letting go
+  gpScreens();   // #907 the only place the GoPro screens get their picture   // #826 GOPRO 2 out = its selfie screen keeps filming (it froze 3 s after release: only 'aiming' ran the camera)   // #220 (#331 also while the stream shows AVACAM)
   stepArmSleeves();   // #347
   if (streamer) streamer.tick();   // #331
   const domeSolid = skybox.group.visible && !(portals && (portals.holeN > 0 || portals.revN > 0)) && !(realDepth && realDepth.on && realDepth.ok);
@@ -10867,8 +12062,21 @@ function frameBody() {
   if (fx) fx.postRender();   // #379 the floated gear back in its real place for hands, grabs and saving
 }
 // #427 DIRROGRAM: the show to the audience phones through the relay (dirro-host.js)
-if (!CAMERA_ROLE) dirro = new DirroHost({ renderer, rig, camera, getXr: () => xr, handFit: () => (xr ? xr.handFit : null),   // #469 getBeat: () => tapBeat() || beat, tapBpm: () => (wtapOn() ? 60000 / wtap.iv : 0), laser, micLevel, nowPlaying: dirroNow,
+if (!CAMERA_ROLE) dirro = new DirroHost({ renderer, rig, camera, roomState, pubName: () => 'DirroDJ',   /* #876 */ getXr: () => xr, handFit: () => (xr ? xr.handFit : null),   // #469 getBeat: () => tapBeat() || beat, tapBpm: () => (wtapOn() ? 60000 / wtap.iv : 0), laser, micLevel, nowPlaying: dirroNow,
   scrollText: () => (scroller && scroller.on ? scroller.text : ''),
+  getDomePic: () => (dome.on && domePic && !(skydome && skydome.active)) ? domePic : null,   // #875
+  skyDomeState: sent => (dome.on && domePic && !(skydome && skydome.active)) ? ((!sent || sent.has(domePic.id)) ? { on: 1, pano: domePic.id, t: Math.round(skybox.group.rotation.y * 1000) / 1000 } : null) : (skydome && skydome.active && dome.on) ? { on: 1, t: Math.round(skybox.group.rotation.y * 1000) / 1000, w: skydome.S.world, m: skydome.S.monolith ? 1 : 0, my: Math.round((skydome.S.monolithY || 0) * 100) / 100, gr: skydome.S.grade, h: Math.round(skydome.S.haze * 100) / 100, cyc: skydome.S.cycle, sp: skydome.S.speed, bs: Math.round((skydome.S.bodySize || 1) * 100) / 100, ph: Math.round(skydome.S.phase * 100) / 100 } : null,
+  portalState: () => {
+    if (!portals || !portals.on) return null;
+    const list = portals.active().filter(f => f.kind && f.kind[0] === 'p').map(f => ({
+      p: [Math.round(f.obj.position.x * 100) / 100, Math.round(f.obj.position.y * 100) / 100, Math.round(f.obj.position.z * 100) / 100],
+      q: [Math.round(f.obj.quaternion.x * 1000) / 1000, Math.round(f.obj.quaternion.y * 1000) / 1000, Math.round(f.obj.quaternion.z * 1000) / 1000, Math.round(f.obj.quaternion.w * 1000) / 1000],
+      hx: Math.round(f.half.x * 100) / 100, hy: Math.round(f.half.y * 100) / 100,
+      r: Math.round(Math.min(0.30, 0.42 * Math.min(f.half.x, f.half.y)) * 100) / 100,
+      d: f.kind === 'pdoor' ? 1 : 0,
+    }));
+    return list.length ? list : null;
+  },
   getSky: () => (ledMode === 'meta' && ballSky.cv ? ballSky : null),   // #762
   getLed: () => (ledMode === 'card' && cardWall.pic ? { img: true, name: 'card:' + cardWall.name, file: cardWall.file } : { img: !!(led.on && led.img), name: led.name, file: led.name ? led.fileNamed(led.name) : null }),   // #434 (#446 the card's still)   // #434 the LED wall's picture
   tvCanvas: () => (streamer && streamer.active ? streamer.canvas : null),   // #434 the stream / venue-screen picture
@@ -10896,16 +12104,41 @@ function djGear() {
 function djPrep() {   // what the camera must not see: XR hand / controller models and occluders
   const undo = [], hide = o => { if (o && o.visible) { o.visible = false; undo.push(o); } };
   if (streamer ? !streamer.showOpt.neon : DJ_HIDE_NEON.has(djSet.preset) && !gpActive()) hide(neon);   // #372 the OBJECTS toggle decides (its back faces FRONT / FADERS / low, which is accepted when it is on); no streamer (phone): the old rule, #337 the GoPro sees what it sees
-  if (xr) for (const st of xr.inputs) { hide(st.hand); hide(st.grip); hide(st.tipDot); hide(st.hitDot); hide(st.occS); hide(st.occC); hide(st.ray); if (st.ctlHand) hide(st.ctlHand.root); }
-  if (xr && xr.glove) hide(xr.glove.root);   // #287 the DJ CAM robot has its own gloves
+  const robotGhost = djSet.style === 'robot' && xr && (xr.getCtlLook() === 'ghostglove' || xr.getCtlLook() === 'holohand');
+  const keepFloatingHands = (!!(AVATAR_STYLES[djSet.style] && AVATAR_STYLES[djSet.style].noBody) || robotGhost) && xr;
+  const keepGripCtl = keepFloatingHands && xr.getCtlLook() === 'controller';
+  if (robotGhost && avatars.robot && avatars.robot.hands) for (const H of avatars.robot.hands) hide(H.mesh);
+  if (xr) for (const st of xr.inputs) { hide(st.hand); if (!keepGripCtl) hide(st.grip); hide(st.tipDot); hide(st.hitDot); hide(st.occS); hide(st.occC); hide(st.ray); if (st.ctlHand && !keepFloatingHands) hide(st.ctlHand.root); }
+  if (xr && xr.glove && !(keepFloatingHands && xr.getCtlLook() === 'glove')) hide(xr.glove.root);   // #287 the DJ CAM robot has its own gloves
   if (gopro && gopro.on) hide(gopro.obj);   // #337 #372 hidden only from its own camera
   if (gopro2 && gopro2.on) hide(gopro2.obj);
   // #795 Tunnel-feedback guard: if CYCLOWALL DirroDj📹 is showing the live camera while GOPRO 2 is active/recording, hide the wall from DjCam so no infinite mirror tunnel is filmed
   if (gopro2 && gopro2.on && ledMode === 'cam' && facetWall && facetWall.obj) hide(facetWall.obj);
   const bg = scene.background, roomV = room.visible;
   if (!bg && !skybox.group.visible) { scene.background = BG; room.visible = true; }   // passthrough: studio floor + dark backdrop for the camera
-  return () => { for (const o of undo) o.visible = true; scene.background = bg; room.visible = roomV; };
+  const cab = cabinSkyPrep(undo, hide);   // #887
+  return () => { for (const o of undo) o.visible = true; scene.background = bg; room.visible = roomV; if (cab) cabinSky.visible = false; };
 }
+// #822 (owner: panos don't light the avatar, dark in SCAN and LIT). three.js ignores a material's envMapIntensity while it uses
+// scene.environment (it takes scene.environmentIntensity: 0.6 in passthrough, so the cam's avatar got 60 % of the pano light),
+// and night panos are dark. The avatar (not the robot, which has its neon chrome) now holds the scene's environment as its
+// own envMap, turned with the dome, at a gain that lifts dark panos: 0.45 / pano brightness, 1x .. 3x (1x without DOME LIGHT).
+let avEnvGain = 1;
+function avatarEnvSync() {
+  const a = avatar; if (!a || !a.root || a === avatars.robot) return;
+  const env = scene.environment; let g = 1;
+  if (domeLightOn() && skyAvg) { const l = 0.2126 * skyAvg[0] + 0.7152 * skyAvg[1] + 0.0722 * skyAvg[2]; g = Math.min(3, Math.max(1, 0.45 / Math.max(0.05, l))); }
+  avEnvGain = g;
+  a.root.traverse(o => {
+    if (!o.isMesh) return;
+    for (const m of (Array.isArray(o.material) ? o.material : [o.material])) {
+      if (!m || !m.isMeshStandardMaterial) continue;
+      if (m.envMap !== env) { m.envMap = env; m.needsUpdate = true; }
+      m.envMapIntensity = g; if (m.envMapRotation) m.envMapRotation.copy(scene.environmentRotation);
+    }
+  });
+}
+setInterval(avatarEnvSync, 700);
 function eyewearHudInfo() {
   const on = decks.filter(d => d.track && engine.state.decks[d.i] && engine.state.decks[d.i].needle && Math.abs(engine.state.decks[d.i].rate) > 0.2);
   const loud = d => (mixVal[(d.i ? 'B' : 'A') + '.fader'] || 0) * (d.i ? Math.min(1, 1 + mixVal.xfader) : Math.min(1, 1 - mixVal.xfader));
@@ -10925,6 +12158,19 @@ function eyewearHudInfo() {
     playing: !!(st.needle && Math.abs(st.rate || 0) > 0.2),
   };
 }
+// #907 (owner: the GoPro screens flicker in and out) one writer, once per frame, after the DJ CAM step. Before, the per-frame
+// loop and stepDjCam both set them: while SHOWTIME! was live the loop showed the stream layer (stored upside down) and the
+// DJ CAM frames the GoPro picture, so they alternated; GOPRO 1 alone went dark 600 ms after letting go.
+let cineLastHdr = false;
+function gpScreens() {
+  const fresh = djcam && performance.now() - djcamLastT < 1000;
+  const live = streamer && streamer.live && streamer.source === 'show' && streamer.ly && streamer.layerOk;
+  for (const gp of [gopro, gopro2]) if (gp && gp.on) {
+    if (fresh) gp.setView(cineLastTex || djcam.rt.texture, cineLastTex ? cineLastHdr : djcam.rt.texture.type !== THREE.UnsignedByteType, false);
+    else if (live) gp.setView((streamer.ly.readRT || streamer.ly.out).texture, false, true);
+    else gp.setView(null);
+  }
+}
 function stepDjCam(dt) {
   const gear = djGear(), xrOn = renderer.xr.isPresenting;
   const pose = xrOn ? xrPose(renderer, xr && xr.inputs) : demoPose(rig, gear, (performance.now() - _djT0) / 1000);
@@ -10936,24 +12182,38 @@ function stepDjCam(dt) {
         gopro2.obj.updateMatrixWorld();
         lookAt = gopro2.obj.localToWorld(_gp2Look.copy(gopro2.lensLocal));
       }
-      avatar.update({ ...pose, floorY: rig.getWorldPosition(_djFloor).y, mic: vis.rms, vis, lookAt, dt });
+      const fullPose = { ...pose, floorY: rig.getWorldPosition(_djFloor).y, mic: vis.rms, vis, lookAt, dt };
+      avatar.update(fullPose);
+      // #846 Pose companion morph avatar (shared holo-hemmed breastplate + wiping head)
+      const cp = avatars.cyber_plate, rb = avatars.robot;
+      if (cp && cp !== avatar && cp.ready && cp.root.visible) cp.update(fullPose);
+      if (rb && rb !== avatar && rb.ready && rb.root.visible) rb.update(fullPose);
     }
     catch (e) { if (!stepDjCam.err) { stepDjCam.err = true; console.error(e); toast('Avatar error (headset keeps running): ' + e.message, 5000); } }
   }
   if (eyewear) eyewear.sync(avatar, pose, !!(avatar && avatar.root.visible), dt, eyewearHudInfo());
   if (avatar && avatar.setVrTemples) avatar.setVrTemples(!!(eyewear && eyewear.style === 'vr' && eyewear.worn), dt);   // #810 arms under the beanie
   const dj = rig.worldToLocal(pose.head.p.clone()); djLastRig = dj.clone();   // #731
-  const gcam = gpActive(); if (gcam) goproToDjcam(gcam); else djcam.aimAt(gear, dj);   // #337 the GoPro, when it is out, is the camera
+  const gcam = gpActive(), dcut = gcam && vjdude ? vjdude.cutPose() : null;   // #887 the dude's cut wins while he works
+  if (dcut) dudeCutToDjcam(dcut); else if (gcam) goproToDjcam(gcam); else { djcam.fit = { y: holoScr ? holoScr.y : 1.15, out: 0.5, w: 3.4 }; djcam.aimAt(gear, dj); cabinPush(pose, gear, dt); }
+  if (gcam || dcut || djSet.preset !== 'cabin') cabinPushReset();   // #908 fit for DIRRODJ CAM   // #337 the GoPro, when it is out, is the camera
   const gp2Live = !!(gopro2 && gopro2.on);
   const gp2Rec = !!(goproRec && goproRec.on);
   if (gp2Rec && !gp2Live) goproRec.stop();   // auto-stop recording if GOPRO 2 is hidden/switched away
-  if (gp2Live || gp2Rec || ledMode === 'cam' || !streamer || streamer.needsCamRT || ((gopro && gopro.aiming) && !(streamer.live && streamer.source === 'show'))) {
-    const did = roboRender(pose, gear, dt, () => djcam.render(scene, dt, xrOn ? (testState.cam2 ? 2 : 3) : 2, djPrep));
+  if (gp2Live || gp2Rec || ledMode === 'cam' || !streamer || streamer.needsCamRT || (gopro && gopro.on)) {
+    // #828 only GOPRO 2's selfie screen wants the picture (not recording, no stream / CYCLOWALL / aiming GOPRO 1): half rate (headset every 6th frame, ~12 fps)
+    const selfieOnly = (gp2Live || (gopro && gopro.on)) && !gp2Rec && ledMode !== 'cam' && !(streamer && (streamer.needsCamRT || streamer.wantsCam)) && !(gopro && gopro.aiming);
+    const every = (xrOn ? (testState.cam2 ? 2 : 3) : 2) * (selfieOnly ? 2 : 1);
+    const did = roboRender(pose, gear, dt, () => djcam.render(scene, dt, every, djPrep, gp2Rec ? 39 : 0));   // #940 24 fps time-based gate while GOPRO 2 records (39 ms hits every 3rd 72 Hz frame cleanly)
     if (did) {
+      djcamLastT = performance.now();
       const isHdr = djcam.rt.texture.type !== THREE.UnsignedByteType;
+      const outTex = cine ? cine.processGoPro(renderer, djcam.rt.texture, djcam.rt.width, djcam.rt.height, isHdr, false) : djcam.rt.texture;
+      const outHdr = !cine && isHdr;
+      cineLastTex = cine ? outTex : null;
       if (ledMode === 'cam' && !(gp2Live && gp2Rec)) camToWall();
-      if (gp2Live) gopro2.setView(djcam.rt.texture, isHdr, false);
-      if (gp2Rec) goproRec.pushFrame(renderer, djcam.rt.texture, isHdr);
+      cineLastHdr = outHdr;   // #907 gpScreens() puts it on the screens
+      if (gp2Rec) goproRec.pushFrame(renderer, outTex, outHdr);
     }
   }   // #258 CAM 2ND FRAME test (#336: SHOW renders its own layer from this camera; #795 GOPRO 2 selfie preview & 720p30 H.264 rec)
   else djcam.t += dt;
@@ -11021,6 +12281,40 @@ function wallCamTick() { if (facetWall) { facetWall.ext = isFxMode(ledMode) ? fx
 // framing his head and hands, drifting a little closer and back (13 s) and about 10 degrees to each side of him (19 s), with a
 // small hand-held wander. It only takes the DJ CAM camera for its own renders; GoPro / SHOWTIME! keep their pose.
 const RC = { t: 0, p: null, a: null }, _rcP = new THREE.Vector3(), _rcA = new THREE.Vector3(), _rcQ = new THREE.Quaternion(), _rcV = new THREE.Vector3();
+// #918 DIRRODJ CAM push: the wide cabin shot holds at least 8 bars, then now and then the camera pushes in on the DJ's
+// face or hands (2 bars in, 2-4 bars held, 2 bars out) and goes wide again. Bars from the playing deck's BPM (else the dude's).
+let cabBpmRef = () => 124;
+const CP = { st: 'wide', t: 0, len: 0, w: 0, tgt: 'face', p: null, a: null };
+function cabinPushReset() { if (CP.st !== 'wide' || CP.w > 0) { CP.st = 'wide'; CP.t = 0; CP.len = 0; CP.w = 0; } if (cine) cine.pushFocus = null; }
+function cabinPush(pose, gear, dt) {
+  const bar = 240 / Math.max(60, Math.min(200, cabBpmRef() || 124));
+  if (!CP.len) CP.len = (8 + 8 * Math.floor(Math.random() * 2)) * bar;   // first hold: 8 or 16 bars
+  CP.t += dt;
+  const hs = (pose.hands || []).filter(h => h && h.p);
+  if (CP.t >= CP.len) {
+    CP.t = 0;
+    if (CP.st === 'wide') { if (Math.random() < 0.5) { CP.st = 'in'; CP.len = 2 * bar; CP.tgt = hs.length && Math.random() < 0.5 ? 'hands' : 'face'; } else CP.len = 8 * bar; }   // now and then, never sooner than 8 bars
+    else if (CP.st === 'in') { CP.st = 'hold'; CP.len = (2 + Math.floor(Math.random() * 3)) * bar; }
+    else if (CP.st === 'hold') { CP.st = 'out'; CP.len = 2 * bar; }
+    else { CP.st = 'wide'; CP.len = (8 + 8 * Math.floor(Math.random() * 2)) * bar; }
+  }
+  const f = Math.min(1, CP.t / CP.len), ease = x => x * x * (3 - 2 * x);
+  CP.w = CP.st === 'in' ? ease(f) : CP.st === 'hold' ? 1 : CP.st === 'out' ? 1 - ease(f) : 0;
+  const head = pose.head && pose.head.p ? rig.worldToLocal(pose.head.p.clone()) : new THREE.Vector3(gear.mixer.x, gear.top + 0.55, gear.mixer.z + 0.45), aim = head.clone(); let d = 0.95;
+  const subj = new THREE.Vector3(gear.mixer.x, gear.top, gear.mixer.z).add(head).multiplyScalar(0.5);   /* #920 wide focus: half way between the DJ's head and the decks */
+  const wideD = Math.max(0.6, rig.worldToLocal(djcam.cam.position.clone()).distanceTo(subj));
+  if (CP.w <= 0.001) { if (cine) cine.pushFocus = { d: wideD, w: 0, wd: wideD }; return; }
+  if (CP.tgt === 'hands' && hs.length) { aim.copy(hs.map(h => rig.worldToLocal(h.p.clone())).reduce((a, b) => a.add(b), new THREE.Vector3()).multiplyScalar(1 / hs.length)); d = 0.8; }
+  else aim.y -= 0.04;   // face: eyes a little above the middle of the frame
+  const c = djcam.cam, wideP = rig.worldToLocal(c.position.clone()), dir = wideP.clone().sub(aim); dir.y *= 0.5; dir.normalize();
+  const closeP = aim.clone().addScaledVector(dir, d); closeP.y += CP.tgt === 'hands' ? 0.32 : 0.05;
+  if (!CP.p) { CP.p = closeP.clone(); CP.a = aim.clone(); }
+  CP.p.lerp(closeP, 1 - Math.exp(-dt * 4)); CP.a.lerp(aim, 1 - Math.exp(-dt * 6));   // the close shot follows the DJ smoothly
+  const P = wideP.lerp(CP.p, CP.w), A = (djcam.aimRig ? djcam.aimRig.clone() : aim.clone()).lerp(CP.a, CP.w);
+  c.position.copy(rig.localToWorld(P)); c.updateMatrixWorld(); c.lookAt(rig.localToWorld(A));
+  c.rotateZ(0.0035 * Math.sin(performance.now() / 1000 * 0.41 + 0.7)); c.updateMatrixWorld(true);
+  if (cine) cine.pushFocus = { d: Math.max(0.4, P.distanceTo(CP.a)), w: CP.w, wd: wideD, k: CP.tgt === 'hands' ? 0.35 : 1 };   /* #923 hands / decks push: deeper focus so hands, platters and mixer all stay sharp; the face keeps the full isolation */   // the rack focus lands on the face / hands while pushed in
+}
 function roboStep(pose, gear, dt) {
   const t = RC.t += dt, TAU = Math.PI * 2;
   const head = rig.worldToLocal(_rcV.copy(pose.head.p)).clone(), aim = head.clone();
@@ -11081,8 +12375,57 @@ if (!CAMERA_ROLE) {
   mprops.listCb = () => { if (toolsPage === 'props') drawMixScreen(); };
   mprops.snap = f => snapPortal(f);   // #592
   mprops.snapProp = p => snapProp(p);   // #599
-  mprops.extra = () => [...(portals ? portals.active() : []), ...[gopro, gopro2].filter(g => g && g.on)];   // #591 GoPros too   // #586 the B placement laser also picks up portal frames
+  mprops.extra = () => [...(portals ? portals.active() : []), ...[gopro, gopro2].filter(g => g && g.on), ...laserStageItems()];   /* #932 + flight case, record crate, Twitch panel */   // #591 GoPros too   // #586 the B placement laser also picks up portal frames
   try { mprops.load(); } catch (e) { console.warn('movie props load', e); }
+}
+// #932 the B placement laser also carries the flight case (incl. the TRAY, which can sink under the real floor), the
+// record crate and the Twitch chat panel. Aim, hold GRIP: it rides on the beam (stick = closer / away); case and crate
+// stay upright (only their turn follows the hand); the case carries what stands on it, the crate settles onto a top.
+const _lsM = new THREE.Matrix4(), _lsI = new THREE.Matrix4(), _lsP = new THREE.Vector3(), _lsQ = new THREE.Quaternion(), _lsS = new THREE.Vector3(), _lsE = new THREE.Euler(), _lsR = new THREE.Ray(), _lsV = new THREE.Vector3();
+function lsLocalBox(obj) {   // the object's own (unrotated) bounding box from its visible meshes
+  const box = new THREE.Box3(); obj.updateWorldMatrix(true, true); _lsI.copy(obj.matrixWorld).invert();
+  obj.traverse(m => { if (!m.isMesh || !m.visible || !m.geometry) return; const g = m.geometry; if (!g.boundingBox) g.computeBoundingBox(); const b = g.boundingBox.clone().applyMatrix4(_lsM.copy(_lsI).multiply(m.matrixWorld)); if (isFinite(b.min.x)) box.union(b); });
+  return box;
+}
+function lsRayT(obj, box, o, d) {
+  obj.updateWorldMatrix(true, false); _lsI.copy(obj.matrixWorld).invert();
+  _lsR.origin.copy(o).applyMatrix4(_lsI); _lsV.copy(o).add(d).applyMatrix4(_lsI).sub(_lsR.origin); const L = _lsV.length(); if (L < 1e-9) return -1; _lsR.direction.copy(_lsV).divideScalar(L);
+  const h = _lsR.intersectBox(box, _lsV); return h ? _lsR.origin.distanceTo(h) / L : -1;
+}
+const lsCache = {};
+function laserStageItem(key) {
+  if (lsCache[key]) return lsCache[key];
+  const it = {
+    isRigid: true, upright: true, key, held: false, mp: { save: () => stage.save() }, st: null, _box: null, _bt: 0,
+    get obj() { return stage.object(key); },
+    localBox() { const t = performance.now(); if (!this._box || t - this._bt > 1500) { this._box = lsLocalBox(this.obj); this._bt = t; } return this._box; },   // re-measured now and then (the case can be resized)
+    rayT(o, d) { const ob = this.obj; if (!ob || !ob.parent || !ob.visible) return -1; return lsRayT(ob, this.localBox(), o, d); },
+    grab() { this.held = true; this.st = stage.beginMove(key); },
+    hold(world) {
+      rig.updateMatrixWorld(); _lsM.copy(rig.matrixWorld).invert().multiply(world); _lsM.decompose(_lsP, _lsQ, _lsS);
+      _lsE.setFromQuaternion(_lsQ, 'YXZ'); const ob = this.obj; ob.position.copy(_lsP); ob.rotation.set(0, _lsE.y, 0);
+      if (key !== 'caseA') { ob.position.y = Math.max(0, ob.position.y); clampStack(key); }   // the crate never goes under a top it is over
+    },
+    placeHandles() {},
+    release() { this.held = false; if (this.st) stage.endMove(this.st); this.st = null; if (key !== 'caseA') settleStack(key); this._box = null; },
+  };
+  return (lsCache[key] = it);
+}
+const lsTablet = { isRigid: true, held: false, mp: { save: () => saveTablet() }, _box: null,
+  get obj() { return TABLET; },
+  localBox() { return this._box || (this._box = lsLocalBox(TABLET)); },
+  rayT(o, d) { return TABLET.visible ? lsRayT(TABLET, this.localBox(), o, d) : -1; },
+  grab() { this.held = true; tabletGrab(); },
+  hold(world) { tabletHold(world); },
+  placeHandles() {},
+  release() { this.held = false; tabletRelease(); drawMixScreen(); } };
+function laserStageItems() {
+  const out = [];
+  if (cases.caseA) out.push(laserStageItem('caseA'));
+  if (stage.items.crate) out.push(laserStageItem('crate'));
+  if (chatPanel && chatPanel.on) out.push(chatPanel);
+  out.push(lsTablet);   /* the tablet remote: free to turn any way; let go within 8 cm of its slot and it docks */
+  return out;
 }
 // ------------------------------------------------------------------ XR input (hands + controllers)
 const xr = CAMERA_ROLE ? null : setupXR({   // #161: the phone has no hands or controllers to drive
@@ -11090,12 +12433,12 @@ const xr = CAMERA_ROLE ? null : setupXR({   // #161: the phone has no hands or c
   renderer, scene, crateRig, crate, mixer, decks, MOVABLE, saveLayout, mixVal, heldPitch, sleeveMap, crateState,
   stage, cases, resizeCase, deckGroups, clampStack, settleStack, gearLocked, gearLockMsg, snapYaw: isDeckKey, mixFeel: () => MIXFEEL, targetLightOn: () => !!settings.targetLight,   // #605   // #378
   REC, DECK, CRATE, ARM,
-  castRay, interactive, pointerDown, pointerMove, pointerUp, tabletGrab, tabletHold, tabletRelease, tabletScale, saveTablet, scrDir: () => scrDir, gopro, get props() { return [gopro, gopro2, eyewear, laser, ...(boardTools ? boardTools.props() : []), chatPanel, chalkboard, ...(portals ? portals.active() : []), facetWall, ...(fx ? fx.props() : []), ...(mprops ? mprops.props() : [])].filter(Boolean); },   // #806 + eyewear; #379 + FLOAT balls, WATER   // #337 #340 #345 #346 (every portal frame that is out)
+  castRay, interactive, pointerDown, pointerMove, pointerUp, tabletGrab, tabletHold, tabletRelease, tabletScale, saveTablet, scrDir: () => scrDir, gopro, get props() { return [gopro, gopro2, eyewear, laser, ...(boardTools ? boardTools.props() : []), chatPanel, chalkboard, vjdude, holoScr, ...(portals ? portals.active() : []), facetWall, ...(fx ? fx.props() : []), ...(mprops ? mprops.props() : [])].filter(Boolean); },   // #806 + eyewear; #379 + FLOAT balls, WATER   // #337 #340 #345 #346 (every portal frame that is out)
   setMix, pressControl, setPitch, setPower, pitchFromLocalZ, sliderFromLocal, setLastTouched: i => { lastTouched = i; },
   trayScreen: () => (acidTray.open ? pvScreen : null), trayPress, trayDrag, trayRelease,   // #619
   reelAt: acidReelAt, reelTurn: acidReelTurn, reelEnd: () => acidNudge(0), cassGrab, cassRelease,   // #621
   acidKnobs: acidKnobs3D, knobTick: acidKnobTick, knobEnd: acidKnobEnd, knobObj: acidKnobObj, knobAxis: acidKnobAxis,   // #608 / #616 (own line: #608 had commented out the fader / pitch helpers above)
-  scratchBegin, scratchMove, scratchEnd, spindleTwist, spindleHold, spindleRelease,
+  scratchBegin, scratchMove, scratchEnd, spindleTwist, spindleHold, spindleRelease, isVReal,
   deckState: d => ({ st: engine.state.decks[d.i], driving: !!d.motorOn && d.power !== false, model: settings.deckModel }),   // #120 haptics
   armGrab, armDrag, armRelease,
   needleDown: d => !!(d.record && ((engine.state.decks[d.i] && engine.state.decks[d.i].needle) || (d.arm && (d.arm.lift < 0.5 || d.arm.dragDown)))),   // #451
@@ -11103,11 +12446,73 @@ const xr = CAMERA_ROLE ? null : setupXR({   // #161: the phone has no hands or c
   sleeveGrabTest, sleeveGrab, sleeveHeldBy, sleeveSlideTest, sleeveSlideTo, sleevePulled, sleeveRelease, spiderGrabTest, spiderGrab, spiderRelease,
   crateScreenPress, crateScreenRelease, mixScreenPress, holdBeat1, releaseBeat1, holdLooper, crateSelect, crateWalkStep, drawCrateScreen, layoutSleeves, crateDisc,
   // #591 A no longer pulls the GoPro to the hand: the B placement laser picks it up (grip) and pushes / pulls it (stick)
-  neon, NEON, setNeonScale, saveNeonScale, releaseMilk, MILK, flyingMilk, toast, mixScreenRelease, mixScreenDrag, mixScreenDragging, mixScreenGrabAt,
-  lidShut, crateLidOpen, crateMicSelect, lidGrabTest, lidGrab, lidRelease, lidDragTo: (P, off) => lidSet(lidAngleOf(P) + off), lidOffset: P => lidSt.a - lidAngleOf(P),
+  neon, NEON, setNeonScale, saveNeonScale, releaseMilk, MILK, flyingMilk, toast, mixScreenRelease, mixScreenDrag, mixScreenDragging, mixScreenGrabAt, mixScreenNudge,
+  lidShut, crateLidOpen, crateMicSelect, calTap: () => relCalTap(), lidGrabTest, lidGrab, lidRelease, lidDragTo: (P, off) => lidSet(lidAngleOf(P) + off), lidOffset: P => lidSt.a - lidAngleOf(P),
   nudgePitch: (d, delta) => { lastTouched = d.i; setPitch(d, d.pitch + delta); },
   // gemini_neon 2026-11-19: Quest right thumbstick click toggles play/stop of currently armed Looper slot (never records/clears)
+  // #870 Popout Twitch ChatPanel interactive buttons ([✕] delete, REPLY -> Quest keyboard/mic, SEND)
+  chatPanelPoke: (P, act) => {
+    if (!chatPanel || !chatPanel.on || !chat) return null;
+    const hit = chatPanel.pokeHit(P);
+    if (!hit || !act) return hit;
+    if (hit.kind === 'reply') {
+      // #870b Stream Quest 3 system keyboard / mic dictation straight into the popout Twitch ChatPanel board (never hijacks Tablet Remote!)
+      sysKbTap('chat');
+    } else if (hit.kind === 'send') {
+      const r = chat.send(chatDraft);
+      if (r.ok) { chatDraft = ''; chatPanel.draw(chat, chatRedraw, chatDraft); toast('Sent to #' + chat.channel, 1500); }
+      else if (r.err === 'no-token') toast('Paste a Twitch chat OAuth token in Settings (or CHAT > TOKEN…) to send replies.', 3800);
+      else if (r.err === 'not-authed') { chat.stop(); chat.tries = 0; chat.start(); toast('Reconnecting with your token — tap SEND again in 1 s.', 2600); }
+      else if (r.err === 'offline') toast('Chat not connected yet.', 2000);
+    } else if (hit.kind === 'del' && hit.id) {
+      chat.deleteMsg(hit.id).then(onTwitch => {
+        toast(onTwitch ? 'Message deleted on Twitch & board' : 'Message removed from board', 1600);
+      });
+    }
+    return hit;
+  },
+  // #884 SAY: right GRIP held in empty air (no grab) and let go = open the dude's draft (inside the squeezeend event: a user gesture)
+  sayArm: on => { if (vjdude) vjdude.setArm(!!on); },
+  sayOpen: () => sayOpen(), vjdude,
+  // #881 A on the right controller: HEADSET CAM on the output / off again (back to the camera it replaced). Was the #404 GoPro summon.
+  onA: () => hcamToggle(),   // #881 / #886 HEADSET CAM on the output, and back
+
+  // #815 left controller Y: the DJ avatar winks its left eye with a slight left smile
+  onLeftY: () => { if (avatar && typeof avatar.wink === 'function') { avatar.wink(); return true; } return false; },
+  // #864 left controller X: quick toggle between Holographic Hands (holohand) and Holographic Controllers (controller)
+  onLeftX: () => {
+    if (!xr) return false;
+    const next = xr.getCtlLook() === 'controller' ? 'holohand' : 'controller';
+    xr.setCtlLook(next);
+    const el = document.getElementById('sHands'); if (el) el.value = next;
+    drawMixScreen();
+    toast(next === 'controller' ? 'HOLOGRAPHIC CONTROLLERS' : 'HOLOGRAPHIC HANDS', 1400);
+    return true;
+  },
+  onDirroMorph: () => triggerDirroMorph(),
+  // #871 Idle right thumbstick +X / -X slowly rotates the active GoPro around its center Y axis
+  onRightStickX: (ax, dt) => {
+    const gp = gpActive();
+    if (!gp || !gp.obj) return;
+    if (ax === 0) { gp.save(); return; }
+    const e = new THREE.Euler().setFromQuaternion(gp.obj.quaternion, 'YXZ');
+    e.y -= ax * dt * 0.72;   // ~41 deg/s smooth pan around GoPro center Y axis
+    gp.obj.quaternion.setFromEuler(e);
+  },
   onRightStick: () => {
+    // #871 Right thumbstick click: if a GoPro is active, first press levels it (zeroes pitch & roll);
+    // every subsequent press rotates & levels it on its Y axis in 15-degree steps!
+    const gp = gpActive();
+    if (gp && gp.obj) {
+      const e = new THREE.Euler().setFromQuaternion(gp.obj.quaternion, 'YXZ');
+      const tilted = Math.abs(e.x) > 0.035 || Math.abs(e.z) > 0.035;   // > 2 deg off-level
+      if (!tilted) e.y += 15 * DEG;
+      e.x = 0; e.z = 0;
+      gp.obj.quaternion.setFromEuler(e);
+      gp.save();
+      toast(tilted ? 'GOPRO LEVELLED' : `GOPRO LEVEL · ${Math.round(((e.y / DEG) % 360 + 360) % 360)}° (+15°)`, 1400);
+      return true;
+    }
     if (!engine.ctx || !engine.looper || !looper.data) return false;
     if (looper.state === 'stop') { engine.looperPlay(); looper.state = 'play'; }
     else if (looper.state === 'play') { engine.looperStop(); looper.state = 'stop'; }
@@ -11179,13 +12584,18 @@ async function applyEnv() {
   applySky();
 }
 // #182: layout of a picture (per Settings > Pano type): { layout: 'mono' | 'ou' | 'sbs', swap } or null = not a panorama
-function skyLayoutFor(w, h) {
+// #821 EAC (YouTube 3x2 equi-angular cubemap): a name with 'eac' / 'snapyt', or Pano type EAC; drawn as one mono picture, the dome shader unfolds it
+function isEacName(n) { return /(^|[^a-z])eac|snapyt/i.test(n || ''); }   // 'eac' starting a word (_eac, -eac, EAC360; not beach / peace), or a snapyt download (#822)
+function wantEac() { const t = settings.skyType; return t === 'eac' || (t === 'auto' && isEacName(settings.skyFile)); }
+function skyLayoutFor(w, h, vid = false) {   // #931 vid: a video pano (4:3 = squeezed over-under 3D)
   const t = settings.skyType;
-  if (t === 'auto') { const l = detectLayout(w, h); return l ? { layout: l, swap: false } : null; }
+  if (t === 'eac' || (t === 'auto' && isEacName(settings.skyFile))) return { layout: 'mono', swap: false };   // #821
+  if (t === 'auto') { const l = vid ? detectVideoLayout(w, h) : detectLayout(w, h); return l ? { layout: l, swap: false } : null; }
   return { layout: t.replace('-swap', ''), swap: t.endsWith('-swap') };
 }
 // Use a picked (or stored) image file: the lighting copy (left eye, <= 2048 wide) and, for panoramas, the full-size sky.
 async function useSkyFile(f, fresh) {
+  if (skydome) skydome.active = false;
   skyFactory = false;   // #538 a real sky replaces the factory one
   const bmp = await createImageBitmap(f), L = skyLayoutFor(bmp.width, bmp.height);
   let c;
@@ -11200,6 +12610,7 @@ async function useSkyFile(f, fresh) {
   envLight.setImage(c); skyKeyLight = brightestDir(c); skyAvg = panoAvg(c);
   if (L) { try { closeSkyVideo(); await skybox.load(f, L.layout, L.swap); skybox.setHeight(settings.skyH); } catch (e) { skybox.setImage(null); toast('Panorama too big for this device: ' + e.message, 4000); } }
   else skybox.setImage(null);
+  setDomeEac(!!L && wantEac());   // #821 on for EAC, off for everything else (was on-only, #797)
   skyInfo(dims, L); applySky();
 }
 async function ensureSky(force) {   // full-size panorama from storage, loaded when first shown (#346 force: for the DOME, whatever the light setting)
@@ -11228,11 +12639,71 @@ function closeSkyVideo() { if (skyVid) { closePanoVideo(skyVid); skyVid = null; 
 // DOME turn on; with a GoPro out the stream shows the GoPro shot over it, and portals stay in the scene as they are.
 async function panoToDome(folder, name) {
   try {
+    if (skydome) skydome.active = false;
     await useSkyMedia(folder, name);
+    if (cine) cine.markPanoStarted();
     setBackdrop('dome'); if (!dome.on) await setDome(true);
     const gp = gpActive(); if (gp && streamer && streamer.source !== 'show') streamer.setSource('show');
   } catch (e) { toast('Dome: ' + e.message, 4000); }
   drawMixScreen();
+}
+// #858 Freeze-Frame Handover: freeze Video A's current frame, close Video A decoder, open Video B / Still B, crossfade smoothly
+async function blendToPano(folder, name, durSec = 7.5) {
+  if (!cine || cine.panoBlending) return;
+  const f = await media.getFile(folder, name);
+  if (!f) { toast('Not on this headset: ' + name, 2500); return; }
+  cine.panoBlending = true;
+  if (toolsPage === 'cine' || toolsPage === 'panolist') drawMixScreen();
+  try {
+    // 1. Freeze current pano frame onto mapA
+    skybox.freezeCurrent(skyVid);
+    // 2. Immediately free old video decoder BEFORE opening the next video
+    closeSkyVideo();
+    skyFactory = false;
+    settings.skyMedia = folder + '/' + name; settings.skyFile = name + ':' + f.size;
+    const p = skyPrefs()[settings.skyFile] || { h: 1.5, turn: 0, type: 'auto', key: 'on' };
+    Object.assign(settings, { skyH: p.h, skyTurn: p.turn, skyType: p.type, skyKey: p.key, env: 'image', sky: 'on' });
+    saveSettings(); syncSettingsUI();
+    const eac = wantEac();
+    if (folder === 'Video pano') {
+      const { video, snap } = await openPanoVideo(f);
+      skyVid = video; video._vname = f.name;
+      const L = skyLayoutFor(video.videoWidth, video.videoHeight, true) || { layout: 'mono', swap: false };
+      const c = leftEyeCanvas(snap, L.layout, L.swap, 2048);
+      try { localStorage.setItem('vire.envimage', c.toDataURL('image/jpeg', 0.85)); } catch {}
+      envLight.setImage(c); skyKeyLight = brightestDir(c); skyAvg = panoAvg(c);
+      const vt = new THREE.VideoTexture(video);
+      vt.colorSpace = THREE.SRGBColorSpace; vt.wrapS = THREE.RepeatWrapping; vt.wrapT = THREE.ClampToEdgeWrapping;
+      vt.minFilter = THREE.LinearFilter; vt.magFilter = THREE.LinearFilter; vt.generateMipmaps = false;
+      skybox.setHeight(settings.skyH);
+      skybox.beginCrossfade(vt, L.layout, L.swap, eac, durSec);
+    } else {
+      const full = await createImageBitmap(f, { imageOrientation: 'flipY' });
+      const [w, h] = skybox.fit(full.width, full.height);
+      const bmp = (w === full.width && h === full.height) ? full : await createImageBitmap(full, { resizeWidth: w, resizeHeight: h, resizeQuality: 'high' });
+      if (bmp !== full) full.close();
+      const L = skyLayoutFor(bmp.width, bmp.height) || { layout: 'mono', swap: false };
+      const st = new THREE.Texture(bmp);
+      st.flipY = false; st.colorSpace = THREE.SRGBColorSpace; st.wrapS = THREE.RepeatWrapping; st.wrapT = THREE.ClampToEdgeWrapping;
+      st.minFilter = THREE.LinearMipmapLinearFilter; st.magFilter = THREE.LinearFilter; st.anisotropy = 4; st.needsUpdate = true;
+      st.onUpdate = () => { if (bmp.close) bmp.close(); };
+      skybox.setHeight(settings.skyH);
+      skybox.beginCrossfade(st, L.layout, L.swap, eac, durSec);
+    }
+    cine.markPanoStarted();
+    setBackdrop('dome'); if (!dome.on) await setDome(true);
+    toast('Blending → ' + name, 2000);
+  } catch (e) {
+    cine.panoBlending = false;
+    toast('Pano blend error: ' + e.message, 3500);
+  }
+  drawMixScreen();
+}
+function blendNextPano() {
+  if (!cine || cine.panoBlending) return;
+  const nxt = cine.nextPanoItem();
+  if (!nxt) { toast('PANO LIST is empty (add panos in VISUALS > PANO)', 2500); return; }
+  blendToPano(nxt.folder, nxt.name, 7.5);
 }
 async function useSkyMedia(folder, name) {
   const f = await media.getFile(folder, name); if (!f) { toast('Not on this headset: ' + name); return; }
@@ -11241,17 +12712,17 @@ async function useSkyMedia(folder, name) {
   Object.assign(settings, { skyH: p.h, skyTurn: p.turn, skyType: p.type, skyKey: p.key, env: 'image', sky: 'on' });
   saveSettings(); syncSettingsUI();
   if (folder === 'Video pano') await useSkyVideo(f); else { closeSkyVideo(); await useSkyFile(f, true); }
-  if (/eac|snapyt/i.test(name)) setDomeEac(true);
   toast('Sky: ' + name + (dome.eac ? ' (EAC)' : ''), 2000);
 }
 async function useSkyVideo(f) {
   closeSkyVideo(); skyFactory = false;   // #538
-  const { video, snap } = await openPanoVideo(f); skyVid = video;
-  const L = skyLayoutFor(video.videoWidth, video.videoHeight) || { layout: 'mono', swap: false };
+  const { video, snap } = await openPanoVideo(f); skyVid = video; video._vname = f.name;   // #832
+  const L = skyLayoutFor(video.videoWidth, video.videoHeight, true) || { layout: 'mono', swap: false };
   const c = leftEyeCanvas(snap, L.layout, L.swap, 2048);
   try { localStorage.setItem('vire.envimage', c.toDataURL('image/jpeg', 0.85)); } catch {}
   envLight.setImage(c); skyKeyLight = brightestDir(c); skyAvg = panoAvg(c);
   skybox.setVideo(video, L.layout, L.swap); skybox.setHeight(settings.skyH);
+  setDomeEac(wantEac());   // #821
   skyInfo([video.videoWidth, video.videoHeight], L); applySky();
 }
 function skyInfo(dims, L) {
@@ -11337,9 +12808,10 @@ $('#bEnvImg').onclick = () => $('#fEnv').click();
 $('#bLedPick').onclick = () => $('#fLed').click();
 $('#bMediaAdd').onclick = () => $('#fMedia').click();   // #234
 $('#fMedia').onchange = async e => {
-  const fs = [...e.target.files]; e.target.value = ''; if (!fs.length) return;
+  const fs = [...e.target.files]; if (!fs.length) return;
   const info = $('#mediaAddInfo'), say = t => { info.textContent = t; };
-  say(await importMedia(fs, null, say));
+  const as = ($('#sMediaAs') && $('#sMediaAs').value) || 'auto';
+  try { say(await importMedia(fs, null, say, as)); } finally { e.target.value = ''; }   // #822/#872b clear input AFTER reading files!
 };
 $('#fLed').onchange = async e => {   // #546 the start page only adds videos to the VIDEO library; the VJ plays them (CYCLOWALL NOW) or builds the CYCLOWALL LIST (+ CYCLOWALL) on the VISUALS page
   const all = [...(e.target.files || [])].filter(f => /^video\//.test(f.type) || /\.(mp4|webm|mov|m4v)$/i.test(f.name)); e.target.value = '';
@@ -11403,6 +12875,16 @@ async function settingsFileLoad(f) {
     show();
   });
 }
+{ const b = document.getElementById('bPlLoad'), fi = document.getElementById('fPlLoad');   // #914 Load a DirroVJdude playlist file
+  if (b && fi) { b.onclick = () => fi.click(); fi.onchange = async () => {
+    const f = fi.files && fi.files[0]; fi.value = ''; if (!f || !vjdude) return;
+    try { const n = vjdude.loadPlaylist(JSON.parse(await f.text())); toast(n ? `DirroVJdude follows "${vjdude.custom.name}" (${n} cues). Save it in a slot on the DUDE PLAYLIST page to keep it.` : 'No DirroVJdude playlist in that file', 4000); }
+    catch (e) { toast('Could not read that file: ' + e.message, 3500); } }; } }
+{ const b = document.getElementById('bMovesLoad'), fi = document.getElementById('fMovesLoad');   // #895 Load DirroVJdude moves…
+  if (b && fi) { b.onclick = () => fi.click(); fi.onchange = async () => {
+    const f = fi.files && fi.files[0]; fi.value = ''; if (!f || !vjdude) return;
+    try { const j = JSON.parse(await f.text()); const n = vjdude.setMoves(j && j.list, false); toast(n ? `DirroVJdude: ${n} moves loaded (all on)` : 'No DirroVJdude moves in that file', 3500); }
+    catch (e) { toast('Could not read that file: ' + e.message, 3500); } }; } }
 { const b = document.getElementById('bSetSave'), l = document.getElementById('bSetLoad'), fi = document.getElementById('fSetLoad');
   if (b) b.onclick = settingsFileSave; if (l && fi) { l.onclick = () => fi.click(); fi.onchange = () => { if (fi.files[0]) settingsFileLoad(fi.files[0]); fi.value = ''; }; } }
 async function showPersist() {
@@ -11434,6 +12916,7 @@ async function showStorage() {
 { const d = $('#sDiscogs'); if (d) { d.value = discogsToken(); d.addEventListener('change', () => { setDiscogsToken(d.value.trim()); drawMixScreen(); }); } }   // #729 Discogs token on the 2D page
 { const k = $('#sTwitchKey'); if (k) { k.value = streamKey.get(); k.addEventListener('change', () => { streamKey.set(k.value); drawMixScreen(); }); } }   // #331
 { const c = $('#sTwitchChan'); if (c) { c.value = chatChannel.get(); c.addEventListener('change', () => { chatChannel.set(c.value); if (chat) { chat.stop(); chat.tries = 0; if (chatChannel.get()) chat.start(); } }); } }   // #340
+{ const t = $('#sTwitchTok'); if (t) { t.value = chatToken.get(); t.addEventListener('change', () => { chatToken.set(t.value); if (chat) { chat.stop(); chat.tries = 0; if (chatChannel.get()) chat.start(); } drawMixScreen(); }); } }   // #869
 $('#sHands').addEventListener('change', e => { if (xr) { xr.setCtlLook(e.target.value); drawMixScreen(); } });   // #286 (owner) 3D hands / controllers from the start page
 for (const [id, k] of [['#sSource', 'source'], ['#sXml', 'xml'], ['#sEnv', 'env'], ['#sGlow', 'glow'], ['#sShadows', 'shadows'], ['#sMicRoute', 'micRoute'],
   ['#sDeckModel', 'deckModel'], ['#sRecWeight', 'recWeight'], ['#sSlipmat', 'slipmat'], ['#sSpect', 'spect'], ['#sSky', 'sky']]) {
@@ -11543,7 +13026,7 @@ $('#cPll').onchange = e => { settings.pll = e.target.checked; saveSettings(); se
 // #120: turntable physics settings go to the deck worklet (both decks)
 function sendPhysics() {
   engine.post({ type: 'physics', model: settings.deckModel, recMass: (+settings.recWeight || 180) / 1000, mat: settings.slipmat, pll: !!settings.pll,
-    fricK: FEEL.fric / 100, nudgeK: FEEL.nudge / 100, spinK: FEEL.spin / 100 });   // #423 TURNTABLE FEEL
+    fricK: FEEL.fric / 100, nudgeK: FEEL.nudge / 100, spinK: FEEL.spin / 100, workflow: settings.ttWorkflow || 'original' });   // #423 TURNTABLE FEEL + VReal workflow
 }
 // #113: the device / feedback-guard rows only matter when the app opens the mic itself
 function showMicRoute() { $('#rowMicApp').hidden = settings.micRoute !== 'app'; }
@@ -11642,7 +13125,7 @@ async function applySpect() {
             say: t => spect && spect.cxSay(t), sendFile: (b, n) => spect.sendCx(b, n), toast });
           rgbd.start(m); return;
         }
-        if (!streamer || !streamer.vjAllowed || !m.t) return; const c = cleanText(String(m.t), 120); if (c.trim()) { scroller.start(c); toast('DirroVJ: on the sine scroller', 1500); }
+        if (!streamer || !streamer.vjAllowed || !m.t) return; const c = cleanText(String(m.t), 120); if (c.trim()) { scroller.start(c); toast('DirroVJ: on the holoscroller', 1500); }
       },
       getSleeves: () => sleeves.filter(s => !s.gone).map(s => { const t = s.rec.sides.A || s.rec.sides.B; return { sl: s, key: t ? coverKey(t) : '', title: s.rec.title || '', artist: s.rec.artist || '', size: s.rec.size === 7 ? 7 : 12 }; }),   // #503 sleeves out of the crate, mirrored
       getAv: phoneRobotState,   // #278
@@ -11664,7 +13147,7 @@ if (!CAMERA_ROLE) restoreLedList();   // #222
 drawMixScreen();
 // debugging handle
 try { const cn = localStorage.getItem('vire.cardPic'); if (cn && streamer) media.getFile('Images', cn).then(f => { if (f) { streamer.setCardPic(f); cardWallSet(f, false); } }).catch(() => {}); } catch (e) {}   // #445 the CARD picture of last time
-window.vire = { get mprops() { return mprops; } /* #586 test hook */, get _dvRemote() { return dvRemote; } /* #735 test hook */, _acid: { cassStyle: st => { CAS3D.style = st; for (const m of CAS3D.meshes.values()) if (m.parent) m.parent.remove(m); CAS3D.meshes.clear(); } /* #690 look comparison hook: 'label' | 'clear' | 'png' */, AK, ACID_KNOBS, acidUI, tick: acidKnobTick, end: acidKnobEnd, acidTape, acidTray, trayPress, trayDrag, trayRelease, CAS3D, cassGrab, cassRelease, acidReelAt, acidReelTurn } /* #608 test hook */, THREE, wfx, ledFx, grab, grabLoop, cardWallSet, cardWall, setWallPx, tapWall, tapClear, wtap, stepWallFx, fxBig, setWallAuto, /* #439 */ mixScreenDrag, mixScreenRelease, get fx() { return fx; }, get dirro() { return dirro; }, /* #435 */ skySpin, setSkySpin, /* #379 */ crateWalkStep, _lblOver, _nav: { back: navBack, get hist() { return navHist.length; }, get state() { return navState(); } } /* #363 */, _vpSet: (f, lp) => { vpFolder = f; if (lp) lookPage = lp; toolsPage = null; videoPage = true; vpLoad(); drawMixScreen(); }, _scr: { land: mixScreen.canvas, port: mixScreenP.canvas, setDir: d => { scrDir = d; drawMixScreen(); } } /* #347 test hook */, get streamer() { return streamer; }, setTools, gopro, goproTap, setMonitor, monCanvas, chat, chatPanel, chalkboard, chatPanelTap, facetWall, wallTap, portals, portalsTap, get beat() { return beat; }, dome, setDome, setDomeSize, skybox, get avatar() { return avatar; }, avatars, djcam, djSet, setDjPreset, setDjMirror, setDjAvatar, setDjStyle, perf, perfToggle, get spect() { return spect; }, TABLET, get scrDir() { return scrDir; }, drawMixScreen, tabletHold, tabletRelease, tabletDock, tabletScale, tabletGrab, setPreview, pvLid, get pvLidT() { return pvLidT; }, media, setVideoPage, vpAct, get vp() { return { videoPage, vpFolder, vpItems, vpSel, vvOverride }; }, useSkyMedia, led, deckVid, setLedMode, get ledMode() { return ledMode; }, layoutSleeves, copiesOut, crateDisc, mixScreenPress, mixScreenRelease, bpmMode, tapBeat1, beat1Of, bpmOf, taps, tapRuns, stepTaps, releaseBeat1, clearTaps, loadTapsSidecar, spawnMilk, removeMilk, extraMilk, flyingMilk, placeMilk, milks, releaseMilk, stepMilkCrates, lidGrab, lidRelease, lidSet, lidShut, setMix, neon, setNeonScale, search, setQuery, exitSearch, crateScreenPress, crateScreenRelease, drawCrateScreen, setPiece, pieceOn, lidToggle, lidSt, crateLidOpen, stepLid, milk, milkDrop, armGrab, armDrag, armRelease, pressControl, get micOn() { return micOn; }, stepLoose, testThrow() { const h = held; throwRecord(h); held = null; return h; }, _spin: { SPIN, startSpin, get loose() { return loose; } }, _spider: { spiders, spiderGrabTest, spiderGrab, spiderRelease, spidersHome, stepSpiders, spidersState, spidersApply }, _sleeve: { sleeveGrabTest, sleeveGrab, sleeveSlideTest, sleeveSlideTo, sleevePulled, sleeveReturn, sleeveRelease, sleevesHome, tidyRecords, sleeves, refreshSleeveColliders, get colliders() { return sleeveColliders; }, sleeveFollow, sleeveDepen, sleeveBox, obbPush, obbOf, mkObb, get out() { return sleeveOut; }, selectedSlotPose }, surfaceUnder, supportUnder, stage, cases, crateRig, clampStack, settleStack, stackTops, envLight, deckInst, renderer, loose, releaseHeld, crate, mixer, mixVal, xr, engine, decks, get lib() { return lib; }, crateState, pullSelected, placeOnDeck, doSync, setPitch, setMotor, dropNeedleAt, get held() { return held; }, camera, controls, setCam, skybox, applySky, key, scene, settings };
+window.vire = { get mprops() { return mprops; } /* #586 test hook */, _cabin: CP /* #918 test hook */, get _dvRemote() { return dvRemote; } /* #735 test hook */, _acid: { cassStyle: st => { CAS3D.style = st; for (const m of CAS3D.meshes.values()) if (m.parent) m.parent.remove(m); CAS3D.meshes.clear(); } /* #690 look comparison hook: 'label' | 'clear' | 'png' */, AK, ACID_KNOBS, acidUI, tick: acidKnobTick, end: acidKnobEnd, acidTape, acidTray, trayPress, trayDrag, trayRelease, CAS3D, cassGrab, cassRelease, acidReelAt, acidReelTurn } /* #608 test hook */, THREE, wfx, ledFx, grab, grabLoop, cardWallSet, cardWall, setWallPx, tapWall, tapClear, wtap, stepWallFx, fxBig, setWallAuto, /* #439 */ mixScreenDrag, mixScreenRelease, mixScreenNudge, mixScreenGrabAt, mixScreenDragging, get fx() { return fx; }, get dirro() { return dirro; }, /* #435 */ skySpin, setSkySpin, /* #379 */ crateWalkStep, _lblOver, _nav: { back: navBack, get hist() { return navHist.length; }, get state() { return navState(); } } /* #363 */, _vpSet: (f, lp) => { vpFolder = f; if (lp) lookPage = lp; toolsPage = null; videoPage = true; vpLoad(); drawMixScreen(); }, _scr: { land: mixScreen.canvas, port: mixScreenP.canvas, setDir: d => { scrDir = d; drawMixScreen(); } } /* #347 test hook */, get streamer() { return streamer; }, setTools, gopro, goproTap, setMonitor, monCanvas, chat, chatPanel, chalkboard, chatPanelTap, facetWall, wallTap, portals, portalsTap, get beat() { return beat; }, dome, setDome, setDomeSize, skybox, get avatar() { return avatar; }, avatars, djcam, djSet, setDjPreset, setDjMirror, setDjAvatar, setDjStyle, perf, perfToggle, get spect() { return spect; }, TABLET, get scrDir() { return scrDir; }, drawMixScreen, tabletHold, tabletRelease, tabletDock, tabletScale, tabletGrab, setPreview, pvLid, get pvLidT() { return pvLidT; }, media, setVideoPage, vpAct, get vp() { return { videoPage, vpFolder, vpItems, vpSel, vvOverride }; }, useSkyMedia, led, deckVid, setLedMode, get ledMode() { return ledMode; }, layoutSleeves, copiesOut, crateDisc, mixScreenPress, mixScreenRelease, bpmMode, tapBeat1, beat1Of, bpmOf, taps, tapRuns, stepTaps, releaseBeat1, clearTaps, loadTapsSidecar, spawnMilk, removeMilk, extraMilk, flyingMilk, placeMilk, milks, releaseMilk, stepMilkCrates, lidGrab, lidRelease, lidSet, lidShut, setMix, neon, setNeonScale, search, setQuery, exitSearch, crateScreenPress, crateScreenRelease, drawCrateScreen, setPiece, pieceOn, lidToggle, lidSt, crateLidOpen, stepLid, milk, milkDrop, armGrab, armDrag, armRelease, pressControl, get micOn() { return micOn; }, stepLoose, testThrow() { const h = held; throwRecord(h); held = null; return h; }, _spin: { SPIN, startSpin, get loose() { return loose; } }, _spider: { spiders, spiderGrabTest, spiderGrab, spiderRelease, spidersHome, stepSpiders, spidersState, spidersApply }, _sleeve: { sleeveGrabTest, sleeveGrab, sleeveSlideTest, sleeveSlideTo, sleevePulled, sleeveReturn, sleeveRelease, sleevesHome, tidyRecords, sleeves, refreshSleeveColliders, get colliders() { return sleeveColliders; }, sleeveFollow, sleeveDepen, sleeveBox, obbPush, obbOf, mkObb, get out() { return sleeveOut; }, selectedSlotPose }, surfaceUnder, supportUnder, stage, cases, crateRig, clampStack, settleStack, stackTops, envLight, deckInst, renderer, loose, releaseHeld, crate, mixer, mixVal, xr, engine, decks, get lib() { return lib; }, crateState, pullSelected, placeOnDeck, doSync, setPitch, setMotor, dropNeedleAt, get held() { return held; }, camera, controls, setCam, skybox, applySky, key, scene, settings };
 window.vire._deck = { pullRecord, placeOnDeck, setMotor, dropNeedleAt, get held() { return held; } };   // #497 test hook: put a record on a deck from the console
 window.vire._phase = { gridOf, beatPhase, phaseOff, envCache, gridCache };   // #643 test hook
 window.vire._loop = { loopFix, loopClip, loopCopy, loopPaste, loopUndo, loopUndoDo, loopDeleteBank, looper, loopSlots, loopUI, pressLooper, clearLooper, loopSlotTap, loopRegion, loopNudge, loopSaveBank, loopLoadBank, loopOpenBanks, stepLooper, releaseLooper };   // #470 test hook
@@ -11681,3 +13164,6 @@ if (CAMERA_ROLE) {
 }
 window.vire._dl = { domeLightOn, domeLightTick, envLight, night, get key() { return domeLitKey; } };   // #611 / #612 test hook
 window.vire._rec = masterRec;   // #637 test hook
+window.vire._gprec = goproRec;   // #828 test hook
+
+if (window.vire) window.vire._vjdude = { vjdude, sayOpen, vjSaySend, stepSay, holoScr, scroller, acts: DUDE_ACTS, cabinSky, djcam: () => djcam };   // #884 test hook

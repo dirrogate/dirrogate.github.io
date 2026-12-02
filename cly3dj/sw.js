@@ -10,7 +10,113 @@
 //    to the saved copies for OFFLINE_HOLD (and refreshes them in the background).
 // Songs and videos are never cached here: streamed songs (/vire-music/, range requests) go straight to the
 // network, and songs imported on the headset live in the app's own storage (OPFS).
-const CACHE = 'vire-app-v274';   // #813 DJ avatar eyes track GOPRO 2 up to +/-10 deg N/S/E/W relative to headset, smoothly returning to headset forward gaze beyond 10 deg
+const CACHE = 'vire-app-v407';   // #942 HEADSET CAM in FULL VR = virtual 1st-person VR camera (no physical passthrough cam)
+// was: const CACHE = 'vire-app-v406';   // #941 laser right-stick yaw around own centre (no wrist-twist); HEADSET CAM removed from DirroVJdude
+// was: const CACHE = 'vire-app-v405';   // #940 GOPRO 2 720p24 cinema rate + time-based 24 fps gate
+// was: const CACHE = 'vire-app-v404';   // #939 GoPro 8 mm near plane for macro shots; motes 45% softer & 15% faster
+// was: const CACHE = 'vire-app-v403';   // #938 calm upward-floating dust motes + occasional random sideways gusts
+// was: const CACHE = 'vire-app-v402';   // #937 half-width WARP FX toggle + 1..10 WARP slider on CINEMATICS
+// was: const CACHE = 'vire-app-v401';   // #936 subtler VINYL WARP FX (~60% less warp amplitude)
+// was: const CACHE = 'vire-app-v400';   // #935 VINYL WARP FX on CINEMATICS (warped vinyl + tonearm/cantilever ride)
+// was: const CACHE = 'vire-app-v399';   // #934 GoPro screens / GOPRO 2 rec show the left eye of a stereo dome (DOME 3D)
+// was: const CACHE = 'vire-app-v398';   // #933 PREVIEW shows the left eye of a stereo dome (DOME 3D)
+// was: const CACHE = 'vire-app-v397';   // #932 laser carries flight case, record crate, Twitch panel, tablet
+// was: const CACHE = 'vire-app-v396';   // #931 4:3 video panos = squeezed over-under 3D
+// was: const CACHE = 'vire-app-v395';   // #930 no depth buffer on DIRRODJ CAM push-ins
+// was: const CACHE = 'vire-app-v394';   // #929 landscape only, DOME LIGHT / 2D-3D on PANO
+// was: const CACHE = 'vire-app-v393';   // #928 SETUP shortcuts
+// was: const CACHE = 'vire-app-v392';   // #927 depth texture only during push-ins
+// was: const CACHE = 'vire-app-v391';   // #926 crate search pop-up, sleeve grip
+// was: const CACHE = 'vire-app-v390';   // #925 RECORD MAKER BPM into the ID3
+// was: const CACHE = 'vire-app-v389';   // #924 wide sharp whatever the isolation
+// was: const CACHE = 'vire-app-v388';   // #923 hands push deeper focus
+// was: const CACHE = 'vire-app-v387';   // #922 PREVIEW labels
+// was: const CACHE = 'vire-app-v386';   // #921 FOCUS slider -> CIRCLE OF ISOLATION
+// was: const CACHE = 'vire-app-v385';   // #920 DIRRODJ CAM wide focus on head + decks
+// was: const CACHE = 'vire-app-v384';   // #919 DIRRODJ CAM wide shot = infinite focus
+// was: const CACHE = 'vire-app-v383';   // #918 DirroDj📹 merged into DIRRODJ CAM (start there), cabin push-ins on face / hands
+// was: const CACHE = 'vire-app-v382';   // #917 MIAMI on the DirroDj📹 source too
+// was: const CACHE = 'vire-app-v381';   // #915 DEALT MIX renamed VJDUDE'S MIX
+// was: const CACHE = 'vire-app-v380';   // #914 DUDE PLAYLIST (hand-built playlists, 6 slots, files), his FOCUS / EXPOSURE sliders back
+// was: const CACHE = 'vire-app-v379';   // #913 SHOWTIME! LAYER 960 / 1280 setting
+// was: const CACHE = 'vire-app-v378';   // #912 CAM LOOKS (MIAMI, DIRRODJ CAM rack focus), CYCLOWALL always behind the DJ
+// was: const CACHE = 'vire-app-v377';   // #911 DirroVJdude: no dome-turn cues
+// was: const CACHE = 'vire-app-v376';   // #910 #909 reverted, dude panel faces the audience
+// was: const CACHE = 'vire-app-v375';   // #909 dude panel reads right on both faces
+// was: const CACHE = 'vire-app-v374';   // #908 holoscroller only (+ CYCLOWALL, grip height), DIRRODJ CAM, draft card reach + trigger, GoPro screen flicker
+// was: const CACHE = 'vire-app-v373';   // #907 CYBERDIRRO PLATE skeleton back, GoPro screens / grip fixes
+// was: const CACHE = 'vire-app-v372';   // #906 teeth 15 % less bright / shiny
+// was: const CACHE = 'vire-app-v371';   // #905 CYBERDIRRO PLATE eye whites + teeth shine
+// was: const CACHE = 'vire-app-v370';   // #901 CYBERDIRRO PLATE lower lip / teeth
+// was: const CACHE = 'vire-app-v366';   // #900 GoPro screen flicker, CYBERDIRRO PLATE glasses +5 mm
+// was: const CACHE = 'vire-app-v365';   // #899 VOICE CAL lips + ✓ NEXT / REDO
+// was: const CACHE = 'vire-app-v364';   // #898 smaller mouth visemes
+// was: const CACHE = 'vire-app-v363';   // #897 voice calibration fixes (gate, quiet between sounds)
+// was: const CACHE = 'vire-app-v362';   // #896 DirroVJdude 1.5 s blends, 90 % default size
+// was: const CACHE = 'vire-app-v361';   // #895 DirroVJdude: only the recorded moves with 2-4 bar idles, built-in move set, Load moves
+// was: const CACHE = 'vire-app-v360';   // #894 DirroVJdude: recorded moves on their own, a new one every 4 bars, cross-faded
+// was: const CACHE = 'vire-app-v359';   // #893 DirroVJdude MOVE REC (record 10 s, he plays it back on his beat)
+// was: const CACHE = 'vire-app-v358';   // #892 DirroVJdude smaller rolls at the upper chest
+// was: const CACHE = 'vire-app-v357';   // #891 DirroVJdude speed-bag rolls, palms down
+// was: const CACHE = 'vire-app-v356';   // #890 DirroVJdude idle fist pumps / hands by his sides
+// was: const CACHE = 'vire-app-v355';   // #889 DirroVJdude: one desk face (reads right for him), bobs to the BPM
+// was: const CACHE = 'vire-app-v354';   // #888 DirroVJdude: 2-hour playlist per part, LATE NIGHT peak 135-145, two-faced desk, mimic 1 s / 0.6 m
+// was: const CACHE = 'vire-app-v353';   // #885 SAY grip hold 1 s
+// was: const CACHE = 'vire-app-v350';   // #884 DirroVJdude stage 1 (SAY), Dirrogram without the booth
+// was: const CACHE = 'vire-app-v349';   // #877 MARK ROOM L / R by laser
+// was: const CACHE = 'vire-app-v346';   // #876 AIM WITH ROOM, room walls on the phones, PUBLIC lobby
+// was: const CACHE = 'vire-app-v345';   // #875 Dirrogram: the dome's pano picture through the phones' WINDOW frames
+// was: const CACHE = 'vire-app-v344';   // #874 Dirrogram: drag DirroDJ / the screen nearer or farther
+// was: const CACHE = 'vire-app-v343';   // #873 import: temp file + rename (a failed read keeps the old copy), NotReadableError retries + clear message
+// was: const CACHE = 'vire-app-v342';   // Gemini_NEON #872b Fix NotReadableError on large >500 MB EAC imports (clear file input AFTER import, skip <video> probe on _eac/pano, write arrayBuffer chunks)
+// was: const CACHE = 'vire-app-v341';   // Gemini_NEON #872 Chunked 8 MB OPFS importFile (fixes >500 MB video imports) + surface real skip error reason in importMedia return string
+// was: const CACHE = 'vire-app-v340';   // Gemini_NEON #871b Release OPFS skyVid lock (closeSkyVideo) before overwriting active sky video + surface real import errors
+// was: const CACHE = 'vire-app-v339';   // Gemini_NEON #871 Right-stick +X/-X GoPro Y-pan + click level/15-deg steps + Pano GRADE: OFF / MIAMI / TEAL-ORG
+// was: const CACHE = 'vire-app-v338';   // Gemini_NEON #870b Route Quest keyboard/mic input directly into popout Twitch ChatPanel draft box without hijacking Tablet Remote
+// was: const CACHE = 'vire-app-v337';   // Gemini_NEON #870 Move Twitch REPLY/draft/SEND bar to popout 3D ChatPanel board + [✕] per-message delete (local + Twitch Helix moderation API)
+// was: const CACHE = 'vire-app-v336';   // Gemini_NEON #869b Fix ReferenceError (mixZones -> VP_HIT) on Twitch Chat tablet page
+// was: const CACHE = 'vire-app-v335';   // Gemini_NEON #869 Twitch chat Reply bar (Quest keyboard/mic + Send + OAuth token), 3D SkyDome Scroller overlay + Y POS slider, Preview LIVE badge lowered below Now Playing
+// was: const CACHE = 'vire-app-v334';   // Gemini_NEON #868 Interaction ball +2 mm larger (15.6 mm dia) + snappier 45 ms knob/fader pinch-snap
+// was: const CACHE = 'vire-app-v333';   // Gemini_NEON #867 Offset GoPro rear, selfie, and LED screen quads ~1.2 mm outward from housing to eliminate Z-fighting flicker
+// was: const CACHE = 'vire-app-v332';   // Gemini_NEON #866 Independent GOPRO 1 & GOPRO 2 DoF controls (Tablet Remote + physical side buttons + LED readouts)
+// was: const CACHE = 'vire-app-v331';   // Gemini_NEON #865 HOLOHAND & GHOST GLOVE: straight index fingertip dot at rest -> smooth pinch-snap on knob/fader grab
+// was: const CACHE = 'vire-app-v330';   // Gemini_NEON #864 Fix Quest holographic controller Fresnel shader (ShaderMaterial) + Left-X toggle HOLOHAND <-> CONTROLLER
+// was: const CACHE = 'vire-app-v329';   // Gemini_NEON #863 SOLSTICE teal-orange sunset grading, Sun shimmer, dual clouds, WETNESS->OCEAN organic horizon + 1-bar swells, clean Moon albedo & +30% full Moon linger
+// was: const CACHE = 'vire-app-v328';   // Gemini_NEON #862 SOLSTICE SUN/MOON size slider + Dirrogram WINDOW Portal Cutout sync & procedural 3D skylight bevel frames
+// was: const CACHE = 'vire-app-v327';   // Gemini_NEON #861 Fast per-world SkyDome shaders (<40ms compile) + MOVIE PROPS > SKY TRAFFIC (laser A->B space-car lanes)
+// was: const CACHE = 'vire-app-v326';   // Gemini_NEON #860 SkyDome Phase 2: 2K 4-strip progressive RT, NASA Moon, realistic Sun halo, Stark Monolith 5-min fades, Wormhole/Droste/Nebula, Alpha-Cutout Pano Overlay
+// was: const CACHE = 'vire-app-v325';   // Gemini_NEON #859 Generative Atmospheric & Blade Runner SkyDomes (skydome.js, warped ground patch, VISUALS > SKYDOME)
+// was: const CACHE = 'vire-app-v324';   // Gemini_NEON #858 Option B PANO LIST + Freeze-Frame Handover video/still pano crossfader (max 1 video decoder)
+// was: const CACHE = 'vire-app-v323';   // Gemini_NEON #857 final Blender BTN_REC, TALLY_LED, monochrome grey side buttons & light-grey dot-matrix readout
+// was: const CACHE = 'vire-app-v322';   // Gemini_NEON #856 exact Blender-aligned GoPro 2 screens, LED readout, muted side buttons, flush grip & 180 deg GLB orientation fix
+// was: const CACHE = 'vire-app-v321';   // Gemini_NEON #855b exact vertex-measured flush Y (0.0238m / 0.0224m) for GoPro top REC button & flashing ring on GLB top y=0.0215m
+// was: const CACHE = 'vire-app-v320';   // Gemini_NEON #855 lower GoPro top REC button, flashing ring & tally lamp by 1 cm to sit flush on GLB body
+// was: const CACHE = 'vire-app-v319';   // Gemini_NEON #854 fix PREVIEW GoPro freeze (O.backdrop), remove redundant TARGET selector, pano drift 128 bars +32 beats, calm ground-up rising motes
+// was: const CACHE = 'vire-app-v318';   // #853 SHOWTIME! EXTRAS button opens full CINEMATICS page directly
+// was: const CACHE = 'vire-app-v317';   // #852 CyberCinematics (Black Pro-Mist, CGI micro-soften, Macro DoF, Booth Motes, Anjuna Pano Evolve) + actioncam_lowpoly.glb (512px JPEG) GoPro 2
+// was: const CACHE = 'vire-app-v318';   // Gemini_NEON #853 DOME SHARP CAS (Contrast-Adaptive Sharpening) slider on PANO & PORTALS SETUP
+// was: const CACHE = 'vire-app-v317';   // Gemini_NEON #852 on-Quest MFCC 15-viseme AudioWorklet lip-sync (pre-pitch tap, auto-sleep, 20s voice calibration)
+// was: const CACHE = 'vire-app-v316';   // Gemini_NEON #851 replace REAL OCCLUSION with MOVIE PROPS button on SETUP page
+// was: const CACHE = 'vire-app-v315';   // Gemini_NEON #850 hide flat gray studioWall and default-off curved black facetWall so movie props are unobstructed in Desktop/VR/Passthrough
+// was: const CACHE = 'vire-app-v314';   // Gemini_NEON #849 Blender-placed Quest 3 controller rim interaction ball (L/R mirrored) + Quest Holo Fresnel shader on controllers
+// was: const CACHE = 'vire-app-v313';   // Gemini_NEON #848 fix noBody regex for cyberdirro_plate.glb (enables fiber-optic hem + 1.5s wipe)
+// was: const CACHE = 'vire-app-v312';   // Gemini_NEON #847 pin interaction ball to latched knob/slider cap + full-avatar 1.5s wipe with ROBOT v2 original body & full hide of previous avatar
+// was: const CACHE = 'vire-app-v311';   // Gemini_NEON #846 left-wrist DIRRO band tap -> 1.5s synchronized HOLOHAND<->GHOST GLOVE + CYBERDIRRO<->ROBOT v2 morph (preloaded pair + shared holo-hemmed breastplate)
+// was: const CACHE = 'vire-app-v310';   // Gemini_NEON #845 HOLOHAND see-through hand mode + fixed fiber-optic breastplate hem (normal + X-column bottom contour)
+// was: const CACHE = 'vire-app-v309';   // Gemini_NEON #844 fix TDZ ReferenceError on xr at startup in useAvatarStyle (main.js:522)
+// was: const CACHE = 'vire-app-v308';   // #843 ROBOT (avatar_robot_v2) Quest Ghost fiber-optic hem + GHOST GLOVE hand support
+// was: const CACHE = 'vire-app-v307';   // #842 CYBERDIRRO PLATE Quest Ghost fiber-optic glowing hem
+// was: const CACHE = 'vire-app-v306';   // #841 user-aligned ghost gloves, pre-pinch relaxed pose, no ghost controller, GoPro 1/2 tablet preview fix
+// was: const CACHE = 'vire-app-v305';   // #840 CLY3DJ BEANIE eyewear forward offset (fwd: 0.030)
+// was: const CACHE = 'vire-app-v304';   // #839 CYBERDIRRO / CYBERDIRRO PLATE, GHOST GLOVE look, deck/sleeve GSAA & edge hygiene
+// was: const CACHE = 'vire-app-v303';   // Gemini_NEON_2026-11-25_01:29 #838 RADIUS EVEN-OUT & HAND SMOOTHING defaults set to 0%
+// was: const CACHE = 'vire-app-v302';   // Gemini_NEON_2026-11-25_01:07 #837 DJ TOOLS DECK MODE: ORIGINAL / VREAL master switch (platter, slipmat, scratch, spindle, tonearm)
+// was: const CACHE = 'vire-app-v301';   // #836 PANO two rows, <TO, LIGHT on PANO; softer visemes, S and M fixed
+// was: const CACHE = 'vire-app-v278';   // #814d DIRRO REAL 3 smoother beanie edge
+// was: const CACHE = 'vire-app-v277';   // #814c DIRRO REAL 3 4096 skin, detail normals, matte
+// was: const CACHE = 'vire-app-v276';   // #814b DIRRO REAL 3 seam fix
+// was: const CACHE = 'vire-app-v275';   // #814 DIRRO REAL 3 avatar
+// was: const CACHE = 'vire-app-v274';   // #813 DJ avatar eyes track GOPRO 2 up to +/-10 deg N/S/E/W relative to headset, smoothly returning to headset forward gaze beyond 10 deg
 // v248   // gemini_neon 2026-11-20: #786 VISUALS double-tap thumbnail activates Pano (DOME) or Image/Video (CYCLOWALL NOW)
 // (v187)   // #709 DirroVerse moving matte (plate_matte.mp4)
 // (v186)   // #707 DirroVerse banks, WEBCAM + GEAR windows
@@ -60,11 +166,11 @@ const NET_WAIT = 2500, OFFLINE_HOLD = 30000;
 const APP = [
   'index.html', 'spectator.html', 'dirrovj.html', 'vjdesk.html', 'venue.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png',
   ...['artfetch', 'acid-worklet', 'acid-tapes', 'loopbank', 'inklabel', 'whiteboard', 'audio', 'beat', 'bump-worker', 'camtest', 'chat', 'deck-glb', 'deck-inst', 'deck-worklet', 'decode-worker', 'director', 'env', 'fakelight', 'fixedcam', 'fixlook',
-    'facetwall', 'flightcase', 'fx', 'dirro-host', 'dirrogram', 'wallfx', 'wallfx-worker', 'gopro', 'goprorec', 'eyewear', 'laser', 'realdepth', 'holofx', 'progrec', 'progrec-worker', 'reccopy', 'camfit', 'id3', 'layout', 'ledwall', 'library', 'lookmatch', 'main', 'medialib', 'merge', 'mic-worklet', 'models', 'movieprops', 'neon', 'net-link',
-    'keycol', 'neonenv', 'pcampack', 'perfcap', 'sleeves', 'phonelib', 'portal', 'robot', 'robot2', 'skybox', 'spectator-client', 'spectator-host', 'spectator', 'storage', 'stream', 'studio', 'vjdesk', 'dancer', 'dancerdesk', 'holodesk', 'holoplayer', 'comics', 'cxfiles', 'storyboard', 'mooncase', 'drostemaker', 'rgbdgrab', 'recmaster', 'rec-worklet', 'textures', 'tools', 'venue', 'videovinyl', 'vset', 'xr'].map(n => `js/${n}.js`),
+    'facetwall', 'flightcase', 'fx', 'dirro-host', 'dirrogram', 'wallfx', 'wallfx-worker', 'gopro', 'goprorec', 'cinematics', 'eyewear', 'vjdude', 'holoscroll', 'laser', 'realdepth', 'holofx', 'progrec', 'progrec-worker', 'reccopy', 'camfit', 'id3', 'id3write', 'layout', 'ledwall', 'library', 'lookmatch', 'main', 'medialib', 'merge', 'mic-worklet', 'models', 'movieprops', 'neon', 'net-link',
+    'keycol', 'lipsync', 'lipsync-worklet', 'neonenv', 'pcampack', 'perfcap', 'sleeves', 'phonelib', 'portal', 'robot', 'robot2', 'skybox', 'skydome', 'traffic', 'spectator-client', 'spectator-host', 'spectator', 'storage', 'stream', 'studio', 'vjdesk', 'dancer', 'dancerdesk', 'holodesk', 'holoplayer', 'comics', 'cxfiles', 'storyboard', 'mooncase', 'drostemaker', 'rgbdgrab', 'recmaster', 'rec-worklet', 'textures', 'tools', 'venue', 'videovinyl', 'vset', 'xr'].map(n => `js/${n}.js`),
   ...['flight_case_kit', 'flight_case_kit_ktx', 'milk_crate', 'milk_crate_ktx', 'mixer_parts', 'neon_sign_glass', 'neon_sign_glass_ktx',
-    'record_crate', 'record_crate_ktx', 'turntable', 'avatar/robot', 'avatar/avatar_robot', 'avatar/avatar_robot_v2', 'avatar/dirroface', 'avatar/dirrocrow', 'avatar/dirro_real', 'avatar/dirro_real2', 'avatar/cly3d_metaperson_black', 'avatar/cly3dj_beanie', 'avatar/cly3dj_tripo'].map(n => `models/${n}.glb`),
-  'img/dirrocomics-mark.png', 'img/sky_factory.jpg', 'img/booth_front.png', 'img/tb-03.png', 'img/tb-03_cass.png', 'img/micro_cassette.png', 'img/tb03_knob_synth.png', 'img/tb03_knob_fx.png', 'img/tb03_knob_track.png', 'img/tb03_knob_mode.png', 'img/tb03_knob_value.png', 'img/tb03_switch_wave.png', 'models/avatar/gemini_emboss.png', 'models/slipmat_left.jpg', 'models/slipmat_right.jpg', 'models/turntable_ao.json', 'models/turntable_ao.png',
+    'record_crate', 'record_crate_ktx', 'turntable', 'avatar/robot', 'avatar/avatar_robot', 'avatar/avatar_robot_v2', 'avatar/dirro_real3', 'avatar/dirro_real3_webp', 'avatar/cyberdirro_plate', 'avatar/ghost_glove_left', 'avatar/ghost_glove_right', 'avatar/cly3dj_beanie'].map(n => `models/${n}.glb`),
+  'img/dirrocomics-mark.png', 'img/dirro_emblem.png', 'img/moon_albedo.png', 'img/monolith_360_cutout.webp', 'img/sky_factory.jpg', 'vjdude/moves_default.json', 'img/booth_front.png', 'img/tb-03.png', 'img/tb-03_cass.png', 'img/micro_cassette.png', 'img/tb03_knob_synth.png', 'img/tb03_knob_fx.png', 'img/tb03_knob_track.png', 'img/tb03_knob_mode.png', 'img/tb03_knob_value.png', 'img/tb03_switch_wave.png', 'models/avatar/gemini_emboss.png', 'models/slipmat_left.jpg', 'models/slipmat_right.jpg', 'models/turntable_ao.json', 'models/turntable_ao.png',
   'vendor/three/three.module.js', 'vendor/qrcode/qrcode.mjs', 'vendor/mp4muxer/mp4-muxer.mjs', 'dirrogram.html', 'retroscene.png', 'mattes/matte1.mp4', 'vendor/three/OrbitControls.js', 'vendor/three/RoomEnvironment.js',
   'vendor/three/loaders/GLTFLoader.js', 'vendor/three/loaders/KTX2Loader.js', 'vendor/three/utils/BufferGeometryUtils.js', 'vendor/three/utils/WorkerPool.js',
   'vendor/three/libs/meshopt_decoder.module.js', 'vendor/three/math/SimplexNoise.js',   // #548 DANCER (desk)
@@ -74,7 +180,7 @@ const APP = [
   'vendor/three/libs/ktx-parse.module.js', 'vendor/three/libs/zstddec.module.js', 'vendor/three/libs/motion-controllers.module.js',
   'vendor/three/libs/basis/basis_transcoder.js', 'vendor/three/libs/basis/basis_transcoder.wasm',
   'vendor/three/webxr/XRControllerModelFactory.js', 'vendor/three/webxr/XRHandModelFactory.js', 'vendor/three/webxr/XRHandMeshModel.js', 'vendor/three/webxr/XRHandPrimitiveModel.js',
-  'vendor/webxr-input-profiles/profilesList.json', 'fonts/Monoton.woff2', 'fonts/ComicBangers.woff2', 'fonts/ComicType.woff2', 'fonts/ComicNeueBold.woff2', 'fonts/NotoDevanagariBold.woff2', 'fonts/NotoDevanagariBoldLatin.woff2', 'graff/graff1.png', 'graff/graff2.png', 'graff/decal_lane.png', 'graff/decal_arrow.png', 'graff/decal_tyre.png', 'graff/decal_oil.png', 'graff/decal_leaves.png', 'graff/decal_poster.png', 'graff/decal_rust.png', 'graff/decal_stickers.png', 'plates/alley1.jpg', 'plates/alley2.jpg', 'plates/alley3.jpg', 'surfaces/cobblestone/diff.jpg', 'surfaces/cobblestone/disp.png', 'surfaces/cobblestone/rough.jpg', 'surfaces/concrete/diff.jpg', 'surfaces/concrete/disp.png', 'surfaces/asphalt/diff.jpg', 'surfaces/asphalt/disp.png', 'surfaces/asphalt/rough.jpg', 'models/props/street_lamp_01.glb', 'models/props/street_lamp_02.glb', 'models/props/covered_car.glb', 'models/props/concrete_road_barrier.glb', 'models/props/exterior_aircon.glb', 'models/props/exterior_aircon_rusted.glb', 'models/props/water_manhole.glb', 'models/props/halloween_pumpkin.glb', 'models/props/vr_glasses.glb', 'models/props/ar_glasses.glb',
+  'vendor/webxr-input-profiles/profilesList.json', 'fonts/Monoton.woff2', 'fonts/ComicBangers.woff2', 'fonts/ComicType.woff2', 'fonts/ComicNeueBold.woff2', 'fonts/NotoDevanagariBold.woff2', 'fonts/NotoDevanagariBoldLatin.woff2', 'graff/graff1.png', 'graff/graff2.png', 'graff/decal_lane.png', 'graff/decal_arrow.png', 'graff/decal_tyre.png', 'graff/decal_oil.png', 'graff/decal_leaves.png', 'graff/decal_poster.png', 'graff/decal_rust.png', 'graff/decal_stickers.png', 'plates/alley1.jpg', 'plates/alley2.jpg', 'plates/alley3.jpg', 'surfaces/cobblestone/diff.jpg', 'surfaces/cobblestone/disp.png', 'surfaces/cobblestone/rough.jpg', 'surfaces/concrete/diff.jpg', 'surfaces/concrete/disp.png', 'surfaces/asphalt/diff.jpg', 'surfaces/asphalt/disp.png', 'surfaces/asphalt/rough.jpg', 'models/props/street_lamp_01.glb', 'models/props/street_lamp_02.glb', 'models/props/covered_car.glb', 'models/props/concrete_road_barrier.glb', 'models/props/exterior_aircon.glb', 'models/props/exterior_aircon_rusted.glb', 'models/props/water_manhole.glb', 'models/props/halloween_pumpkin.glb', 'models/props/vr_glasses.glb', 'models/props/ar_glasses.glb', 'models/props/actioncam_lowpoly.glb',
   ...['generic-hand', 'meta-quest-touch-plus', 'meta-quest-touch-pro', 'oculus-touch-v3'].flatMap(p => ['profile.json', 'left.glb', 'right.glb'].map(f => `vendor/webxr-input-profiles/${p}/${f}`)),
 ];
 const SCOPE = self.registration.scope, PAGE = SCOPE + 'index.html';

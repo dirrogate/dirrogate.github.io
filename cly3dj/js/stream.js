@@ -47,7 +47,7 @@ export const TWITCH_WHIP = 'https://g.webrtc.live-video.net:4443/v2/offer';
 // address, remake the rows (the text is what the code says; a phone opens it as a link).
 const QR_TEXT = 'https://www.twitch.tv/dirrogate', QR_SHOW = 'twitch.tv/dirrogate';
 const QR_ROWS = '11111110010100100011001111111|10000010001110001110101000001|10111010010100110111101011101|10111010010001001010001011101|10111010011000000110101011101|10000010110100011001101000001|11111110101010101010101111111|00000000001011011111100000000|10010110101100101000110100000|10001001011111011110101001001|11110111001101110111110001110|10011000101001001001010110110|11100011100100110100011001011|00000101111111111111100100000|00101111111111100010011001111|01101101011000010100101001010|11000110111001000100110100010|01010001000011111100111101001|10010110001110111100100100011|00000001010110100110001000011|10111110010100011001111110100|00000000111110110101100010111|11111110000000001100101010010|10000010110010111010100011101|10111010010110001100111110010|10111010111001000101101011101|10111010000011001110010011101|10000010001000011111100010010|11111110110001001100100110010'.split('|');
-export const SOURCES = { card: 'CARD', avacam: 'DirroDj📹', show: 'SHOWTIME!', headset: 'HEADSET CAM', phone: 'PHONE', pcam: 'WEBCAM' };   // #530 WEBCAM (was PHONE CAM)   // #338 VIDEOWALL gone: SHOWTIME! with ROBOT and GEAR off is the same
+export const SOURCES = { card: 'CARD', show: 'SHOWTIME!', headset: 'HEADSET CAM', phone: 'PHONE', pcam: 'WEBCAM' };   // #530 WEBCAM (was PHONE CAM)   // #338 VIDEOWALL gone: SHOWTIME! with ROBOT and GEAR off is the same
 const VBR = { card: 600, avacam: 2500, show: 3500, headset: 3000, phone: 2000, pcam: 3500 };
 // #336 SHOW = three layers: the visuals backdrop full frame (clip / image / VidVinyl / phone LIVE), the robot DJ and
 // gear from the DJ CAM drawn on a see-through background, and flat overlays (scroller, now playing, logo).
@@ -186,13 +186,15 @@ export class Streamer {
     this.env = env;
     this.state = 'off';   // off | connecting | live | error
     this.msg = ''; this.kbps = 0; this.t0 = 0; this.retries = 0;
-    this.source = 'avacam'; ls.set(SRC, 'avacam');   // #736 every start: the CYCLOWALL's DirroDj📹 robot cam (not the card, not the last source); #735 at start the CYCLOWALL's DirroDj📹 robot cam, never the Twitch card (CARD is still a button on the TWITCH page)
+    this.source = 'show'; ls.set(SRC, 'show');   // #918 every start: SHOWTIME! (with DIRRODJ CAM, main.js); DirroDj📹 is no longer a source (merged into DIRRODJ CAM)
+      // #736 every start: the CYCLOWALL's DirroDj📹 robot cam (not the card, not the last source); #735 at start the CYCLOWALL's DirroDj📹 robot cam, never the Twitch card (CARD is still a button on the TWITCH page)
     this.pc = null; this.vSender = null; this.aTrack = null; this.vTrack = null; this.camStream = null;
     this.canvas = document.createElement('canvas'); this.canvas.width = 1280; this.canvas.height = 720;
     this.g = this.canvas.getContext('2d');
     this.canvasTrack = null; this.cardT = 0; this.frameT = 0; this.busy = false; this.camN = -1; this.cardPic = null;   // #445 cardPic: a picture / GIF on the CARD instead of the main card
     this.fit = { ...FIT_DEF, ...(lsJ(FIT) || {}) };
     this.hres = ls.get('vire.hcamRes') === '1280' ? 1280 : 960;
+    this.shres = ls.get('vire.showRes') === '1280' ? 1280 : 960;   // #913 SHOWTIME! 3D layer: 960 x 540 (default) or full 1280 x 720
     this.hocc = ['soft', 'holo'].includes(ls.get('vire.hcamOcc')) ? ls.get('vire.hcamOcc') : 'off';   // #745 HEADSET CAM occlusion: off / soft / holo (real hands in front of the gear)
     this.hnear = Math.max(0.4, Math.min(1.5, +(ls.get('vire.hcamNear') || 0.85)));   // #745 HOLO: real things closer than this (metres) are 'you'   // #590 HEADSET CAM out: 960 (camera shape, 960 x 720) or 1280 (16:9 crop, 1280 x 720)
     this.testing = false;   // CAM FIT TEST: the MR picture runs off air, for lining up
@@ -476,15 +478,20 @@ export class Streamer {
   setFit(k, v) { if (k in FIT_DEF) { this.fit[k] = v; ls.set(FIT, JSON.stringify(this.fit)); if (k === 'gear') this._gearChanged(); this.env.onChange && this.env.onChange(); } }
   setHocc(v) { this.hocc = ['soft', 'holo'].includes(v) ? v : 'off'; ls.set('vire.hcamOcc', this.hocc); this.env.onChange && this.env.onChange(); }   // #745
   setHnear(v) { this.hnear = Math.max(0.4, Math.min(1.5, Math.round(v * 20) / 20)); ls.set('vire.hcamNear', String(this.hnear)); this.env.onChange && this.env.onChange(); }
+  setShres(w) { this.shres = w === 1280 ? 1280 : 960; ls.set('vire.showRes', String(this.shres)); this.env.onChange && this.env.onChange(); }   // #913 the layer is rebuilt at the new size on its next frame
   setHres(w) { this.hres = w === 1280 ? 1280 : 960; ls.set('vire.hcamRes', String(this.hres)); if (this.source === 'headset' && this.camStream) { this._mrSize(); this._caps(); } this.env.onChange && this.env.onChange(); }   // #590
   resetFit() { const g = this.fit.gear; this.fit = { ...FIT_DEF, gear: g }; ls.set(FIT, JSON.stringify(this.fit)); this.env.onChange && this.env.onChange(); }
   async _gearChanged() {   // HEADSET CAM on air: switch between the MR canvas and the raw camera
     if (!this.live || this.source !== 'headset' || !this.vSender) return;
     try { const t = await this._videoTrack('headset'); await this.vSender.replaceTrack(t); this.vTrack = t; this._tvFollow(); } catch (e) { this.msg = 'Camera: ' + e.message; }
   }
+  get _vrHeadset() { return this.source === 'headset' && !(this.env.inAR && this.env.inAR()); }   // #942 FULL VR: virtual 1st-person headset camera (no physical passthrough cam)
   async setTesting(on) {
     if (on === this.testing) return;
-    if (on) { try { await this._openCam(); this._mrSize(); this.testing = true; } catch (e) { this.msg = 'Camera: ' + e.message; } }
+    if (on) {
+      if (this._vrHeadset) { this._stopCam(); this._sizeCanvas(1280, 720); this.testing = true; }
+      else { try { await this._openCam(); this._mrSize(); this.testing = true; } catch (e) { this.msg = 'Camera: ' + e.message; } }
+    }
     else { this.testing = false; if (!(this.live && this.source === 'headset')) this._stopCam(); }
     this.env.onChange && this.env.onChange();
   }
@@ -499,6 +506,12 @@ export class Streamer {
   // ---- picture ----
   async _videoTrack(src) {
     if (src === 'headset') {
+      if (!(this.env.inAR && this.env.inAR())) {   // #942 FULL VR: virtual 1st-person VR camera on canvasTrack (never wakes physical passthrough cam)
+        this._stopCam();
+        this._sizeCanvas(1280, 720);
+        if (!this.canvasTrack || this.canvasTrack.readyState !== 'live') { this.canvasTrack = this.canvas.captureStream(0).getVideoTracks()[0]; this.canvasTrack.contentHint = 'motion'; }
+        return this.canvasTrack;
+      }
       await this._openCam();
       if (!this.fit.gear) { const t = this.camStream.getVideoTracks()[0]; t.contentHint = 'motion'; return t; }
       this._mrSize();
@@ -537,6 +550,7 @@ export class Streamer {
   _stopCam() { if (this.camStream) { this.camStream.getTracks().forEach(t => t.stop()); this.camStream = null; } if (this.camVideo) this.camVideo.srcObject = null; }
 
   async setSource(src) {
+    if (src === 'avacam') src = 'show';   // #918 old callers: DirroDj📹 is DIRRODJ CAM now
     if (!SOURCES[src]) return;
     const prev = this.source; this.source = src; ls.set(SRC, src);
     if (this.rehearse && !this.live) {   // #339 MONITOR off air: follow the new source
@@ -625,8 +639,10 @@ export class Streamer {
     this.cpMat.uniforms.map.value = dc.rt.texture;
     const prevRT = r.getRenderTarget(), prevXR = r.xr.enabled;
     r.xr.enabled = false; r.setRenderTarget(this.rt); r.render(this.cpScene, this.cpCam); r.setRenderTarget(prevRT); r.xr.enabled = prevXR;
+    let readRT = this.rt;
+    { const C = this.env.cine; if (C && C.lookActive(false)) readRT = C.processLook(r, this.rt.texture, null, W, H, dc.cam || this.env.camera, false); }   // #917 MIAMI on DirroDj📹 too (no depth here: no rack focus)
     this.busy = true;
-    r.readRenderTargetPixelsAsync(this.rt, 0, 0, W, H, this.buf).then(() => {
+    r.readRenderTargetPixelsAsync(readRT, 0, 0, W, H, this.buf).then(() => {
       this.busy = false; if (!this.active || this.source !== 'avacam') return;
       this.g.putImageData(this.img, 0, 0); if (this.canvasTrack) this.canvasTrack.requestFrame();
     }).catch(() => { this.busy = false; });
@@ -688,12 +704,14 @@ export class Streamer {
           if (this.hocc === 'holo') { r.setRenderTarget(mr.hmRT); r.setClearColor(0x000000, 1); r.clear(); r.render(cp.mask, mr.cam); r.setClearColor(0x000000, 0); } }
       }
       r.setRenderTarget(mr.out); r.render(mr.scene, mr.oc);
+      const hcRT = this.env.cine ? this.env.cine.processHeadsetRT(r, mr.out.texture, W, H) : null;
+      mr.readRT = hcRT || mr.out;
     } finally {
       r.setClearColor(prevCol, prevA); r.xr.enabled = prevXR; r.shadowMap.autoUpdate = prevSh; r.setRenderTarget(prevRT);
       if (undo) undo();
     }
     this.busy = true; const buf = mr.buf, img = mr.img;
-    r.readRenderTargetPixelsAsync(mr.out, 0, 0, W, H, buf).then(() => {
+    r.readRenderTargetPixelsAsync(mr.readRT || mr.out, 0, 0, W, H, buf).then(() => {
       this.busy = false; if (!this.running || this.source !== 'headset' || this.mr !== mr) return;
       this.g.putImageData(img, 0, 0); if (this.canvasTrack && this.sending) this.canvasTrack.requestFrame();
       this.mrFrames = (this.mrFrames || 0) + 1;
@@ -880,18 +898,23 @@ export class Streamer {
   // ---- SHOW / VIDEOWALL ----
   _showTick(now) {
     if (now - this.showT < 33) return;   // ~30 fps
-    if (this.source === 'show' && this.show3d) { if (!this.busy) { this.showT = now; this._layerFrame(); } }   // composed when the layer arrives
+    if ((this.source === 'show' && this.show3d) || this._vrHeadset) { if (!this.busy) { this.showT = now; this._layerFrame(); } }   // composed when the layer arrives
     else { this.showT = now; this._compose(); }
   }
   _layerFrame() {
-    const r = this.env.renderer, src = this.env.showCam && this.env.showCam(); if (!src) return;
-    const W = 960, H = 540, O = this.showOpt;
+    const r = this.env.renderer, vrHead = this._vrHeadset;
+    const src = vrHead ? (r.xr.isPresenting ? r.xr.getCamera() : this.env.camera) : (this.env.showCam && this.env.showCam());
+    if (!src) return;
+    const W = this.shres || 960, H = Math.round(W * 9 / 16), O = this.showOpt;   // #913
+    if (this.ly && this.ly.rt.width !== W && !this.busy) { const o = this.ly; this.ly = null; this.layerOk = false; if (o.rtD) { o.rtD.depthTexture.dispose(); o.rtD.dispose(); } o.rt.dispose(); o.out.dispose(); o.mat.dispose(); }
+    if (this.ly && this.ly.rt.width !== W) return;   // a read-back of the old size is still in flight
     if (!this.ly) {
       const half = r.extensions.has('EXT_color_buffer_float') || r.extensions.has('EXT_color_buffer_half_float');
       const ly = this.ly = {};
       ly.rt = new THREE.WebGLRenderTarget(W, H, { type: half ? THREE.HalfFloatType : THREE.UnsignedByteType, samples: 4 }); ly.rt.vireAces = true;
+      ly.rtOpts = { type: ly.rt.texture.type, samples: 4 };   /* #927 the depth-texture target (ly.rtD) is made only when a push-in needs the rack focus */
       ly.out = new THREE.WebGLRenderTarget(W, H, { depthBuffer: false });
-      ly.cam = new THREE.PerspectiveCamera(50, W / H, 0.05, 40); ly.cam.updateMatrixWorld = () => {};
+      ly.cam = new THREE.PerspectiveCamera(50, W / H, 0.008, 40); ly.cam.updateMatrixWorld = () => {};   // #939 8 mm near plane (was 5 cm) for GoPro macro close-ups
       ly.mat = new THREE.ShaderMaterial({ uniforms: { map: { value: ly.rt.texture } }, vertexShader: COPY_VS, fragmentShader: SHOW_FS, depthTest: false, depthWrite: false });
       ly.scene = new THREE.Scene(); const q = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), ly.mat); q.frustumCulled = false; ly.scene.add(q);
       ly.oc = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
@@ -900,27 +923,47 @@ export class Streamer {
     }
     const ly = this.ly, cam = ly.cam;
     cam.matrixWorld.copy(src.matrixWorld); cam.matrixWorldInverse.copy(cam.matrixWorld).invert();
-    if (cam.fov !== src.fov) { cam.fov = src.fov; cam.updateProjectionMatrix(); }
+    const fov = vrHead ? ((src.fov && isFinite(src.fov)) ? src.fov : 65) : src.fov;
+    if (cam.fov !== fov) { cam.fov = fov; cam.updateProjectionMatrix(); }
     // layer 0 holds every prop (gear, neon, ...): showPrep hides the ones that are switched off; the robot has its own layer
-    cam.layers.mask = ((O.gear || O.gopro || O.panel || O.chalk || O.neon || O.backdrop === 'dome') ? 1 : 0) | (O.robot && this.env.avLayer != null ? 1 << this.env.avLayer : 0);
+    if (vrHead) {
+      cam.layers.mask = 1 | 2;   // #942 FULL VR 1st-person headset camera: layer 0 (booth/gear/hands/mono dome) + layer 1 (stereo dome left eye), no avatar body
+    } else {
+      cam.layers.mask = ((O.gear || O.gopro || O.panel || O.chalk || O.neon || O.backdrop === 'dome') ? 1 : 0) | (O.robot && this.env.avLayer != null ? 1 << this.env.avLayer : 0);
+      // #933 owner: a stereo pano (e.g. the 5760 x 4320 over-under video, #931) vanished from the PREVIEW with DOME 3D on in the headset:
+      // skybox.setStereo moves the dome's left-eye mesh to layer 1 and the right-eye mesh to layer 2. Add layer 1 so the PREVIEW shows the left eye.
+      // Nothing else uses layers 1 / 2 (three's XR eye cameras); with DOME 2D or a mono pano the dome stays on layer 0 as before.
+      if (O.backdrop === 'dome') cam.layers.mask |= 2;
+    }
     this._wallShot = false;
     if (this.stuLocal) { const st = performance.now(); this._stuPose(cam, W, H, st); this.layerOk = false; this._stuPack(null, st); return; }   // #504 no scene render here: DirroVJ draws it
     const sc = this.env.scene, prevRT = r.getRenderTarget(), prevXR = r.xr.enabled, prevSh = r.shadowMap.autoUpdate, prevCol = r.getClearColor(_c1), prevA = r.getClearAlpha();
-    const undo = this.env.showPrep ? this.env.showPrep() : null;
+    const undo = vrHead ? (this.env.mrPrep ? this.env.mrPrep() : null) : (this.env.showPrep ? this.env.showPrep() : null);
     const stamp = performance.now(); if (this.stuShow) this._stuPose(cam, W, H, stamp);   // #380
     try {
       r.xr.enabled = false; r.shadowMap.autoUpdate = false; r.setClearColor(0x000000, 0);
-      r.setRenderTarget(ly.rt); r.clear(); r.render(sc, cam);
-      r.setRenderTarget(ly.out); r.render(ly.scene, ly.oc);
+      /* #927 (owner: the record crate flashed through the flight case for a frame or two on the PREVIEW, GoPros and DIRRODJ CAM):
+         since #912 every shot rendered into an MSAA target with a depth texture. Now the plain target (as before #912) is used
+         unless a DIRRODJ CAM push-in is actually blurring; only then the scene goes into the depth-texture target. */
+      const C = this.env.cine, rack = !!(this.env.rackOn && this.env.rackOn()), pf = C && C.pushFocus;
+      const needD = false;   // #930 owner: no depth buffer on the push-ins either (black shading on the face during punch in / out); was rack && pf && pf.w > 0.01
+      if (needD && !ly.rtD) { ly.rtD = new THREE.WebGLRenderTarget(W, H, ly.rtOpts); ly.rtD.vireAces = true; ly.rtD.depthTexture = new THREE.DepthTexture(W, H); }
+      const tgt = needD ? ly.rtD : ly.rt; ly.mat.uniforms.map.value = tgt.texture;
+      r.setRenderTarget(tgt); r.clear(); r.render(sc, cam);
+      const gpRT = (this.env.cine && this.env.cine.S.mist !== 'off' && this.source === 'show' && O.backdrop === 'dome')
+        ? this.env.cine.processGoProRT(r, tgt.texture, W, H, true, true) : null;
+      if (gpRT) { ly.readRT = gpRT; }
+      else { r.setRenderTarget(ly.out); r.render(ly.scene, ly.oc); ly.readRT = ly.out; }
+      if (C && C.lookActive(rack)) ly.readRT = C.processLook(r, ly.readRT.texture, needD ? ly.rtD.depthTexture : null, W, H, cam, rack);   // #912 MIAMI grade / rack focus (push-ins only) + vignette
     } finally {
       r.setClearColor(prevCol, prevA); r.xr.enabled = prevXR; r.shadowMap.autoUpdate = prevSh; r.setRenderTarget(prevRT);
       if (undo) undo();
     }
     this.busy = true;
-    r.readRenderTargetPixelsAsync(ly.out, 0, 0, W, H, ly.buf).then(() => {
+    r.readRenderTargetPixelsAsync(ly.readRT || ly.out, 0, 0, W, H, ly.buf).then(() => {
       this.busy = false; if (this.ly !== ly) return;
       ly.g.putImageData(ly.img, 0, 0); this.layerOk = true; ly.stamp = stamp;
-      if (this.source === 'show') this._compose();
+      if (this.source === 'show' || this._vrHeadset) this._compose();
     }).catch(() => { this.busy = false; });
   }
   _cover(g, el, W, H, flip) {   // fill the frame, crop the long side
@@ -948,7 +991,7 @@ export class Streamer {
     }
     g.globalAlpha = 1; g.globalCompositeOperation = 'source-over';
     // 2. robot + gear
-    if (this.source === 'show' && this.show3d && this.layerOk && this.ly) g.drawImage(this.ly.canvas, 0, 0, W, H);
+    if (((this.source === 'show' && this.show3d) || this._vrHeadset) && this.layerOk && this.ly) g.drawImage(this.ly.canvas, 0, 0, W, H);
     this._overlays(g, W, H);
     if (this.canvasTrack && this.sending) this.canvasTrack.requestFrame();
     this.showFrames = (this.showFrames || 0) + 1;
@@ -1008,12 +1051,12 @@ export class Streamer {
   _overlays(g, W, H) {   // 3. overlays (#347 PHONE CAM uses them too)
     const O = this.showOpt;
     const sc = this.env.scroller && this.env.scroller();
-    if (O.scroll && sc && sc.on && sc.canvas && !this._wallShot) { const bh = Math.round(W * sc.canvas.height / sc.canvas.width * 0.66); g.drawImage(sc.canvas, 0, H - bh - Math.round(H * 0.01), W, bh); /* a little wider than the wall's band: ~20 % of the frame */ }
+    if (false && O.scroll && sc && sc.on && sc.canvas && !this._wallShot) {   /* #908 sine band retired: the holoscroller is in the 3D shot */ const bh = Math.round(W * sc.canvas.height / sc.canvas.width * 0.66), yPos = typeof sc.yPos === 'number' ? sc.yPos : 0.05; const sy = Math.round((1 - yPos) * (H - bh - 16)) + 8; g.drawImage(sc.canvas, 0, sy, W, bh); /* #869 adjustable Y position */ }
     if (O.np) this._npBar(g, W, H);   // #396 the now-playing bar (no BPM), slides in on every new track
     if (O.chat && this.env.chat) {   // #340 the newest messages on the right, each fading out 40 s after it arrived
       const ch = this.env.chat(), now = performance.now(), recent = ch && ch.msgs.filter(m => !m.sys && now - m.t < 42000);
       if (recent && recent.length) {
-        const sc2 = this.env.scroller && this.env.scroller(), bottom = H - (O.scroll && sc2 && sc2.on && !this._wallShot ? Math.round(W * 128 / 768 * 0.66) + 12 : 16);
+        const sc2 = this.env.scroller && this.env.scroller(), bottom = H - 16 + 0 * (sc2 ? 1 : 0);   // #908
         drawChat(g, W - 452, 92, 432, bottom - 92, recent, { fs: 22, maxAge: 40, lineBg: 'rgba(0,0,0,0.45)' });
       }
     }
@@ -1028,7 +1071,7 @@ export class Streamer {
   tick(now = performance.now()) {   // from the frame loop, after the DJ CAM render
     if (this.stu.on && now - (this._stuT || 0) > 1000) { this._stuT = now; this._stuSync(); }   // #380
     if (this.stu.on && this.vjAllowed && this.s8 && now - this.s8.at > 10000 && !this.vjLost) { this.vjLost = true; this.env.onChange && this.env.onChange(); }   // #506 heartbeat: no status for 10 s
-    if (this.source === 'headset' && (this.testing || ((this.live || this.stuShow) && this.fit.gear))) {
+    if (this.source === 'headset' && !this._vrHeadset && (this.testing || ((this.live || this.stuShow) && this.fit.gear))) {
       this._headPose(now);
       // no frame callbacks (immersive session, video not composited): take a new picture ~30 times a second, 45 ms old
       if (now - (this.rvfcT || 0) > 300 && now - (this.pollT || 0) > 33) { this.pollT = now; this.camNew = true; this.camFrameT = now - 45; }
@@ -1036,7 +1079,10 @@ export class Streamer {
     }
     if (!this.active) return;
     if (this.stuRun && this.stu.mode !== 'show') { this._stuPhoneTick(now); return; }   // #380 LIVE DJ! / LIVE KEY!
-    if (this.source === 'show' || (this.stuRun && (this.source === 'pcam' || this.source === 'phone'))) this._showTick(now);
+    if (this.source === 'show' || this._vrHeadset || (this.stuRun && (this.source === 'pcam' || this.source === 'phone'))) {
+      if (this._vrHeadset && this.camStream) this._stopCam();
+      this._showTick(now);
+    }
     else if (this.source === 'pcam') this._pcamTick(now);
     else if (this.source === 'card') {
       if (now - this.cardT > (this.cardPic && this.cardPic.gif ? 70 : 1000)) { this.cardT = now; this.drawCard(now); }

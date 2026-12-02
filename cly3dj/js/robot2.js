@@ -108,6 +108,59 @@ function splitByBone(mesh, name) {
 // #305 to #308 (owner) the Cly3DJ robot: no headband, Gemini-logo headphones (red logo painted on black cups), a chin
 // ridge, a 3-facet bust and collar (custom normals), and gloves with a chrome dart centred on each finger (base knuckle
 // to the base of the nail) and a chrome back plate instead of the white pads. 12.9k triangles in all.
+// #843 Quest Ghost fiber-optic glowing hem along the bottom rim of avatar_robot_v2's Neck breastplate
+function applyRobotGhostHem(mesh, mt) {
+  const geo = mesh.geometry; if (!geo || !geo.attributes.position || !geo.index) return;
+  if (!geo.attributes.aHemDist) {
+    const pos = geo.attributes.position, idx = geo.index, n = pos.count;
+    const grp = geo.groups && geo.groups[1] ? geo.groups[1] : { start: 0, count: idx.count };
+    let xMin = Infinity, xMax = -Infinity;
+    const neckV = new Uint8Array(n);
+    for (let i = grp.start; i < grp.start + grp.count; i++) {
+      const v = idx.getX(i); neckV[v] = 1;
+      const x = pos.getX(v); if (x < xMin) xMin = x; if (x > xMax) xMax = x;
+    }
+    const BINS = 16, span = Math.max(xMax - xMin, 1e-4), yBot = new Float32Array(BINS).fill(Infinity);
+    for (let i = 0; i < n; i++) {
+      if (!neckV[i]) continue;
+      const b = Math.min(BINS - 1, Math.max(0, Math.floor((pos.getX(i) - xMin) / span * BINS)));
+      const y = pos.getY(i); if (y < yBot[b]) yBot[b] = y;
+    }
+    const dist = new Float32Array(n).fill(1.0);
+    for (let i = 0; i < n; i++) {
+      if (!neckV[i]) continue;
+      const f = Math.min(BINS - 1, Math.max(0, (pos.getX(i) - xMin) / span * (BINS - 1)));
+      const b0 = Math.floor(f), b1 = Math.min(BINS - 1, b0 + 1), t = f - b0;
+      const yb = Math.min(yBot[b0], yBot[b1]) * (1 - t) + yBot[b1] * t;
+      dist[i] = Math.max(0, pos.getY(i) - yb);
+    }
+    geo.setAttribute('aHemDist', new THREE.BufferAttribute(dist, 1));
+  }
+  if (mt.userData.vireHem) return; mt.userData.vireHem = true;
+  const prev = mt.onBeforeCompile, prevKey = mt.customProgramCacheKey ? mt.customProgramCacheKey.bind(mt) : null;
+  mt.onBeforeCompile = (sh, r) => {
+    if (prev) prev(sh, r);
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float aHemDist; varying float vHemDist; varying vec3 vHemP;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvHemDist = aHemDist; vHemP = position;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying float vHemDist; varying vec3 vHemP;')
+      .replace('#include <dithering_fragment>', `
+{ float _hCore = smoothstep(0.018, 0.0, vHemDist);
+  float _hBleed = smoothstep(0.055, 0.0, vHemDist);
+  if (_hBleed > 0.001) {
+    float _hNdv = clamp(abs(dot(normalize(normal), normalize(vViewPosition))), 0.0, 1.0);
+    float _hFr = pow(1.0 - _hNdv, 2.0);
+    float _hWeave = 0.76 + 0.24 * sin(vHemP.x * 320.0 + vHemP.z * 160.0);
+    vec3 _hCol = mix(vec3(0.32, 0.78, 1.0), vec3(0.96, 0.99, 1.0), clamp(_hCore * 0.8 + _hFr * 0.5, 0.0, 1.0));
+    gl_FragColor.rgb += _hCol * (_hCore * 1.45 + _hBleed * (0.40 + 0.85 * _hFr)) * _hWeave;
+  } }
+#include <dithering_fragment>`);
+  };
+  mt.customProgramCacheKey = () => (prevKey ? prevKey() + '|' : '') + 'vire-robot-hem-2';
+  mt.needsUpdate = true;
+}
+
 export const ROBOT_GLB = 'models/avatar/avatar_robot_v2.glb';
 export class RobotAvatar2 {
   constructor(rig) {
@@ -131,6 +184,32 @@ export class RobotAvatar2 {
     this.ledData = new Uint8Array(COLS * ROWS * 4); this.ledTex = new THREE.DataTexture(this.ledData, COLS, ROWS);
     this.ledTex.magFilter = this.ledTex.minFilter = THREE.NearestFilter; this.ledTex.colorSpace = THREE.SRGBColorSpace; this.ledTex.needsUpdate = true;
     const ledTex = this.ledTex;
+    this.headWipeU = { value: 1.0 };   // #846 1.0 = full ROBOT head visible, 0.0 = wiped away during CYBERDIRRO morph
+    const patchRobotHeadWipe = mt => {
+      if (!mt || mt.userData.vireRhw) return; mt.userData.vireRhw = true;
+      const U = this.headWipeU, prev = mt.onBeforeCompile, prevKey = mt.customProgramCacheKey ? mt.customProgramCacheKey.bind(mt) : null;
+      mt.onBeforeCompile = (sh, r) => {
+        if (prev) prev(sh, r);
+        sh.uniforms.uHeadWipe = U;
+        sh.vertexShader = sh.vertexShader
+          .replace('#include <common>', '#include <common>\nvarying float vRhwT;')
+          .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRhwT = clamp((position.y - 1.25) / 0.53, 0.0, 1.0);');
+        sh.fragmentShader = sh.fragmentShader
+          .replace('#include <common>', '#include <common>\nuniform float uHeadWipe; varying float vRhwT;')
+          .replace('#include <dithering_fragment>', `
+if (uHeadWipe < 0.999) {
+  if (vRhwT > uHeadWipe) discard;
+  if (uHeadWipe > 0.001) {
+    float _rb = smoothstep(0.065, 0.0, abs(vRhwT - uHeadWipe));
+    gl_FragColor.rgb += vec3(0.42, 0.90, 1.0) * _rb * 2.4;
+  }
+}
+#include <dithering_fragment>`);
+      };
+      mt.customProgramCacheKey = () => (prevKey ? prevKey() + '|' : '') + 'vire-rob-hw-1';
+      mt.needsUpdate = true;
+    };
+    this._bustMat = null;
     model.traverse(o => {
       if (!o.isMesh) return;
       o.layers.set(AV_LAYER); o.frustumCulled = false; o.castShadow = o.receiveShadow = false;
@@ -151,6 +230,7 @@ export class RobotAvatar2 {
   vec3 lit = texture2D( ledTex, ( floor( g ) + 0.5 ) / vec2( ${COLS}.0, ${ROWS}.0 ) ).rgb;
   vec4 diffuseColor = vec4( diffuse + cell * ( vec3( 0.035, 0.002, 0.002 ) + lit ), opacity );`);
         };
+        patchRobotHeadWipe(m);
         o.material = m;
       }
       if (o.isSkinnedMesh && o.material && o.material.name === 'AvatarRobot') {
@@ -158,8 +238,15 @@ export class RobotAvatar2 {
         // chrome shell like the flight case ball corners (MAT.chrome); the painted map (black fuzzy stripe) stays.
         // Neck and collar (triangles touching a Neck-weighted vertex) keep the model's own matte material.
         const chrome = o.material.clone(); chrome.metalness = 1; chrome.roughness = 0.14;
-        splitByBone(o, 'Neck'); o.material = [chrome, o.material];
+        patchRobotHeadWipe(chrome);
+        splitByBone(o, 'Neck');
+        const bustMat = o.material; bustMat.side = THREE.DoubleSide;
+        applyRobotGhostHem(o, bustMat);
+        patchRobotHeadWipe(bustMat);
+        this._bustMat = bustMat;
+        o.material = [chrome, bustMat];
       }
+      if (o.material && /Gemini/i.test(o.material.name || '')) patchRobotHeadWipe(o.material);
     });
     let gem = false; model.traverse(o => { if (o.material && /Gemini/.test(o.material.name || '')) gem = true; });
     if (!gem) this.addCrests();   // #305 the v2 robot wears the Gemini logo as its headphones
@@ -203,6 +290,8 @@ export class RobotAvatar2 {
 
   // the Gemini crest embossed on both ear cups: on each cup's flat centre disc (inside its stepped rings), the shell's
   // pearl a shade warmer, with the crest as a bump map, so its lines stand out of the surface
+  setHeadWipe(v) { if (this.headWipeU) this.headWipeU.value = clamp(v, 0, 1); }
+  setBustVisible(on) { if (this._bustMat) this._bustMat.visible = !!on; }
   async addCrests() {
     const tex = await new THREE.TextureLoader().loadAsync('models/avatar/gemini_emboss.png').catch(() => null);
     if (!tex) return;

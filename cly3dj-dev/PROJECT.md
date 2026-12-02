@@ -1,6 +1,6 @@
 # DirroDJ (formerly Cly3DJ): project overview
 
-Updated 1 Dec 2026 (decision log up to #942 in `ViRe_Custom/CLAUDE.md`; #530–#537, #606, #787–#809, #837–#871 were added by Gemini_NEON sessions). Written so a new Claude session (for example on Claude cloud) can pick the project up from here: read this file, then the newest entries at the bottom of `CLAUDE.md`.
+Updated 2 Dec 2026 (decision log up to #942 in `ViRe_Custom/CLAUDE.md`; #530–#537, #606, #787–#809, #837–#871, #935–#942 were added by Gemini_NEON sessions). Written so a new Claude session (for example on Claude cloud) can pick the project up from here: read this file, then the newest entries at the bottom of `CLAUDE.md`.
 
 DirroDJ (renamed from Cly3DJ on 25 Oct 2026, #463; the dev folder keeps the name `cly3dj-dev`, code and storage keys stay `vire`) is a two-deck vinyl DJ setup for the Meta Quest 3, running in the browser (WebXR). It keeps the old-school vinyl workflow and adds modern help, but never a flat-out auto sync. It started from Vinyl Reality Lite as a visual reference; it is our own app, built with three.js, and copies nothing from Vinyl Reality.
 
@@ -265,9 +265,9 @@ A Samsung M33 (S22 / S24 planned) films the DJ with the virtual gear composited 
 - **ACID micro-cassette deck (#631 to #636):** 3D six-spline transport heads in black plastic: short at the plate's spindles with the well empty, they glide under the cassette's hub holes and extrude through its white gear wheels when a tape is in, turning with the sequencer and the finger. CASSETTE TRAY key (tap = tray, hold = eject, no trigger needed) moved under the plate line in the PATTERN CLEAR / RUN-STOP column; PLAY/STOP, LOCK, SAVE spread down the well.
 - **Tablet sliders (#629, #630):** sliders move only while the trigger is held (touch then squeeze works); buttons that need a release (TRAY) are exempt (#633).
 
-## Status (1 Dec)
+## Status (2 Dec, Gemini_NEON)
 
-- **Release:** everything from #911 to #942 is in `cly3dj-dev` only (sw.js `vire-app-v407`), waiting for the owner's push and a go before `cly3dj`.
+- **Release:** `cly3dj` is now synced to `cly3dj-dev` up to #942 (sw.js `vire-app-v407`, 2 Dec 2026), waiting for the owner's push in GitHub Desktop.
 - **Tablet is landscape only (#929):** `tabletDir()` always returns 'up'; the screen and the PREVIEW lid never turn to portrait. Portrait drawing code is still in the pages but unreachable; don't add portrait layouts to new pages.
 - **DirroVJdude (#911 to #915):** no dome-turn cues, CAM LOOKS (MIAMI grade, DIRRODJ CAM hand-held), CYCLOWALL always behind the DJ, DUDE PLAYLIST (hand-built, 6 slots), VJDUDE'S MIX, SHOWTIME! LAYER 960 x 540 / 1280 x 720 (#913).
 - **DIRRODJ CAM (#917 to #924, #927, #930):** DirroDj📹 merged into DIRRODJ CAM, which starts there and pushes in on the DJ's face and hands. The wide shot is focused on the head and decks and stays sharp. VJ Dude's FOCUS slider is now CIRCLE OF ISOLATION (the owner's own term), which sets how soft the background goes on a push-in. #930: no depth buffer at all on the push-ins any more (black shading on the CYBERDIRRO PLATE face during punch in / out), so the push-ins lose the depth blur; MIAMI grade, vignette, Black Pro-Mist, grain and corner CA still apply.

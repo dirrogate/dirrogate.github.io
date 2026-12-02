@@ -8,7 +8,7 @@ import * as THREE from 'three';
 import { applyNeon } from './neonenv.js';   // #355
 import { XRControllerModelFactory } from '../vendor/three/webxr/XRControllerModelFactory.js';
 import { XRHandModelFactory } from '../vendor/three/webxr/XRHandModelFactory.js';
-import { createControllerHand, driveGloveHand, gloveCap, gloveHide, chromePads, gloveTips, POSE as CTL_POSE } from './ctlhands.js';   // #276, #291
+import { createControllerHand, driveGloveHand, gloveCap, gloveHide, chromePads, gloveTips, setControllerGhost, POSE as CTL_POSE } from './ctlhands.js';   // #276, #291
 const LIFT_OUT = 0.05;
 // #260 the record on a deck: 12" or 7" sizes (lift zone just past a 45's label, 1.2 cm)
 let REC12 = null; const RD = d => (d.record && d.record.dims) || REC12; const LO = D => (D.SIZE === 7 ? 0.012 : LIFT_OUT);   // #136: record lift-off zone reaches this far past the label edge (m)
@@ -48,7 +48,7 @@ export function setupXR(ctx) {
   const hmf = new XRHandModelFactory().setPath(PROF + '/generic-hand/');
 
   const lineGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 0, -1)]);
-  const tipGeo = new THREE.SphereGeometry(0.0068175, 12, 8);   // #630 (owner) 1 % larger   // #291 / #293 (owner) 150 % twice (6 -> 9 -> 13.5 mm); #385 (owner) 50 %: 6.75 mm
+  const tipGeo = new THREE.SphereGeometry(0.0078175, 12, 8);   // #868 (owner) +2 mm larger diameter (13.6 -> 15.6 mm); was #630 0.0068175
   // #140 (owner): the blue tip ball sits at the front centre of the controller's own model (the fixed grip-space
   // point was off to one side on Quest 3 Touch Plus). Measured once from the loaded model: the front-most 2.5 cm of
   // its vertices give the centre (x, y); the ball's centre sits 2 mm inside the front face. Fallback until the model loads.
@@ -109,12 +109,22 @@ export function setupXR(ctx) {
     // (middle finger) still grabs and moves everything else. A grab ends only when its own button is let go.
     const down = btn => {
       st.held = st.held || {}; st.held[btn] = true;   // #291 button state as the events see it (the gamepad snapshot can lag a frame)
+      if (btn === 'trigger' && !st.isHand && ctx.vjdude && ctx.vjdude.rayPress) { syncRay(st); if (ctx.vjdude.rayPress(st.pointer.ray)) { buzz(st, 0.3, 15); return; } }   // #908 trigger aimed at the dude's draft card (laser or plain ray) presses SEND / DROP / the text box
       if (ctx.mprops && ctx.mprops.placer.active(st)) return;   // #479 the right controller is the placement laser: its trigger / grip are read there
-      if (ctx.crateMicSelect(st.isHand ? st.pinchPt : st.tip)) { buzz(st, 0.4, 20); return; }
+      if (btn === 'trigger' && st.sayT0) { st.sayT0 = 0; if (ctx.sayArm) ctx.sayArm(false); }   // #887 grip + trigger = the dude's MIMIC gesture, never SAY
+      if (btn === 'trigger' && ctx.calTap && ctx.calTap()) { buzz(st, 0.3, 15); return; }   // #829 RELEASE TIMING calibration: trigger taps with the clicks
+      if (ctx.crateMicSelect(st.isHand ? st.pinchPt : st.tip, st.isHand ? 'pinch' : btn)) { buzz(st, 0.4, 20); return; }
       if (!st.isHand) { const hl = ctlTipLocal(st); if (hl) { st.grip.updateMatrixWorld(); st.grip.localToWorld(st.tip.copy(hl)); } }   // #283 / #284 grab from the touch point now, not last frame's
       if (!st.isHand && !st.direct && grabStart(st, st.tip, btn)) st.btn = btn;   // #422 (owner) the #416 grab restored: one fixed touch point
+      // #884 SAY: the right GRIP pressed in empty air (nothing grabbed) starts the hold timer
+      if (btn === 'grip' && !st.isHand && !st.direct && st.source && st.source.handedness === 'right' && ctx.sayOpen && !(st.held && st.held.trigger)) st.sayT0 = performance.now();
     };
-    const up = btn => { if (st.held) st.held[btn] = false; if (!st.isHand && (!st.direct || st.btn === btn)) release(st); };
+    const up = btn => {
+      if (st.held) st.held[btn] = false;
+      // #884 held at least HOLD time with nothing grabbed: open the dude's draft here, inside the squeezeend event (a user gesture)
+      if (btn === 'grip' && st.sayT0) { const ok = !st.direct && performance.now() - st.sayT0 >= 1000; st.sayT0 = 0; if (ctx.sayArm) ctx.sayArm(false); if (ok && ctx.sayOpen) ctx.sayOpen(); }
+      if (!st.isHand && (!st.direct || st.btn === btn)) release(st);
+    };
     ray.addEventListener('selectstart', () => down('trigger')); ray.addEventListener('selectend', () => up('trigger'));
     ray.addEventListener('squeezestart', () => down('grip')); ray.addEventListener('squeezeend', () => up('grip'));
     return st;
@@ -213,7 +223,12 @@ export function setupXR(ctx) {
     } else st.detK = null;
     st.rubT = (st.rubT || 0) - dt;
     if (st.rubT <= 0) {
-      const v = Math.min(0.3, Math.abs(S.slip || 0) * 0.08 + Math.max(0, Math.abs(S.load || 0) - 0.6) * 0.3);
+      let v = Math.min(0.3, Math.abs(S.slip || 0) * 0.08 + Math.max(0, Math.abs(S.load || 0) - 0.6) * 0.3);
+      if (ctx.isVReal && ctx.isVReal() && s.nudge) {
+        // VReal PlatterController.RoutinePlatterFeedback: continuous rim-dot rumble proportional to relative slip
+        const vr = Math.max(0, Math.abs(S.prate || 0) - (s.vNudge || 0) * 0.5) * 0.15;
+        if (vr > v) v = Math.min(0.3, vr);
+      }
       if (v > 0.03) buzz(st, v, 45);
       st.rubT = 0.04;
     }
@@ -266,6 +281,7 @@ export function setupXR(ctx) {
     }
     // 0a0. #337 the GOPRO: grip (hands: pinch) on the little camera picks it up; it keeps its pose relative to the hand
     // #340 the same for the floating chat panel: ctx.props = objects with hit / grab / hold / release / obj
+    const palmP = !st.isHand && btn === 'grip' && st.grip ? st.grip.getWorldPosition(new THREE.Vector3()) : null;   // #907
     for (const pr of (ctx.props || [ctx.gopro])) {
       if (!pr) continue;
       // #341 resizable props (the chalkboard): a second grip while the other hand holds it = stretch; trigger / pinch on its corner tab = drag to size
@@ -275,13 +291,19 @@ export function setupXR(ctx) {
       }
       // #795 GOPRO 2 red record button on top: finger pinch or controller trigger toggles 720p30 recording
       if (pr.recBtnHit && (st.isHand || btn !== 'grip') && pr.recBtnHit(P)) { pr.onRecTap(); buzz(st, 0.5, 40); return true; }
+      // CyberCinematics near-lens side tap buttons (MIST / DoF)
+      if (pr.sideBtnHit && (st.isHand || btn !== 'grip')) {
+        const sb = pr.sideBtnHit(P);
+        if (sb === 'mist' && pr.onMistTap) { pr.onMistTap(); buzz(st, 0.4, 30); return true; }
+        if (sb === 'dof' && pr.onDofTap) { pr.onDofTap(); buzz(st, 0.4, 30); return true; }
+      }
       // #379 props with a slider or handle of their own (FLOAT slider, WATER corner): trigger / pinch on it, then drag
       if (pr.knob && (st.isHand || btn !== 'grip') && pr.knob(P)) { st.direct = { kind: 'propKnob', prop: pr }; pr.knobMove(P); buzz(st, 0.3, 20); return true; }
       if (pr.scaleTo && pr.corner && (st.isHand || btn !== 'grip') && pr.corner(P)) {
         const c = pr.obj.getWorldPosition(new THREE.Vector3());
         st.direct = { kind: 'propScale', prop: pr, c0: c, d0: Math.max(0.02, c.distanceTo(P)), s0: pr.obj.scale.x }; buzz(st, 0.4, 25); return true;
       }
-      if (!((btn === 'grip' || st.isHand) && pr.hit(P))) continue;
+      if (!((btn === 'grip' || st.isHand) && (pr.hit(P) || (palmP && pr.hit(palmP))))) continue;   // #907 a controller GRIP also counts at the palm: the ball sits on the index tip, ~9 cm past a hand closed round the GoPro handle
       updateAnchor(st); const o = pr.obj; o.updateMatrixWorld();
       st.direct = { kind: 'gopro', prop: pr, off: pr.penOff ? pr.penOff.clone() : new THREE.Matrix4().copy(st.anchor.matrixWorld).invert().multiply(o.matrixWorld) };   // #395 a marker: held like a pen
       pr.grab(st); buzz(st, 0.4, 25); return true;
@@ -409,7 +431,7 @@ export function setupXR(ctx) {
       // #316 (owner: the spindle did nothing): with a controller the touch point is the 13.5 mm ball's centre (#294), not a
       // fingertip, so the zone grows by the ball's radius (else the ball sits on the pin and the label's dead zone answers)
       const sp = st.isHand ? 0 : 0.0135;
-      if (d.record && r < 0.008 + sp && h > -0.005 && h < 0.02 + sp) { st.direct = { kind: 'spindle', d, yawL: yawOf(handQuat(st, q1)), tL: performance.now(), w: 0, acc: 0 }; ctx.spindleHold(d, 0); buzz(st, 0.3, 15); return true; }   // #105, #322
+      if (d.record && r < 0.008 + sp && h > -0.005 && h < 0.02 + sp) { st.direct = { kind: 'spindle', d, yawL: yawOf(handQuat(st, q1)), qL: handQuat(st, new THREE.Quaternion()), tL: performance.now(), w: 0, acc: 0 }; ctx.spindleHold(d, 0, 1); buzz(st, 0.3, 15); return true; }   // #105, #322
       // #107: lift zone widened 5 mm into the label (45-70 mm radius); inside that the label does nothing
       // #325 (owner) bare hands: a pinch anywhere on the record (label to rim) holds it while the platter spins under the
       // mat; #326 it moves with the pinch (rock it back and forth on the kick); pinch and lift 3 cm takes it off.
@@ -656,9 +678,19 @@ export function setupXR(ctx) {
       // #322 the fingers' turning speed about the vertical (clockwise from above = forward), smoothed over a couple of
       // frames; the worklet turns it into friction on the pin against the servo (no gearing: physics decides)
       const now = performance.now(), dts = Math.max(0.004, (now - g.tL) / 1000); g.tL = now;
-      const y = yawOf(handQuat(st, q1)), dy = wrap(y - g.yawL); g.yawL = y;
-      g.w += (-dy / dts - g.w) * 0.5;
-      ctx.spindleHold(g.d, g.w / W33_XR);
+      let dy;
+      if (ctx.isVReal && ctx.isVReal() && g.qL) {
+        // VReal mode: quaternion swing-twist about world-Y (no gimbal jump when wrist points down at spindle)
+        const hq = handQuat(st, q1), dq = _twQ.copy(hq).multiply(_twI.copy(g.qL).invert()); g.qL.copy(hq);
+        dy = wrap(2 * Math.atan2(dq.y, dq.w));
+        g.w += (-dy / dts - g.w) * 0.5;
+        const vSpin = Math.max(0, Math.min(2.0, 1 + (g.w / W33_XR) * 0.18));
+        ctx.spindleHold(g.d, g.w / W33_XR, vSpin);
+      } else {
+        const y = yawOf(handQuat(st, q1)); dy = wrap(y - g.yawL); g.yawL = y;
+        g.w += (-dy / dts - g.w) * 0.5;
+        ctx.spindleHold(g.d, g.w / W33_XR);
+      }
       g.acc += Math.abs(dy); if (g.acc >= 0.035) { g.acc -= 0.035; buzz(st, 0.15, 8); }   // a tick every 2 deg of twist
     } else if (g.kind === 'lift') {
       if (P.y - g.y0 > 0.03 && !(ctx.needleDown && ctx.needleDown(g.d))) { updateAnchor(st); ctx.pickUpFromDeck(g.d, st.anchor); st.direct = { kind: 'held' }; buzz(st); }
@@ -807,6 +839,14 @@ export function setupXR(ctx) {
     }
     st.pokeLift = (st.pokeLift || 0) + (Math.min(0.03, lift) - (st.pokeLift || 0)) * 0.5;
     screenPoke(st, T);   // #630 the tablet screen (also runs while a trigger 'tap' is active)
+    // #870 Popout Twitch ChatPanel interactive buttons ([✕] delete, REPLY, draft box, SEND)
+    if (ctx.chatPanelPoke) {
+      const hit = ctx.chatPanelPoke(T, false);
+      const cpKey = 'chatPanel';
+      const armed = st.poke.get(cpKey) !== false;
+      if (hit && armed) { ctx.chatPanelPoke(T, true); st.poke.set(cpKey, false); buzz(st, 0.4, 20); }
+      else if (!hit) st.poke.set(cpKey, true);
+    }
     // #619 the ACID cassette tray on the PREVIEW slide-out screen (fingertip / controller tip, like the tablet screen)
     if (ctx.trayScreen) {
       const ts = ctx.trayScreen();
@@ -903,11 +943,10 @@ export function setupXR(ctx) {
       } else {
         // tip just protruding from the controller's front edge (grip space: -z forward)
         st.grip.updateMatrixWorld();
-        if (!st.tipLocal) {
-          st.tipLocal = measureTip(st.grip);
-          // #285 (owner, from the 1 mm crosshair views of the Touch Plus): the ball 3 mm toward the thumb side
-          // (mirrored on the left controller), 9 mm lower (side view -10, front view -8) and 5 mm further forward
-          if (st.tipLocal) st.tipLocal.add(new THREE.Vector3(st.source && st.source.handedness === 'left' ? 0.003 : -0.003, -0.009, -0.005));
+        // #849 exact Quest 3 Touch Plus rim ball position placed in Blender (mirrored X for left controller)
+        if (!st.tipLocal && st.source) {
+          const isL = st.source.handedness === 'left';
+          st.tipLocal = new THREE.Vector3(isL ? 0.01196 : -0.01196, -0.01901, -0.05348);
         }
         const hl = ctlTipLocal(st);   // #280 / #283 3D hands: index fingertip, or the middle of the O while the grip is held
         st.grip.localToWorld(st.tip.copy(hl || st.tipLocal || TIP_DEFAULT));
@@ -927,11 +966,20 @@ export function setupXR(ctx) {
           st.gloveH.B.Index_Distal.getWorldPosition(_bp);
           (st.gloveRest || (st.gloveRest = new THREE.Vector3())).copy(_bw).add(_bp).multiplyScalar(0.5).applyMatrix4(_ri).addScaledVector(h.padDir, 0.009);
         }
-        const base = ctlLook === 'glove' && st.gloveRest ? st.gloveRest : (h.padRest || h.tipRest);
+        // #865 HOLOHAND & GHOST GLOVE: dot sits right on the straight index fingertip (h.tipRest) at rest for crisp button pokes, then snaps onto the knob/fader cap when pinched!
+        const base = ctlLook === 'glove' && st.gloveRest ? st.gloveRest : ((ctlLook === 'ghostglove' || ctlLook === 'holohand') && h.tipRest ? h.tipRest : (h.padRest || h.tipRest));
         const sg = st.source.handedness === 'left' ? -1 : 1;
         (st.sphereLocal || (st.sphereLocal = new THREE.Vector3())).set(pf('bx') * sg, pf('by'), pf('bz')).multiplyScalar(0.001).add(base);   // PINCH FIT sphere offsets (mm, grip space)
         st.grip.localToWorld(st.tip.copy(st.sphereLocal)); st.pinchPt.copy(st.tip);
         st.tipDot.position.copy(st.tip); if (st.pokeLift > 0.0005 && !st.direct) st.tipDot.position.y += st.pokeLift;
+        // #847 Keep the visual interaction ball pinned to the latched knob/fader/power cap while twisting wrist (releases cleanly on trigger up)
+        if (st.pin > 0.001) {
+          const snapP = snapTarget(st);
+          if (snapP) { const k = st.pin * st.pin * (3 - 2 * st.pin); st.tipDot.position.lerp(snapP, k); }
+        }
+      } else if (!st.isHand && ctlLook === 'controller' && st.direct) {
+        const snapP = snapTarget(st);
+        if (snapP) st.tipDot.position.copy(snapP);
       }
       updateOccluder(st);
       updateAnchor(st);
@@ -941,9 +989,32 @@ export function setupXR(ctx) {
       if (st.isHand) crateTouchWalk(st);   // #350
       deckFeel(st, dt);
 
-      // #404 A on the right controller (gamepad button 4): ctx.onA (brings the camera GoPro to that hand)
+      if (st.sayT0) { if (st.direct) st.sayT0 = 0; else if (ctx.sayArm) ctx.sayArm(performance.now() - st.sayT0 >= 1000); }   // #884 'let go to talk' on the dude's panel
+      // #881 A on the right controller (gamepad button 4): ctx.onA = HEADSET CAM on / off the output (was the #404 GoPro summon)
       { const g4 = !st.isHand && st.source && st.source.handedness === 'right' && st.source.gamepad && st.source.gamepad.buttons[4];
         const down = !!(g4 && g4.pressed); if (down && !st.aWas && ctx.onA && ctx.onA(st)) buzz(st, 0.5, 40); st.aWas = down; }
+      // #815 Y on the left controller (gamepad button 5): ctx.onLeftY (avatar wink)
+      { const g5 = !st.isHand && st.source && st.source.handedness === 'left' && st.source.gamepad && st.source.gamepad.buttons[5];
+        const down = !!(g5 && g5.pressed); if (down && !st.yWas && ctx.onLeftY && ctx.onLeftY(st)) buzz(st, 0.25, 20); st.yWas = down; }
+      // #864 X on the left controller (gamepad button 4): ctx.onLeftX (toggle HOLOHAND <-> holographic CONTROLLER)
+      { const g4 = !st.isHand && st.source && st.source.handedness === 'left' && st.source.gamepad && st.source.gamepad.buttons[4];
+        const down = !!(g4 && g4.pressed); if (down && !st.xWas && ctx.onLeftX && ctx.onLeftX(st)) buzz(st, 0.35, 25); st.xWas = down; }
+      // #846 Tap left-hand DIRRO wrist band with right hand -> 1.5s synchronized HOLOHAND <-> GHOST GLOVE + CYBERDIRRO <-> ROBOT wipe
+      if (st.source && st.source.handedness === 'right' && st.tip) {
+        const L = inputs.find(s => s !== st && s.connected && s.source && s.source.handedness === 'left');
+        const band = L && L.ctlHand && L.ctlHand.wristBand;
+        const now = performance.now();
+        if (band && band.visible && L.ctlHand.root.visible) {
+          band.getWorldPosition(_bw);
+          const hit = st.tip.distanceTo(_bw) < 0.036;
+          if (hit && !_bandHit && now - _bandT > 900) {
+            _bandT = now;
+            buzz(st, 0.7, 35); buzz(L, 0.5, 25);
+            if (ctx.onDirroMorph) ctx.onDirroMorph();
+          }
+          _bandHit = hit;
+        } else _bandHit = false;
+      }
       // gemini_neon 2026-11-19: Quest right thumbstick click (gamepad button 3) -> toggle playback of currently armed Looper slot
       { const g3 = !st.isHand && st.source && st.source.handedness === 'right' && st.source.gamepad && st.source.gamepad.buttons[3];
         const down = !!(g3 && g3.pressed && !(ctx.mprops && ctx.mprops.placer.active(st)));
@@ -955,8 +1026,10 @@ export function setupXR(ctx) {
       if (gp && gp.axes && gp.axes.length >= 4 && !(ctx.mprops && ctx.mprops.placer.active(st))) {
         const ax = gp.axes[2], ay = gp.axes[3];
         const mv = (st.direct && st.direct.kind === 'move') ? st.direct : null;
-        const pd = !mv && !st.isHand ? pitchFaderNear(st.tip) : null;
-        if (pd) {
+        const sl = st.scrGrab === true && !st.isHand && ctx.mixScreenNudge;   // #835 a tablet slider held with this trigger: the stick nudges it
+        const pd = !sl && !mv && !st.isHand ? pitchFaderNear(st.tip) : null;
+        if (sl) { if (ctx.mixScreenNudge(ax, dt)) { st.nudgeBz = (st.nudgeBz || 0) - dt; if (st.nudgeBz <= 0) { buzz(st, 0.08, 4); st.nudgeBz = 0.12; } } }
+        else if (pd) {
           // flick forward = -0.05 %, back = +0.05 % (flipped by the owner, 26 Sep: matches the fader, whose + end is
           // toward the DJ); hold to repeat
           const dir = ay < -0.7 ? -1 : ay > 0.7 ? 1 : 0;
@@ -971,6 +1044,10 @@ export function setupXR(ctx) {
           st.scrollT -= dt;
           if (Math.abs(ay) > 0.5 && st.scrollT <= 0) { ctx.crateSelect(Math.sign(ay)); st.scrollT = 0.14; }
           if (Math.abs(ay) <= 0.5) st.scrollT = 0;
+        } else if (!st.isHand && st.source.handedness === 'right' && ctx.onRightStickX) {
+          // #871 Idle right thumbstick +X / -X slowly rotates the active GoPro around its center Y axis
+          if (Math.abs(ax) > 0.15) { ctx.onRightStickX(ax, dt); st.gpPanning = true; }
+          else if (st.gpPanning) { ctx.onRightStickX(0, dt); st.gpPanning = false; }
         }
       }
     }
@@ -998,8 +1075,8 @@ export function setupXR(ctx) {
 
   // #276 (owner) controller mode: a 3D hand holding each controller (DJ TOOLS > CONTROLLERS: 3D HANDS / CONTROLLER).
   // It is not a child of the grip (measureTip reads the grip's meshes), it copies the grip's pose each frame.
-  let ctlLook = '3dhands';
-  try { const v = localStorage.getItem('vire.ctlLook'); if (v === 'controller' || v === '3dhands' || v === 'glove') ctlLook = v; } catch (e) {}
+  let ctlLook = '3dhands', _bandHit = false, _bandT = 0;
+  try { const v = localStorage.getItem('vire.ctlLook'); if (v === 'controller' || v === '3dhands' || v === 'glove' || v === 'ghostglove' || v === 'holohand') ctlLook = v; } catch (e) {}
   // #287 (owner) GLOVE: the robot DJ's glove (avatar_robot.glb, #245) on each controller instead of the skin hand. The
   // skin hand is still posed (hidden) and its 25 joints drive the glove through robot2.js's own hand solver, which also
   // puts the glove's index fingertip on the blue ball (#247). Measured: the glove's knuckle width 6.4 cm and middle finger
@@ -1089,8 +1166,12 @@ export function setupXR(ctx) {
     const ok = st.connected && !st.isHand && st.source && (st.source.handedness === 'left' || st.source.handedness === 'right');
     const want = ok && ctlLook !== 'controller';   // #469 CONTROLLER look: the hand is still posed (hidden) for the robot hands
     if (st.gloveH && (!want || ctlLook !== 'glove')) { gloveHide(glove, st.gloveH); st.gloveH = null; }   // #287 glove off: hide it
-    // #279 (owner): 3D hands mode shows just the hand, no controller inside it
-    const ctlModel = st.grip.children[0]; if (ctlModel) ctlModel.visible = !want;
+    // #279 / #849: 3D hands / glove / ghostglove / holohand hide controller; CONTROLLER mode renders Quest 3 controller in Quest Holo Fresnel shader
+    const ctlModel = st.grip.children[0];
+    if (ctlModel) {
+      ctlModel.visible = !want;
+      setControllerGhost(ctlModel, !want && ok);
+    }
     if (!ok) { if (st.ctlHand) st.ctlHand.root.visible = false; return; }
     const hd = st.source.handedness;
     if (!st.ctlHand || st.ctlHand.handed !== hd) {
@@ -1107,7 +1188,7 @@ export function setupXR(ctx) {
       // turned the knob; faders etc.: follows the controller), then the owner's TILT and TURN, the middle of the pinch on
       // the cap, raised by LIFT (3D hand / glove). The touch point is not moved by any of this.
       const T = want ? snapTarget(st) : null, d = st.direct;   // #469 no pinch slide in CONTROLLER look
-      st.pin = Math.max(0, Math.min(1, (st.pin || 0) + (T ? 1 : -1) / 60 / 0.1));
+      st.pin = Math.max(0, Math.min(1, (st.pin || 0) + (T ? 1 : -1) / 60 / 0.045));   // #868 snappier 45 ms pinch-snap (was 100 ms)
       if (T && st.pinchRoot) {
         const kc = d.kind === 'knob' ? (ctx.mixer.userData.controls[d.id] || (ctx.knobObj && ctx.knobObj(d.id))) : null;   // #608
         if (!st.snapQ || st.snapQ.d !== d) st.snapQ = { d, qGrip: st.grip.getWorldQuaternion(new THREE.Quaternion()), qKnob: kc ? kc.getWorldQuaternion(new THREE.Quaternion()) : null };
@@ -1148,7 +1229,8 @@ export function setupXR(ctx) {
     st.tA = (st.tA || 0) + (tv - (st.tA || 0)) * 0.5; st.gA = (st.gA || 0) + (gv - (st.gA || 0)) * 0.5;
     h.update(Math.round(st.tA * 20) / 20, Math.round(st.gA * 20) / 20, thumb, Math.round((st.pin || 0) * 20) / 20);   // #420 pin = pinch on a latched control
     if (h.soft !== (ctlLook === 'glove')) { h.soft = ctlLook === 'glove'; h.cur = ''; }   // #301 looser relaxed hand for the glove
-    h.holder.visible = ctlLook === '3dhands';   // #287 the skin hand stays posed (it drives the glove) but is not drawn; #469 nor in CONTROLLER look
+    if (h.setGhostMode) h.setGhostMode(ctlLook === 'ghostglove' || ctlLook === 'holohand' ? ctlLook : null);
+    h.holder.visible = ctlLook === '3dhands' || ctlLook === 'ghostglove' || ctlLook === 'holohand';   // #287 the skin hand stays posed (it drives the glove) but is not drawn; #469 nor in CONTROLLER look
     if (ctlLook === 'glove') gloveStep(st, h, 1 / 60);
   }
 

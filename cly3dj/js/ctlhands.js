@@ -36,20 +36,249 @@ export const POSE = {
   handle: [0, -0.6, 1], knuckle: [0.056, 0, 0], twist: 0,   // #290 (owner: the 3D hand sat inside the real one) knuckle 3 cm further out (was 0.026); mirrored for the left hand
 };
 
+// Quest 3-style translucent Fresnel "ghost outline" hand material (works on any SkinnedMesh).
+export function makeGhostHandMat() {
+  const m = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, depthWrite: false, side: THREE.FrontSide, toneMapped: false });
+  m.onBeforeCompile = sh => {
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vGhN; varying vec3 vGhV;')
+      .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>')
+      .replace('#include <project_vertex>', `
+#include <project_vertex>
+vec3 _ghN = objectNormal;
+#ifdef USE_SKINNING
+  mat4 _ghSM = mat4(0.0);
+  _ghSM += boneMatX * skinWeight.x; _ghSM += boneMatY * skinWeight.y;
+  _ghSM += boneMatZ * skinWeight.z; _ghSM += boneMatW * skinWeight.w;
+  _ghN = (bindMatrixInverse * _ghSM * bindMatrix * vec4(_ghN, 0.0)).xyz;
+#endif
+vGhN = normalize(normalMatrix * _ghN);
+vGhV = normalize(-mvPosition.xyz);`);
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vGhN; varying vec3 vGhV;')
+      .replace('#include <dithering_fragment>', `
+float _ndv = clamp(abs(dot(normalize(vGhN), normalize(vGhV))), 0.0, 1.0);
+float _fr = pow(1.0 - _ndv, 2.35);
+vec3 _rim = mix(vec3(0.42, 0.78, 1.0), vec3(0.95, 0.99, 1.0), smoothstep(0.25, 0.9, _fr));
+gl_FragColor = vec4(_rim, clamp(0.07 + 0.88 * _fr, 0.0, 0.94));
+#include <dithering_fragment>`);
+  };
+  m.customProgramCacheKey = () => 'vire-quest-ghost-hand-1';
+  return m;
+}
+
+const GHOST_DEPTH_MAT = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: true, side: THREE.FrontSide });
+
+// #846 Synchronized 1.5 s holographic wipe uniform for the tattered leather glove (0 = pure HOLOHAND, 1 = full GHOST GLOVE)
+const GLOVE_WIPE_U = { uGloveWipe: { value: 1.0 } };
+const _wipeHands = new Set();
+export function setGloveWipe(v) {
+  const c = Math.max(0, Math.min(1, v));
+  GLOVE_WIPE_U.uGloveWipe.value = c;
+  for (const h of _wipeHands) {
+    if (h.ghostGlove) h.ghostGlove.visible = (h.ghostMode === 'ghostglove' || h.ghostMode === 'holohand') && c > 0.002;
+  }
+}
+
+function patchGloveWipe(mt) {
+  if (!mt || mt.userData.vireGloveWipe) return mt;
+  mt.userData.vireGloveWipe = true;
+  const prev = mt.onBeforeCompile, prevKey = mt.customProgramCacheKey ? mt.customProgramCacheKey.bind(mt) : null;
+  mt.onBeforeCompile = (sh, r) => {
+    if (prev) prev(sh, r);
+    sh.uniforms.uGloveWipe = GLOVE_WIPE_U.uGloveWipe;
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying float vGwT;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGwT = clamp((0.068 - position.y) / 0.125, 0.0, 1.0);');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float uGloveWipe; varying float vGwT;')
+      .replace('#include <dithering_fragment>', `
+if (uGloveWipe < 0.999) {
+  if (vGwT > uGloveWipe) discard;
+  if (uGloveWipe > 0.003) {
+    float _gwBand = smoothstep(0.085, 0.0, abs(vGwT - uGloveWipe));
+    gl_FragColor.rgb += vec3(0.42, 0.90, 1.0) * _gwBand * 2.4;
+  }
+}
+#include <dithering_fragment>`);
+  };
+  mt.customProgramCacheKey = () => (prevKey ? prevKey() + '|' : '') + 'vire-glove-wipe-1';
+  mt.needsUpdate = true;
+  return mt;
+}
+
+let _wristBandMat = null;
+function makeWristBandMat() {
+  if (_wristBandMat) return _wristBandMat;
+  const cv = document.createElement('canvas'); cv.width = 512; cv.height = 128;
+  const g = cv.getContext('2d');
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace; tex.wrapS = THREE.RepeatWrapping; tex.anisotropy = 4;
+  const draw = img => {
+    g.clearRect(0, 0, 512, 128);
+    g.fillStyle = 'rgba(8, 16, 26, 0.80)'; g.fillRect(0, 0, 512, 128);
+    // Glowing fiber-optic top & bottom edge rails
+    g.fillStyle = '#5ee0ff'; g.fillRect(0, 0, 512, 7); g.fillRect(0, 121, 512, 7);
+    g.fillStyle = 'rgba(180, 245, 255, 0.55)'; g.fillRect(0, 7, 512, 3); g.fillRect(0, 118, 512, 3);
+    // Two repeats (top of wrist & inner wrist) of [Dirrogate Emblem + DIRRO]
+    for (const ox of [20, 276]) {
+      if (img) {
+        g.save();
+        g.shadowColor = '#4cd6ff'; g.shadowBlur = 10;
+        g.drawImage(img, ox, 22, 84, 84);
+        g.restore();
+      }
+      g.save();
+      g.font = '800 44px system-ui, sans-serif';
+      g.fillStyle = '#e8fbff';
+      g.shadowColor = '#38c8ff'; g.shadowBlur = 12;
+      g.textBaseline = 'middle';
+      g.fillText('DIRRO', ox + 94, 66);
+      g.restore();
+    }
+    tex.needsUpdate = true;
+  };
+  draw(null);
+  const im = new Image();
+  im.onload = () => draw(im);
+  im.src = 'img/dirro_emblem.png';
+  _wristBandMat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, side: THREE.DoubleSide, toneMapped: false, depthWrite: true });
+  return _wristBandMat;
+}
+
+function makeWristBandMesh() {
+  // Open cylinder cuff hugging the wrist bone (-Z toward fingers -> rotate X by 90 deg)
+  const geo = new THREE.CylinderGeometry(0.030, 0.033, 0.019, 28, 1, true);
+  geo.rotateX(Math.PI / 2);
+  const m = new THREE.Mesh(geo, makeWristBandMat());
+  m.name = 'DirroWristBand';
+  m.position.set(0, 0.002, 0.012);   // sits right at the base of the wrist
+  m.frustumCulled = false; m.castShadow = false; m.renderOrder = 3;
+  m.visible = false;
+  return m;
+}
+let _ghostCtlMat = null;
+export function makeGhostCtlMat() {
+  if (_ghostCtlMat) return _ghostCtlMat;
+  _ghostCtlMat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    depthTest: true,
+    side: THREE.FrontSide,
+    toneMapped: false,
+    vertexShader: /* glsl */`
+      varying vec3 vGcN;
+      varying vec3 vGcV;
+      void main() {
+        vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+        vGcN = normalize(normalMatrix * normal);
+        vGcV = normalize(-mvPos.xyz);
+        gl_Position = projectionMatrix * mvPos;
+      }
+    `,
+    fragmentShader: /* glsl */`
+      varying vec3 vGcN;
+      varying vec3 vGcV;
+      void main() {
+        float ndv = clamp(abs(dot(normalize(vGcN), normalize(vGcV))), 0.0, 1.0);
+        float fr = pow(1.0 - ndv, 2.25);
+        vec3 col = mix(vec3(0.42, 0.78, 1.0), vec3(0.95, 0.99, 1.0), smoothstep(0.22, 0.88, fr));
+        gl_FragColor = vec4(col, clamp(0.10 + 0.84 * fr, 0.0, 0.94));
+      }
+    `,
+  });
+  return _ghostCtlMat;
+}
+
+export function setControllerGhost(ctlRoot, on) {
+  if (!ctlRoot) return;
+  const gm = on ? makeGhostCtlMat() : null;
+  ctlRoot.traverse(o => {
+    if (!o.isMesh || o.userData._isGhostDepth) return;
+    if (on) {
+      if (!o.userData._origCtlMat) o.userData._origCtlMat = o.material;
+      if (o.material !== gm) { o.material = gm; o.renderOrder = 2; }
+      if (!o.userData._ghostDepth && o.parent) {
+        const dp = new THREE.Mesh(o.geometry, GHOST_DEPTH_MAT);
+        dp.userData._isGhostDepth = true; dp.frustumCulled = false; dp.castShadow = false; dp.renderOrder = 1;
+        dp.matrixAutoUpdate = true; o.add(dp); o.userData._ghostDepth = dp;
+      }
+      if (o.userData._ghostDepth) o.userData._ghostDepth.visible = true;
+    } else {
+      if (o.userData._origCtlMat) { o.material = o.userData._origCtlMat; o.renderOrder = 0; }
+      if (o.userData._ghostDepth) o.userData._ghostDepth.visible = false;
+    }
+  });
+}
+
 export function createControllerHand(handed, url, material) {
   const root = new THREE.Group(); root.name = 'ctlHand-' + handed;
   const holder = new THREE.Group(); root.add(holder);
-  const h = { handed, root, holder, ready: false, bones: {}, bind: {}, t: 0, g: 0, th: 0, cur: '' };
+  const h = { handed, root, holder, ready: false, bones: {}, bind: {}, t: 0, g: 0, th: 0, cur: '', skinMat: material, handMesh: null, ghostOn: false, ghostMode: null, ghostDepth: null, ghostMat: null, ghostGlove: null, ghostGloveLoading: false, wristBand: null };
+  _wipeHands.add(h);
+  const applyGhost = () => {
+    if (!h.handMesh) return;
+    const mode = h.ghostMode;
+    const on = mode === 'ghostglove' || mode === 'holohand';
+    h.ghostOn = on;
+    if (h.wristBand) h.wristBand.visible = on;
+    if (on) {
+      if (!h.ghostMat) h.ghostMat = makeGhostHandMat();
+      if (!h.ghostDepth) {
+        const dp = new THREE.SkinnedMesh(h.handMesh.geometry, GHOST_DEPTH_MAT);
+        dp.bind(h.handMesh.skeleton, h.handMesh.bindMatrix);
+        dp.frustumCulled = false; dp.castShadow = false; dp.renderOrder = 1;
+        dp.layers.mask = h.handMesh.layers.mask;
+        h.handMesh.parent.add(dp); h.ghostDepth = dp;
+      }
+      h.handMesh.material = h.ghostMat; h.handMesh.renderOrder = 2;
+      h.ghostDepth.visible = true;
+      // Preload glove mesh in both ghostglove and holohand so animated wipe never hitches
+      if (!h.ghostGlove && !h.ghostGloveLoading) {
+        h.ghostGloveLoading = true;
+        new GLTFLoader().loadAsync(`models/avatar/ghost_glove_${handed}.glb`).then(gltf => {
+          let gm = null;
+          gltf.scene.traverse(o => { if (o.isSkinnedMesh && !gm) gm = o; });
+          if (!gm || !h.handMesh) return;
+          const m = new THREE.SkinnedMesh(gm.geometry, patchGloveWipe(gm.material));
+          m.bind(h.handMesh.skeleton, h.handMesh.bindMatrix);
+          m.frustumCulled = false; m.castShadow = false; m.renderOrder = 0;
+          m.layers.mask = h.handMesh.layers.mask;
+          m.visible = (h.ghostMode === 'ghostglove' || h.ghostMode === 'holohand') && GLOVE_WIPE_U.uGloveWipe.value > 0.002;
+          h.handMesh.parent.add(m); h.ghostGlove = m;
+        }).catch(e => { h.ghostGloveLoading = false; console.warn('ghost glove', e); });
+      }
+      if (h.ghostGlove) h.ghostGlove.visible = GLOVE_WIPE_U.uGloveWipe.value > 0.002;
+    } else {
+      h.handMesh.material = h.skinMat; h.handMesh.renderOrder = 0;
+      if (h.ghostDepth) h.ghostDepth.visible = false;
+      if (h.ghostGlove) h.ghostGlove.visible = false;
+    }
+  };
   new GLTFLoader().loadAsync(url).then(gltf => {
     const s = gltf.scene; holder.add(s);
     s.traverse(o => {
       if (o.isBone) { h.bones[o.name] = o; h.bind[o.name] = { p: o.position.clone(), q: o.quaternion.clone() }; }
-      if (o.isMesh) { o.material = material; o.castShadow = false; o.frustumCulled = false; }
+      if (o.isMesh) { o.material = material; o.castShadow = false; o.frustumCulled = false; if (o.isSkinnedMesh) h.handMesh = o; }
     });
+    if (handed === 'left' && h.bones['wrist']) {
+      h.wristBand = makeWristBandMesh();
+      h.bones['wrist'].add(h.wristBand);
+    }
     h.ready = true; h.cur = ''; place(h, handed); update(h, 0, 0, false);
+    if (h.ghostMode) applyGhost();
   }).catch(e => console.warn('controller hand', e));
   h.update = (t, g, th, pin) => update(h, t, g, th, pin || 0);
   h.place = () => place(h, handed);
+  h.setGhostMode = mode => {
+    const m = (mode === 'ghostglove' || mode === 'holohand') ? mode : null;
+    if (h.ghostMode === m && (!m || h.ghostGlove || h.ghostGloveLoading)) return;
+    h.ghostMode = m; h.ghostOn = !!m; h.cur = '';
+    if (m === 'ghostglove' && GLOVE_WIPE_U.uGloveWipe.value < 0.01) GLOVE_WIPE_U.uGloveWipe.value = 1.0;
+    else if (m === 'holohand' && GLOVE_WIPE_U.uGloveWipe.value > 0.99) GLOVE_WIPE_U.uGloveWipe.value = 0.0;
+    applyGhost();
+  };
+  h.setGhostGlove = on => h.setGhostMode(on ? 'ghostglove' : null);
   return h;
 }
 
@@ -79,6 +308,9 @@ function place(h, handed) {
   const it = h.bones['index-finger-tip'], tt = h.bones['thumb-tip']; it.updateWorldMatrix(true, false); tt.updateWorldMatrix(true, false);
   const inv = new THREE.Matrix4().copy(h.root.matrixWorld).invert();
   h.oLocal = new THREE.Vector3().setFromMatrixPosition(it.matrixWorld).add(new THREE.Vector3().setFromMatrixPosition(tt.matrixWorld)).multiplyScalar(0.5).applyMatrix4(inv);
+  // Pre-pinched GHOST GLOVE closure midpoint: exact spot where index tip and thumb tip meet at full pinch (pin = 1)
+  pose(h, 1, 0, false, false, 1); h.holder.updateMatrix(); it.updateWorldMatrix(true, false); tt.updateWorldMatrix(true, false);
+  h.pinchMid = new THREE.Vector3().setFromMatrixPosition(it.matrixWorld).add(new THREE.Vector3().setFromMatrixPosition(tt.matrixWorld)).multiplyScalar(0.5).applyMatrix4(inv);
   // #284 the closed O's index fingertip (6 mm past the tip joint): the touch point while a button is held
   // #293 (owner) back on the INDEX tip (#289 had moved it to the thumb)
   const dj = h.bones['index-finger-phalanx-distal']; dj.updateWorldMatrix(true, false);
@@ -129,18 +361,20 @@ function pose(h, t, g, th, openIndex = false, pin = 0) {
   // thumb only drops onto the face buttons / stick when it touches them. No O, no thumb swing or roll on a press.
   // The touch point / ball stays the relaxed index tip fixed in grip space (h.tipRest), so the curl never moves it.
   const k = h.soft ? POSE.gloveSoft : 1;
+  const PI = POSE.pinch, GO = h.soft ? POSE.gloveO : { thumb: 1, swing: 1, roll: 1, index: 1 };   // #302 the glove's longer thumb turns less
+  // #865 HOLOHAND & GHOST GLOVE: straight relaxed pointing index at rest (pin = 0) -> smooth thumb+index pinch on latched knob/fader grab (pin -> 1)
+  const pinEff = pin;
   let idx = lerp3(openIndex ? POSE.index.open : POSE.index.rest.map(v => v * k), POSE.index.shut, t);   // ball measured with the unscaled open index (as before)
-  const GO = h.soft ? POSE.gloveO : { thumb: 1, swing: 1, roll: 1, index: 1 }, PI = POSE.pinch;   // #302 the glove's longer thumb turns less
-  if (pin > 0) idx = lerp3(idx, PI.index.map(v => v * GO.index), pin);   // #420 pinch on a latched control
+  if (pinEff > 0) idx = lerp3(idx, PI.index.map(v => v * GO.index), pinEff);   // #420 pinch on a latched control (or GHOST GLOVE pre-pinch)
   const rest = lerp3(POSE.rest.open, POSE.rest.shut, g);
   if (h.soft) for (let j = 0; j < 3; j++) rest[j] *= k + (1 - k) * g;   // #301 glove: looser relaxed fingers, full fist on grip
   for (const f of FINGERS) { const c = CH(f), a = f === 'index-finger' ? idx : rest; for (let j = 0; j < 3; j++) curl(h, c, j + 1, a[j]); }
   let tp = th ? POSE.thumb.down : POSE.thumb.open;
-  if (pin > 0) {
+  if (pinEff > 0) {
     const sg = h.handed === 'left' ? -1 : 1;
-    tp = lerp3(tp, PI.thumb.map(v => v * GO.thumb), pin);
-    curl(h, THUMB, 0, PI.swing * GO.swing * pin * sg, 'z');   // thumb across toward the index
-    curl(h, THUMB, 0, PI.roll * GO.roll * pin * sg, 'y');
+    tp = lerp3(tp, PI.thumb.map(v => v * GO.thumb), pinEff);
+    curl(h, THUMB, 0, PI.swing * GO.swing * pinEff * sg, 'z');   // thumb across toward the index
+    curl(h, THUMB, 0, PI.roll * GO.roll * pinEff * sg, 'y');
   }
   for (let j = 0; j < 3; j++) curl(h, THUMB, j, tp[j]);
 }

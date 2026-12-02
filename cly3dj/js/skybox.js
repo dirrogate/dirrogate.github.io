@@ -38,18 +38,33 @@ uniform float uCon;         // #629 DOME CONTRAST, retired by #638 (stays 1)
 uniform float uGam;         // #638 DOME GAMMA (1 = as shot; < 1 darker mid-tones, > 1 lighter; black and white stay put)
 uniform float uAces;        // #594 1 = drawing into the stream's linear layer, which gets ACES (x 1/0.6) afterwards
 uniform float uEac;         // #797 1 = YouTube 3x2 Equi-Angular Cubemap (EAC) projection, 0 = Equirectangular
-vec2 eacUV(vec3 d) {        // #797 YouTube 3x2 EAC: top row Left/Front/Right, bottom row Bottom/Back/Top (rotated 90 deg)
+uniform vec3 uTint;         // CyberCinematics bar-driven Anjunadeep palette grade
+uniform float uGainMul;     // CyberCinematics 8-bar gentle horizon breathing
+uniform sampler2D mapB;     // Freeze-Frame Handover incoming pano texture
+uniform vec4 soB;           // layout rect for mapB
+uniform float uEacB;        // 1 = EAC for mapB
+uniform float uMix;         // 0 = map only, 0..1 = crossfade to mapB
+uniform sampler2D mapOver;  // #860 optional alpha-cutout panoramic WebP/PNG overlay (e.g. cyberpunk city skyline)
+uniform float uHasOver;     // 1 = composite mapOver over generative/base sky
+uniform float uOverTime;    // elapsed wall seconds for 5-minute chroma-green window fades & rising fog
+uniform float uOverY;       // vertical horizon offset (-0.25..+0.25) for alpha-cutout skyline height adjustment
+uniform float uOverFog;     // 0..1 rising atmospheric mist strength in front of alpha-cutout skyline
+uniform float uColorGrade;  // #871 Pano color grade: 0 = OFF, 1 = MIAMI, 2 = TEAL-ORANGE
+uniform float uSharp;       // Gemini_NEON #853 0..1 Contrast-Adaptive Sharpening (CAS, 0% GPU cost when 0)
+vec2 eacUV(vec3 d) {        // #797 YouTube 3x2 EAC; #826 faces re-fitted (Gemini's put the wrong tiles / turns on most faces: a patch above and below).
+  // Fitted against ffmpeg's v360 e->eac (the YouTube layout) in this dome's own direction frame, where the equirect's centre is +X:
+  // top row Left (-Z) / Front (+X) / Right (+Z); bottom row Bottom (-Y) / Back (-X) / Top (+Y), turned as YouTube stores them.
   vec3 a = abs(d);
   float tx, ty, fu, fv;
-  if (a.z >= a.x && a.z >= a.y) {
-    if (d.z < 0.0) { tx = 1.0; ty = 1.0; fu = d.x / a.z; fv = d.y / a.z; }           // Front (-Z)
-    else           { tx = 1.0; ty = 0.0; fu = d.y / a.z; fv = -d.x / a.z; }          // Back (+Z, rot 90)
-  } else if (a.x >= a.y) {
-    if (d.x < 0.0) { tx = 0.0; ty = 1.0; fu = -d.z / a.x; fv = d.y / a.x; }          // Left (-X)
-    else           { tx = 2.0; ty = 1.0; fu = d.z / a.x; fv = d.y / a.x; }           // Right (+X)
+  if (a.x >= a.y && a.x >= a.z) {
+    if (d.x > 0.0) { tx = 1.0; ty = 1.0; fu = d.z / a.x; fv = d.y / a.x; }            // Front (+X)
+    else           { tx = 1.0; ty = 0.0; fu = d.y / a.x; fv = d.z / a.x; }            // Back (-X)
+  } else if (a.z >= a.y) {
+    if (d.z < 0.0) { tx = 0.0; ty = 1.0; fu = d.x / a.z; fv = d.y / a.z; }            // Left (-Z)
+    else           { tx = 2.0; ty = 1.0; fu = -d.x / a.z; fv = d.y / a.z; }           // Right (+Z)
   } else {
-    if (d.y < 0.0) { tx = 0.0; ty = 0.0; fu = d.z / a.y; fv = -d.x / a.y; }          // Bottom/Nadir (-Y, rot 90)
-    else           { tx = 2.0; ty = 0.0; fu = -d.z / a.y; fv = -d.x / a.y; }         // Top/Zenith (+Y, rot 90)
+    if (d.y < 0.0) { tx = 0.0; ty = 0.0; fu = -d.x / a.y; fv = d.z / a.y; }           // Bottom (-Y)
+    else           { tx = 2.0; ty = 0.0; fu = d.x / a.y; fv = d.z / a.y; }            // Top (+Y)
   }
   vec2 tUv = clamp(vec2(atan(fu), atan(fv)) * 0.63661977237 + 0.5, 0.002, 0.998);    // 2/pi * atan + 0.5, inset 0.2% against tile seam bleed
   return vec2((tx + tUv.x) / 3.0, (ty + tUv.y) / 2.0);
@@ -95,7 +110,96 @@ void main() {
 #endif
     c = textureGrad(map, uv, dx, dy);
   }
-  vec3 o = c.rgb * gain; o = 0.18 * pow(max(o, vec3(0.0)) / 0.18, vec3(uCon)); o = pow(o, vec3(1.0 / uGam));
+  if (uSharp > 0.001) {
+    vec2 px = 1.0 / max(texSize, vec2(64.0));
+    vec3 cN = texture2D(map, uv + vec2(0.0, px.y)).rgb;
+    vec3 cS = texture2D(map, uv - vec2(0.0, px.y)).rgb;
+    vec3 cE = texture2D(map, uv + vec2(px.x, 0.0)).rgb;
+    vec3 cW = texture2D(map, uv - vec2(px.x, 0.0)).rgb;
+    vec3 mn = min(c.rgb, min(min(cN, cS), min(cE, cW)));
+    vec3 mx = max(c.rgb, max(max(cN, cS), max(cE, cW)));
+    vec3 amp = clamp(min(mn, 1.0 - mx) / max(mx, vec3(1e-4)), 0.0, 1.0);
+    vec3 w = -sqrt(amp) * (0.195 * uSharp);
+    c.rgb = clamp((c.rgb + (cN + cS + cE + cW) * w) / (1.0 + 4.0 * w), 0.0, 1.0);
+  }
+  if (uMix > 0.001) {
+    vec2 bsB = uEacB > 0.5
+      ? eacUV(d)
+      : vec2(1.0 - fract(atan(d.z, -d.x) / 6.28318530718), 0.5 + asin(clamp(d.y, -1.0, 1.0)) / 3.14159265359);
+    vec2 uvB = vec2(bsB.x * soB.x + soB.y, bsB.y * soB.z + soB.w);
+    vec4 cB = texture2D(mapB, uvB);
+    float m = smoothstep(0.0, 1.0, uMix);
+    float mistPeak = sin(m * 3.14159265) * 0.08;
+    c.rgb = mix(c.rgb, cB.rgb, m) + vec3(mistPeak * 0.95, mistPeak * 0.90, mistPeak * 0.82);
+  }
+  vec3 o = c.rgb * gain * uGainMul * uTint;
+  if (uHasOver > 0.5) {
+    // Respect flattened dome ray direction (bs) + adjustable Y elevation shift (uOverY)
+    // Clamp bottom edge (max(ovUv.y, 0.0)) so raising CUTOUT Y never tears open a hole at the flattened floor nadir
+    vec2 ovUv = vec2(bs.x, bs.y - uOverY);
+    vec4 ov = (ovUv.y <= 1.0) ? texture2D(mapOver, vec2(ovUv.x, max(ovUv.y, 0.0))) : vec4(0.0);
+    if (ov.a > 0.003) {
+      vec3 fgCol = ov.rgb;
+      // Chroma-green window key (#00ff00): turns green-painted windows in any alpha PNG/WebP cutout into
+      // living interior lights that fade smoothly on/off at random ~5-minute intervals!
+      float gExcess = ov.g - max(ov.r, ov.b);
+      float chromaW = smoothstep(0.10, 0.30, gExcess) * smoothstep(0.18, 0.42, ov.g) * step(0.4, ov.a);
+      if (chromaW > 0.005) {
+        vec2 wCell = floor(ovUv * vec2(260.0, 130.0));
+        float h1 = fract(sin(dot(wCell, vec2(127.1, 311.7))) * 43758.5453);
+        float h2 = fract(sin(dot(wCell, vec2(269.5, 183.3))) * 43758.5453);
+        float period = 120.0 + 60.0 * h2; // 2x faster random interval
+        float cyc = fract(uOverTime / period + h1);
+        float onDur = 0.35 + 0.40 * fract(h1 * 17.3);
+        float edge = clamp(2.5 / period, 0.01, 0.08);
+        float wFade = smoothstep(0.0, edge, cyc) * (1.0 - smoothstep(onDur - edge, onDur, cyc));
+        vec3 litCol = mix(vec3(1.05, 0.78, 0.44), vec3(0.76, 0.92, 1.08), step(0.68, h2));
+        vec3 offCol = vec3(0.014, 0.017, 0.024) + o * 0.14;
+        fgCol = mix(fgCol, mix(offCol, litCol, wFade), chromaW);
+      }
+      // True alpha-respecting foreground (no additive sky bleed onto solid cutout areas!)
+      vec3 fg = fgCol * gain;
+      // Equirectangular rising mist wisps starting smoothly from NADIR (-PI/2) upward (ZERO hard equator line!)
+      if (uOverFog > 0.01 && d.y < 0.55) {
+        float el = asin(clamp(d.y, -1.0, 1.0));
+        vec2 fp = vec2(bs.x * 12.0, el * 6.0 - uOverTime * 0.18);
+        vec2 fi = floor(fp), ff = fract(fp); ff = ff * ff * (3.0 - 2.0 * ff);
+        float x0 = mod(fi.x, 12.0), x1 = mod(fi.x + 1.0, 12.0);
+        float n00 = fract(sin(dot(vec2(x0, fi.y), vec2(127.1, 311.7))) * 43758.5453);
+        float n10 = fract(sin(dot(vec2(x1, fi.y), vec2(127.1, 311.7))) * 43758.5453);
+        float n01 = fract(sin(dot(vec2(x0, fi.y + 1.0), vec2(127.1, 311.7))) * 43758.5453);
+        float n11 = fract(sin(dot(vec2(x1, fi.y + 1.0), vec2(127.1, 311.7))) * 43758.5453);
+        float wisp = mix(mix(n00, n10, ff.x), mix(n01, n11, ff.x), ff.y);
+        float fMask = smoothstep(0.55, -0.45, el) * smoothstep(0.32, 0.85, wisp) * uOverFog * 0.45;
+        fg = mix(fg, vec3(0.16, 0.20, 0.24), fMask);
+      }
+      o = mix(o, fg, ov.a);
+    }
+  }
+  o = 0.18 * pow(max(o, vec3(0.0)) / 0.18, vec3(uCon)); o = pow(o, vec3(1.0 / uGam));
+  if (uColorGrade > 0.5) {
+    float lum = dot(o, vec3(0.2126, 0.7152, 0.0722));
+    float hi = smoothstep(0.28, 0.88, lum);
+    float sh = 1.0 - smoothstep(0.06, 0.58, lum);
+    if (uColorGrade < 1.5) {
+      // MIAMI: neon turquoise/violet shadows + warm coral/hot-pink/sunset-gold highlights
+      vec3 shTint = vec3(0.18, 0.78, 1.08);
+      vec3 hiTint = vec3(1.26, 0.62, 0.92);
+      o = mix(o, o * shTint + vec3(0.012, 0.024, 0.045), sh * 0.55);
+      o = mix(o, o * hiTint + vec3(0.035, 0.006, 0.022) * hi, hi * 0.52);
+      float l2 = dot(o, vec3(0.2126, 0.7152, 0.0722));
+      o = mix(vec3(l2), o, 1.24);
+    } else {
+      // TEAL-ORANGE: cinematic deep teal-cyan shadows + warm molten amber-orange highlights
+      vec3 shTint = vec3(0.42, 0.94, 1.12);
+      vec3 hiTint = vec3(1.28, 0.86, 0.52);
+      o = mix(o, o * shTint + vec3(0.004, 0.022, 0.032), sh * 0.68);
+      o = mix(o, o * hiTint + vec3(0.032, 0.012, 0.0), hi * 0.62);
+      float l2 = dot(o, vec3(0.2126, 0.7152, 0.0722));
+      o = mix(vec3(l2), o, 1.18);
+    }
+    o = max(o, vec3(0.0));
+  }
 #ifdef PORTAL_SKY
   if (portalRain.x + portalRain.y > 0.001 && inRev) {   // #639 the water itself: condensation (milky, cooler, lower contrast) wiped clear where water runs; dark rims, bright lens cores
     float mist = portalRain.y * (1.0 - rClear), lu = dot(o, vec3(0.2126, 0.7152, 0.0722));
@@ -117,6 +221,9 @@ export function detectLayout(w, h) {
   if (a > 1.8 && a < 2.2) return 'mono';
   return null;
 }
+// #931 videos only: 4:3 (e.g. 5760 x 4320) = over-under 3D 360 with each eye squeezed vertically to 8:3; the dome stretches
+// each eye back over the full sphere. Not for stills (a 4:3 photo is far more likely a plain picture).
+export function detectVideoLayout(w, h) { const a = w / h; return a > 1.25 && a < 1.42 ? 'ou' : detectLayout(w, h); }
 // [left eye, right eye] as `so` vectors. Top of the texture is v = 1 (flipY).
 function halves(layout, swap) {
   const full = [1, 0, 1, 0];
@@ -126,7 +233,7 @@ function halves(layout, swap) {
 }
 // The left eye as its own 2:1 canvas (for reflections and lighting), at most `w` wide.
 export function leftEyeCanvas(src, layout, swap, w = 2048) {
-  const sw = src.width, sh = src.height;
+  const sw = src.videoWidth || src.width, sh = src.videoHeight || src.height;   // #831 a <video>'s width / height are 0
   let sx = 0, sy = 0, cw = sw, ch = sh;
   if (layout === 'ou') { ch = sh / 2; sy = swap ? sh / 2 : 0; }
   if (layout === 'sbs') { cw = sw / 2; sx = swap ? sw / 2 : 0; }
@@ -162,11 +269,13 @@ export class Skybox {
   constructor(renderer) {
     this.maxTex = Math.min(16384, renderer.capabilities.maxTextureSize || 8192);
     this.group = new THREE.Group(); this.group.visible = false; this.group.name = 'skybox';
-    this.height = 1.5; this.radius = R; this.layout = 'mono'; this.swap = false; this.stereoOn = false; this.allow3d = false; this.tex = null;   // #756 allow3d: DOME 3D (stereo panoramas shown in stereo); off = the left eye for both
+    this.height = 1.5; this.radius = R; this.layout = 'mono'; this.swap = false; this.stereoOn = false; this.allow3d = false; this.tex = null; this.isGen = false; this.overTex = null;   // #756 allow3d: DOME 3D (stereo panoramas shown in stereo); off = the left eye for both
     this.mats = [0, 1].map(() => new THREE.ShaderMaterial({
-      uniforms: { map: { value: null }, so: { value: new THREE.Vector4(1, 0, 1, 0) }, texSize: { value: new THREE.Vector2(4096, 2048) }, aa: { value: 0 }, gain: { value: 1 }, uAces: { value: 0 }, uCon: { value: 1 }, uGam: { value: 1 }, uEac: { value: 0 } },
+      uniforms: { map: { value: null }, so: { value: new THREE.Vector4(1, 0, 1, 0) }, texSize: { value: new THREE.Vector2(4096, 2048) }, aa: { value: 0 }, gain: { value: 1 }, uAces: { value: 0 }, uCon: { value: 1 }, uGam: { value: 1 }, uEac: { value: 0 }, uTint: { value: new THREE.Vector3(1, 1, 1) }, uGainMul: { value: 1 }, mapB: { value: null }, soB: { value: new THREE.Vector4(1, 0, 1, 0) }, uEacB: { value: 0 }, uMix: { value: 0 }, mapOver: { value: null }, uHasOver: { value: 0 }, uOverTime: { value: 0 }, uOverY: { value: 0 }, uOverFog: { value: 0 }, uColorGrade: { value: 0 }, uSharp: { value: 0 } },
       vertexShader: VERT, fragmentShader: FRAG, side: THREE.BackSide, depthTest: true, depthWrite: false, toneMapped: false, transparent: false, opacity: 1.0,
     }));
+    this._frozenTex = null;
+    this._xf = null;
     this.geo = null; this.setHeight(this.height);
     this.meshes = this.mats.map(m => {
       const s = new THREE.Mesh(this.geo, m); s.onBeforeRender = r => { const t = r.getRenderTarget(); m.uniforms.uAces.value = t && t.vireAces ? 1 : 0; };   /* #594 */ s.frustumCulled = false; s.renderOrder = 1000; s.raycast = () => {};   // #403 last of the opaque objects: early-Z skips every dome pixel behind gear, tablet, hands & walls
@@ -175,6 +284,8 @@ export class Skybox {
     this.setStereo(false);
   }
   // Rebuild the flattened sphere for a new camera height (#536: 64 x 32 segments = 2,145 vertices, 15x lighter than 256 x 128).
+  setColorGrade(mode) { const v = mode === 'miami' ? 1 : mode === 'tealorange' ? 2 : 0; this.mats.forEach(m => { m.uniforms.uColorGrade.value = v; }); }
+  setSharp(k) { const v = Math.max(0, Math.min(1, +k || 0)); this.mats.forEach(m => { m.uniforms.uSharp.value = v; }); }
   setHeight(h) {
     h = Math.max(0.2, h);
     if (this.geo && Math.abs(h - this.height) < 1e-4) { this.group.position.y = h; return; }
@@ -207,7 +318,7 @@ export class Skybox {
     this.setImage(bmp, layout, swap);
   }
   setImage(bmp, layout, swap = false) {
-    if (this.tex) { this.tex.dispose(); this.tex = null; }
+    if (this.tex && !this.isGen) { this.tex.dispose(); } this.tex = null; this.isGen = false;
     if (!bmp) { this.mats.forEach(m => { m.uniforms.map.value = null; }); return; }
     const t = new THREE.Texture(bmp);
     t.flipY = false;   // flipped when the bitmap was made
@@ -221,7 +332,7 @@ export class Skybox {
   }
   // #185 video panorama: a looping muted <video> (see openPanoVideo); no mipmaps, decoded every frame
   setVideo(video, layout, swap = false) {
-    if (this.tex) { this.tex.dispose(); this.tex = null; }
+    if (this.tex && !this.isGen) { this.tex.dispose(); } this.tex = null; this.isGen = false;
     const t = new THREE.VideoTexture(video);
     t.colorSpace = THREE.SRGBColorSpace; t.wrapS = THREE.RepeatWrapping; t.wrapT = THREE.ClampToEdgeWrapping;
     t.minFilter = THREE.LinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = false;
@@ -229,6 +340,31 @@ export class Skybox {
     this.lightStill = null;   // #611 a video pano: DOME LIGHT grabs the frame on screen
     this.mats.forEach(m => { m.uniforms.map.value = t; m.uniforms.texSize.value.set(video.videoWidth, video.videoHeight); m.uniforms.aa.value = 1; });   // #403 4-tap where minified
     this.setLayout(layout, swap);
+  }
+  // Generative SkyDome: bind throttled offscreen equirectangular RenderTarget texture (single fast tap, no mipmaps)
+  setGenerative(tex, w = 2048, h = 1024) {
+    this._clearXf();
+    if (this.tex && !this.isGen) { this.tex.dispose(); }
+    this.tex = tex; this.isGen = !!tex; this.size = [w, h]; this.lightStill = null; this.eac = false;
+    this.mats.forEach(m => { m.uniforms.map.value = tex; m.uniforms.texSize.value.set(w, h); m.uniforms.aa.value = 1; m.uniforms.uEac.value = 0; });
+    this.setLayout('mono', false);
+  }
+  // #860 Alpha-Cutout Panoramic WebP/PNG overlay composited directly over any SkyDome
+  setOverlay(bmp) {
+    if (this.overTex) { this.overTex.dispose(); this.overTex = null; }
+    if (!bmp) {
+      this.mats.forEach(m => { m.uniforms.mapOver.value = null; m.uniforms.uHasOver.value = 0; });
+      return;
+    }
+    const t = new THREE.Texture(bmp);
+    t.flipY = false;
+    t.colorSpace = THREE.SRGBColorSpace;
+    t.wrapS = THREE.RepeatWrapping; t.wrapT = THREE.ClampToEdgeWrapping;
+    t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.anisotropy = 4;
+    t.needsUpdate = true;
+    t.onUpdate = () => { if (bmp.close) bmp.close(); };
+    this.overTex = t;
+    this.mats.forEach(m => { m.uniforms.mapOver.value = t; m.uniforms.uHasOver.value = 1; });
   }
   setLayout(layout, swap) {
     this.layout = layout; this.swap = !!swap;
@@ -250,6 +386,69 @@ export class Skybox {
   setContrast(k) { this.mats.forEach(m => { m.uniforms.uCon.value = k || 1; }); }   // #629 DOME CONTRAST
   setExposure(ev) { const g = Math.pow(2, ev || 0); this.mats.forEach(m => { m.uniforms.gain.value = g; }); }   // #404 DOME EXPOSURE
   setEac(on) { const v = on ? 1 : 0; this.eac = !!on; this.mats.forEach(m => { m.uniforms.uEac.value = v; }); }   // #797 YouTube 3x2 EAC projection
+  setEvo(tint, gainMul = 1) { this.mats.forEach(m => { if (tint) m.uniforms.uTint.value.set(tint.r, tint.g, tint.b); m.uniforms.uGainMul.value = gainMul; }); }
+  setOverlayY(v) { this.overY = v; this.mats.forEach(m => { m.uniforms.uOverY.value = v || 0; }); }
+  tickOverlay(dt, fogAmt = 0) { if (this.overTex) this.mats.forEach(m => { m.uniforms.uOverTime.value += dt; m.uniforms.uOverFog.value = fogAmt; }); }
+
+  // Freeze-Frame Handover: snapshot current video (or hold current still) into mapA so caller can immediately close the old video decoder
+  freezeCurrent(videoEl = null) {
+    this._clearXf();
+    if (videoEl && videoEl.videoWidth && videoEl.videoHeight) {
+      const W = Math.min(2048, videoEl.videoWidth), H = Math.min(1024, videoEl.videoHeight);
+      const c = document.createElement('canvas'); c.width = W; c.height = H;
+      try { c.getContext('2d').drawImage(videoEl, 0, 0, W, H); } catch {}
+      const ft = new THREE.CanvasTexture(c);
+      ft.colorSpace = THREE.SRGBColorSpace; ft.wrapS = THREE.RepeatWrapping; ft.wrapT = THREE.ClampToEdgeWrapping;
+      ft.minFilter = THREE.LinearFilter; ft.magFilter = THREE.LinearFilter; ft.generateMipmaps = false; ft.needsUpdate = true;
+      if (this.tex && !this.isGen) { this.tex.dispose(); } this.tex = null; this.isGen = false;
+      this._frozenTex = ft;
+      this.mats.forEach(m => { m.uniforms.map.value = ft; m.uniforms.aa.value = 1; m.uniforms.uMix.value = 0; });
+    } else if (this.tex && !this.isGen) {
+      // Current is already a still texture: promote it to _frozenTex so next load doesn't dispose it mid-fade
+      this._frozenTex = this.tex;
+      this.tex = null;
+      this.mats.forEach(m => { m.uniforms.map.value = this._frozenTex; m.uniforms.uMix.value = 0; });
+    }
+  }
+
+  // Begin crossfading from frozen mapA -> incoming video or still texture on mapB
+  beginCrossfade(nextTex, layout = 'mono', swap = false, eac = false, durSec = 8.0) {
+    const [l, r] = halves(layout, !!swap);
+    this.mats[0].uniforms.soB.value.fromArray(l);
+    this.mats[1].uniforms.soB.value.fromArray(r);
+    this.mats.forEach(m => { m.uniforms.mapB.value = nextTex; m.uniforms.uEacB.value = eac ? 1 : 0; m.uniforms.uMix.value = 0; });
+    this._xf = { t: 0, dur: Math.max(0.5, durSec), nextTex, layout, swap: !!swap, eac: !!eac };
+  }
+
+  tickCrossfade(dt) {
+    const x = this._xf;
+    if (!x) return false;
+    x.t += dt;
+    const u = Math.min(1, x.t / x.dur);
+    this.mats.forEach(m => { m.uniforms.uMix.value = u; });
+    if (u >= 1) {
+      // Promote mapB -> mapA and immediately dispose frozen snapshot
+      this.tex = x.nextTex;
+      this.mats.forEach(m => {
+        m.uniforms.map.value = x.nextTex;
+        m.uniforms.mapB.value = null;
+        m.uniforms.uMix.value = 0;
+        m.uniforms.aa.value = x.nextTex && x.nextTex.isVideoTexture ? 1 : 0;
+      });
+      this.setLayout(x.layout, x.swap);
+      this.setEac(x.eac);
+      if (this._frozenTex) { this._frozenTex.dispose(); this._frozenTex = null; }
+      this._xf = null;
+      return true;
+    }
+    return false;
+  }
+
+  _clearXf() {
+    if (this._xf) { this._xf = null; }
+    if (this._frozenTex) { this._frozenTex.dispose(); this._frozenTex = null; }
+    this.mats.forEach(m => { m.uniforms.mapB.value = null; m.uniforms.uMix.value = 0; });
+  }
 }
 
 // The chosen panorama file is kept in the site's private storage (OPFS) at full size; localStorage only has room for

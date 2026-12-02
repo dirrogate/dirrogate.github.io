@@ -13,6 +13,7 @@ export function initKTX2(renderer) {
   try { KTX2 = new KTX2Loader().setTranscoderPath(new URL('../vendor/three/libs/basis/', import.meta.url).href).detectSupport(renderer); }
   catch (e) { console.warn('KTX2 unavailable', e); KTX2 = null; }
 }
+export function ktx2Loader() { return KTX2; }   // #816 for the avatars
 export async function loadBaked(url) {
   const ktx = url.replace(/\.glb$/, '_ktx.glb');
   if (KTX2) {
@@ -23,7 +24,7 @@ export async function loadBaked(url) {
 }
 import { mergeStatic } from './merge.js';
 import { logoHeightCanvas } from './neon.js';
-import { REC, REC7, dimsOf, LABEL_BUMP_R, labelBumpMap, labelBumpMapAsync, grooveAnisoMap, drawRecordSide, recordMaterial, setRecordSide, glowTexture, strobeDotTexture, brushedTexture, mixerFaceTextures, satinSteel } from './textures.js';
+import { REC, REC7, dimsOf, LABEL_BUMP_R, labelBumpMap, labelBumpMapAsync, grooveAnisoMap, drawRecordSide, recordMaterial, applyVinylWarp, setRecordSide, glowTexture, strobeDotTexture, brushedTexture, mixerFaceTextures, satinSteel } from './textures.js';
 
 export const W33 = 2 * Math.PI * (100 / 3) / 60; // rad/s at 33 1/3
 
@@ -44,7 +45,7 @@ export function initMaterials() {
   MAT.knobCap = new THREE.MeshStandardMaterial({ color: 0x8a8d93, metalness: 0.9, roughness: 0.3 });
   MAT.white = new THREE.MeshStandardMaterial({ color: 0xeeeeee, metalness: 0, roughness: 0.6 });
   MAT.table = new THREE.MeshStandardMaterial({ color: 0x17181b, metalness: 0.1, roughness: 0.7 });
-  MAT.sleeve = new THREE.MeshStandardMaterial({ color: 0xe9e6de, metalness: 0, roughness: 0.85 });
+  MAT.sleeve = new THREE.MeshStandardMaterial({ color: 0xbcb7ad, metalness: 0, roughness: 0.94, envMapIntensity: 0.4 });
   const caseTex = brushedTexture(120); caseTex.repeat.set(2, 2);
   MAT.case = new THREE.MeshStandardMaterial({ color: 0x8c909a, map: caseTex, metalness: 0.3, roughness: 0.5 });
 }
@@ -68,7 +69,7 @@ export function makeLED(color, size = 0.004, glowSize = 0.03) {
   const m = new THREE.MeshStandardMaterial({ color: 0x111111, emissive: new THREE.Color(color), emissiveIntensity: 0, roughness: 0.3 });
   const led = new THREE.Mesh(new THREE.CylinderGeometry(size, size, 0.002, 16), m);
   g.add(led);
-  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, opacity: 0 }));
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color, blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor, transparent: true, depthWrite: false, opacity: 0 }));
   sp.scale.setScalar(glowSize); sp.position.y = 0.002; g.add(sp);
   g.userData.set = (v) => { m.emissiveIntensity = v * 2.5; sp.material.opacity = v * 0.9; };
   return g;
@@ -298,8 +299,9 @@ export class Record3D {
     const aniso = grooveAnisoMap();
     // ~15% gloss (owner, #58); never add rings for gloss. #137: colour + roughness from the ring strip (recordMaterial)
     const mk = () => recordMaterial({ normalScale: new THREE.Vector2(1.0, 1.0), anisotropyMap: aniso });
-    this.edgeMat = new THREE.MeshStandardMaterial({ color: 0x0a0a0a, roughness: 0.4 });
+    this.edgeMat = applyVinylWarp(new THREE.MeshStandardMaterial({ color: 0x0a0a0a, roughness: 0.4 }), D.R);
     this.matA = mk(); this.matB = mk();
+    this.matA.userData.rec.uRecR.value = D.R; this.matB.userData.rec.uRecR.value = D.R;
     this.mesh = new THREE.Mesh(geo, [this.edgeMat, this.matA, this.matB]);
     this.mesh.castShadow = true; padCull(this.mesh);   // #440 wider cull margin at the headset's edges
     this.mesh.userData.record = this;
@@ -398,11 +400,15 @@ export const PARTS = {
     cart.position.set(0, -0.009, 0.022); head.add(cart);
     const cartStripe = box(0.0122, 0.003, 0.0202, new THREE.MeshStandardMaterial({ color: 0xc0302a, roughness: 0.4 }));
     cartStripe.position.set(0, -0.0055, 0.022); head.add(cartStripe);
+    // #935 macro cantilever + diamond stylus tip (pivots on shock-absorber compression when VINYL WARP is on)
+    const cantilever = new THREE.Group(); cantilever.position.set(0, -0.0155, 0.024); head.add(cantilever);
+    const cantRod = cyl(0.00045, 0.00038, 0.0068, MAT.chrome, 8); cantRod.rotation.x = Math.PI / 2 + 0.32; cantRod.position.set(0, -0.001, 0.0032); cantilever.add(cantRod);
+    const stylusTip = new THREE.Mesh(new THREE.ConeGeometry(0.00048, 0.0015, 6), MAT.chrome); stylusTip.rotation.x = Math.PI; stylusTip.position.set(0, -0.0026, 0.0062); cantilever.add(stylusTip);
     // rest post and cue lever
     const rest = cyl(0.003, 0.003, 0.03, MAT.aluDark, 12); rest.position.set(0, -0.022, 0.17); g.add(rest);
     const restCup = box(0.012, 0.004, 0.008, MAT.black); restCup.position.set(0, -0.006, 0.17); g.add(restCup);
     const lever = box(0.006, 0.006, 0.02, MAT.aluDark); lever.position.set(0.038, -0.022, 0.03); g.add(lever);
-    g.userData = { yaw, pitch };
+    g.userData = { yaw, pitch, cantilever };
     return g;
   },
 };
@@ -542,7 +548,7 @@ export function makeMixer() {
       label('BPM', x - 0.033, -0.0065, 0.0024);
 
       // Yellow flashing ring / collar around the TAP button
-      const tapRingMat = new THREE.MeshBasicMaterial({ color: 0xffea00, toneMapped: false, transparent: true, opacity: 0 });
+      const tapRingMat = new THREE.MeshBasicMaterial({ color: 0xffea00, toneMapped: false, transparent: true, opacity: 0, blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor });
       const tapRing = new THREE.Mesh(roundedTop(0.024, 0.016, 0.0035, 0.0006), tapRingMat);
       tapRing.position.set(x - 0.033, top + 0.0002, 0.030);
       tapRing.raycast = () => {};
@@ -595,7 +601,7 @@ export function makeMixer() {
     } else {   // LOOPER (owner): replaces deck B's BEAT 1 button; LOOP VOL knob above it, same column
       addButton('looper', 0.02, 0.012, 0xff6a30, 'LOOP', x + 0.033, 0.030);
       {   // #470 LED ring round the LOOP button (state colour: red / green / amber blinking; main.js drives it)
-        const ringMat = new THREE.MeshBasicMaterial({ color: 0xff6a30, toneMapped: false, transparent: true, opacity: 0 });
+        const ringMat = new THREE.MeshBasicMaterial({ color: 0xff6a30, toneMapped: false, transparent: true, opacity: 0, blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor });
         const ring = new THREE.Mesh(roundedTop(0.024, 0.016, 0.0035, 0.0006), ringMat);
         ring.position.set(x + 0.033, top + 0.0002, 0.030); ring.raycast = () => {};
         g.add(ring); u.loopRing = ringMat;
@@ -607,7 +613,7 @@ export function makeMixer() {
       addKnob('acid.vol', x + 0.033, -0.052, 0x40ff90, 0.0075);
       addButton('acid.cue', 0.02, 0.012, 0xffb020, 'ACID CUE', x + 0.033, -0.028);
       {
-        const acRingMat = new THREE.MeshBasicMaterial({ color: 0xffb020, toneMapped: false, transparent: true, opacity: 0 });
+        const acRingMat = new THREE.MeshBasicMaterial({ color: 0xffb020, toneMapped: false, transparent: true, opacity: 0, blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor });
         const acRing = new THREE.Mesh(roundedTop(0.024, 0.016, 0.0035, 0.0006), acRingMat);
         acRing.position.set(x + 0.033, top + 0.0002, -0.028); acRing.raycast = () => {};
         g.add(acRing); u.acidCueRing = acRingMat;
@@ -708,7 +714,7 @@ diffuseColor.rgb = diffuseColor.rgb * vireHs * 1.5 + vec3(0.45) * smoothstep(0.7
   part(0.005, 0.075, REC_D, 0.0975, 0, fz); part(0.005, 0.075, REC_D, -0.0975, 0, fz);   // bezel sides
   const stand = new THREE.Mesh(mergeGeometries(bez), tabletBodyMat()); bez.forEach(b => b.dispose()); tab.add(stand);
   const scr = new THREE.Mesh(new THREE.PlaneGeometry(0.19, 0.075), new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }));
-  scr.position.set(0, 0, TABLET_T / 2 - REC_D + 0.0001);   // #201 on the recess floor, 1 mm below the bezel
+  scr.position.set(0, 0, TABLET_T / 2 - REC_D + 0.0004);   // #201 recessed inside the 1 mm bezel (0.4 mm ahead of back slab; tabletBodyMat pushes back with positive polygonOffset)
   tab.add(scr); u.screen = scr; scr.userData.mixScreen = true;   // BPM / ORIG / KEY readout taps (#116)
   tab.traverse(o => { if (o.isMesh) padCull(o); });   // #440
   u.tablet = tab; u.tabletDock = { p: tab.position.clone(), q: tab.quaternion.clone() };
@@ -761,7 +767,7 @@ export function tabletBodyMat() {
   let s = 991; const r = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
   for (let y = 0; y < 256; y++) { const v = Math.round(150 + r() * 70 + (r() < 0.08 ? 35 : 0)); g.fillStyle = `rgb(${v},${v},${v})`; g.fillRect(0, y, 16, 1); }
   const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(1, 3);
-  TABLET_MAT = new THREE.MeshPhysicalMaterial({ color: 0x16171a, metalness: 0.85, roughness: 0.55, roughnessMap: t, anisotropy: 0.7 });
+  TABLET_MAT = new THREE.MeshPhysicalMaterial({ color: 0x16171a, metalness: 0.85, roughness: 0.55, roughnessMap: t, anisotropy: 0.7, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 2 });
   TABLET_MAT.name = 'tablet_brushed_black';
   return TABLET_MAT;
 }
@@ -1098,7 +1104,7 @@ export function makeCrate() {
   sleeves.castShadow = true; sleeves.userData.crateSleeves = true;
   g.add(sleeves); u.sleeves = sleeves;
   const col = new THREE.Color();
-  for (let i = 0; i < CRATE.slots; i++) sleeves.setColorAt(i, col.setHSL(0.1, 0.1, 0.86 + ((i * 37) % 7) * 0.012));
+  for (let i = 0; i < CRATE.slots; i++) sleeves.setColorAt(i, col.setHSL(0.1, 0.08, 0.62 + ((i * 37) % 7) * 0.012));
 
   // lid with screen (hinged, see LID): laminate tray with alu edges, chrome ball corners, and a slim-bezel
   // monitor recessed inside the tray (#66, #70)

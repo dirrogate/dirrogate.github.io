@@ -3856,49 +3856,52 @@ Both BEAT 1 buttons are gone for good (owner: not coming back; deck B's slot is 
 - director.js DjCam constructor: `this.cam.layers.enable(1)`. Nothing else uses layer 1; DOME 2D / mono panos stay on layer 0 as before. _layerFrame sets its own mask, so it is unaffected.
 - Syntax checked only, not tried on the Quest. sw.js v399. No Node restart. Backup backups/pre934/.
 
-## #935 VINYL WARP FX on CYBERCINEMATICS: warped vinyl surfing + tonearm gimbal pivot + cantilever lag (owner, 1 Dec)
+## Gemini_NEON_2026-12-01 #935 VINYL WARP FX on CYBERCINEMATICS: warped vinyl surfing + tonearm gimbal pivot + cantilever lag (owner, 1 Dec)
 - Owner: Instagram reel macro FX (session-only, default OFF at every start so normal DJ sessions have zero overhead). Vertical warp only (no horizontal eccentricity or high-frequency groove vibration).
 - textures.js: shared `WARP_U` uniform + `setVinylWarp(amp)` + `applyVinylWarp(mat, recR)` for the record edge rim; `recordMaterial`'s existing `onBeforeCompile` adds a 2-harmonic radial warp `(sin(a) + 0.35*sin(2a + 0.9)) * rn^2 * uWarp` (skipped when `uWarp == 0`) plus vertex-normal tilt so groove sheen rolls over the hills.
 - models.js: `Record3D` applies `applyVinylWarp` to `edgeMat` and sets `uRecR` to `D.R` (both 12" and 7" stay watertight); `PARTS.tonearm()` adds a tiny silver `cantilever` rod + diamond stylus cone (~20 tris) under `head` (`userData.cantilever`).
 - main.js: session-only `vinylWarpOn = false` (`VINYL_WARP_AMP = 0.0022`), toggled by `VINYL WARP FX: ON / OFF` on CYBERCINEMATICS (`drawCinePage`). In `updateArm()`, when ON and the needle is down (`a.lift < 0.02`), computes the exact warp height under the stylus (Side A and Side B), tracks `a.warpY` with a ~20 ms inertia lag (`pitch.rotation.x` offset), and drives `cantilever.rotation.x` from `surfY - a.warpY` for shock-absorber compression. Works identically in ORIGINAL and VREAL deck modes.
 - Syntax checked only, not tried on the Quest. sw.js v400. No Node restart. Backup backups/pre935/.
 
-## #936 Subtler VINYL WARP FX (~60% less warp amplitude) (owner, 1 Dec)
+## Gemini_NEON_2026-12-01 #936 Subtler VINYL WARP FX (~60% less warp amplitude) (owner, 1 Dec)
 - Owner: #935's warp was too bumpy a ride, needs to be at least 50% less.
 - main.js: `VINYL_WARP_AMP` lowered from `0.0022` to `0.0009` (~60% reduction: ~±1.1 mm at the outer rim, ~±0.7 mm mid-groove — gentle heat-warp surf). Because `uWarp` and `updateArm` both read `VINYL_WARP_AMP`, the vinyl surface, tonearm pitch, and cantilever compression all scale down together automatically.
 - Syntax checked. sw.js v401. No Node restart. Backup backups/pre936/.
 
-## #937 Half-width WARP FX toggle + 1..10 WARP slider on CYBERCINEMATICS (owner, 1 Dec)
+## Gemini_NEON_2026-12-01 #937 Half-width WARP FX toggle + 1..10 WARP slider on CYBERCINEMATICS (owner, 1 Dec)
 - Owner: halve the horizontal width of the VINYL WARP FX button and place a `WARP` slider (levels 1 to 10) right beside it in the same cell.
 - main.js: `vinylWarpLvl` (1..10, default 4; `vinylWarpAmp() = vinylWarpOn ? vinylWarpLvl * 0.00022 : 0`, so level 1 = 0.00022 ultra-subtle, level 4 = 0.00088 matching #936, level 10 = 0.0022 matching #935). `drawCinePage` splits that cell in half (`WARP FX: ON / OFF` on the left, `WARP 1/10..10/10` slider on the right, zero extra rows). Still session-only, default OFF at every start.
 - Syntax checked. sw.js v402. No Node restart. Backup backups/pre937/.
 
-## #938 Natural upward-floating booth dust motes + occasional random sideways gusts (owner, 1 Dec)
+## Gemini_NEON_2026-12-01 #938 Natural upward-floating booth dust motes + occasional random sideways gusts (owner, 1 Dec)
 - Owner: dust/motes looked unnatural — cyclic up-and-down path and way too fast; wants them floating slowly upward with occasional random sideways gusts.
 - Root cause in cinematics.js: `MOTE_VS` computed `mod(p.y + uTime * uSpeed * rise, 2.35)` while `tick()` oscillated `uSpeed = 0.75 + 0.25 * sin(...)`. Multiplying growing `uTime` by a sine-varying `uSpeed` has derivative `uSpeed + uTime * d(uSpeed)/dt`, so after ~30 s the particles slingshotted rapidly UP then reversed DOWN, getting faster the longer the session ran.
 - cinematics.js: removed `uSpeed` oscillation; `h = mod(p.y + uTime * rise, 2.35)` now always rises monotonically at a slow, natural speed (dust/mist `0.018..0.038 m/s`, embers `0.040..0.075 m/s`). Replaced the single-frequency horizontal circle with slow non-repeating 2-frequency wander plus sporadic random sideways air gusts (`this._gust` in `tick()`: 6–14 s calm, then a soft 2.5–5 s sin²-eased breeze integrated into `uWind`, scaled per mote and height and wrapped cleanly inside the booth volume with edge fade).
 - Syntax checked. sw.js v403. No Node restart. Backup backups/pre938/.
 
-## #939 GoPro 8 mm near plane for macro close-ups; dust motes 45% more transparent & 15% faster (owner, 1 Dec)
+## Gemini_NEON_2026-12-01 #939 GoPro 8 mm near plane for macro close-ups; dust motes 45% more transparent & 15% faster (owner, 1 Dec)
 - Owner: getting GOPRO 1 / GOPRO 2 close to the turntable clipped into the geometry (all three cameras had `near = 0.05` m = 5 cm); also asked for motes to be at least 40% more transparent and ~15% faster.
 - gopro.js (`this.cam`), director.js (`DjCam.cam`), stream.js (`_layerFrame` `ly.cam`): lowered near clipping plane from `0.05` (5 cm) to `0.008` (8 mm), `far` stays `40` m (5000:1 ratio, safe for 24-bit depth buffer). Both GoPro screens, GOPRO 2 recordings, and tablet PREVIEW / SHOWTIME! can now get within 8 mm of the turntable/cartridge/vinyl without slicing into geometry.
 - cinematics.js: mote opacity lowered ~45% (`0.72/0.50` → `0.40/0.27`); upward rise speed and random sideways gust speed increased ~15% (dust/mist `0.021..0.044 m/s`, embers `0.046..0.086 m/s`, gusts `0.092..0.252 m/s`).
 - Syntax checked. sw.js v404. No Node restart. Backup backups/pre939/.
 
-## #940 GOPRO 2 720p24 cinema rate + time-based 24 fps gate (owner, 2 Dec)
+## Gemini_NEON_2026-12-02 #940 GOPRO 2 720p24 cinema rate + time-based 24 fps gate (owner, 2 Dec)
 - Owner: GOPRO 2 recordings came out at 12.222 fps avg / 16.667 fps max (MediaInfo) because `every = 3` blindly divided 36–50 Hz Quest ASW/load FPS by 3; prefers 24 fps cinema rate (exact 72 Hz / 3 on Quest 3, lighter load).
 - goprorec.js: `FPS` changed from `30` to `24` (720p24 hardware H.264, keyframe every 2 s = 48 frames, frame duration `1e6 / 24`, toast updated to `720p24`).
 - director.js (`DjCam.render`): added optional `minMs = 0` parameter; when `minMs > 0`, gates by elapsed time (`t0 - this.lastMs >= minMs`) instead of frame-count modulo (`every`). main.js (`stepDjCam`) passes `gp2Rec ? 39 : 0` (39 ms hits every 3rd 72 Hz frame = exact 24.0 fps, and still captures ~18–24 fps if Quest dips to 36–50 Hz instead of collapsing to 12 fps). Non-recording behaviour unchanged.
 - Syntax checked. sw.js v405. No Node restart. Backup backups/pre940/.
 
-## #941 Laser right-stick yaw around own centre (no wrist-twist); HEADSET CAM removed from DirroVJdude (owner, 2 Dec)
+## Gemini_NEON_2026-12-02 #941 Laser right-stick yaw around own centre (no wrist-twist); HEADSET CAM removed from DirroVJdude (owner, 2 Dec)
 - Owner: (1) grabbing the edge of the record case with the laser + right grip caused arbitrary pivoting; wants right thumbstick left/right to smoothly rotate held gear. (2) Remove HEADSET CAM from DirroVJdude completely (cannot trigger it or add it to DUDE PLAYLIST).
 - movieprops.js (`Placer.grabRigid` / `step`) + main.js (`laserStageItem`): marked upright stage gear (`caseA`, `crate`) with `upright: true`. When held on the B placement laser (`'move'` mode), upright gear now moves smoothly with the ray tip (stick back/forward = distance) and rotates cleanly around its own centre via right thumbstick left/right (`ax[2]`) with zero wrist-pitch/roll twisting. Free rigid items (`GoPro`, `portal`, `chatPanel`, `tablet`) also gained smooth right-stick left/right yaw around their own centre.
 - vjdude.js + main.js: removed `'headset'` from `PADS` (now 8 pads in a 4 x 2 grid), `PL_VALS` (cannot be added to DUDE PLAYLIST; old saved `'headset'` cues are automatically filtered out on load by `plCue`), `buildMix()` (NIGHT & LATE NIGHT), and `vjdude` `acts` in `main.js`. DJ's own right-A `hcamToggle` and SHOWTIME! page untouched.
 - Syntax checked. sw.js v406. No Node restart. Backup backups/pre941/.
 
-## #942 HEADSET CAM in FULL VR = virtual 1st-person VR camera (no physical passthrough cam) (owner, 2 Dec)
+## Gemini_NEON_2026-12-02 #942 HEADSET CAM in FULL VR = virtual 1st-person VR camera (no physical passthrough cam) (owner, 2 Dec)
 - Owner: clicking HEADSET CAM in FULL VR mode woke up the Quest's physical passthrough camera (`getUserMedia`) instead of acting as a virtual 1st-person VR headset camera.
 - main.js: passes `inAR: () => !!arMode` into `Streamer`; `stepMonitor` only displays `S.camVideo` when `arMode` is true (FULL VR reads `S.canvas`).
 - stream.js: new `_vrHeadset` getter (`this.source === 'headset' && !inAR()`). In FULL VR (`_vrHeadset`), `setTesting` and `_videoTrack('headset')` never call `_openCam()` / `getUserMedia` (stop any open cam, use `canvasTrack` at 1280 x 720). `tick()` routes to `_showTick` -> `_layerFrame` using the live VR headset camera pose (`r.xr.getCamera()` / `env.camera`, 65° FOV fallback), `mrPrep` (hides own avatar body in 1st person), and `layers.mask = 1 | 2` (booth/gear/hands + mono dome + stereo dome left eye). In Passthrough (`arMode === true`), behaviour is 100% unchanged (physical passthrough camera + `_mrFrame`).
 - Syntax checked. sw.js v407. No Node restart. Backup backups/pre942/.
+
+## Gemini_NEON_2026-12-02 Release sync: cly3dj-dev -> cly3dj (owner, 2 Dec)
+- Owner OK: synced all 55 changed/new production app files (index.html, dirrogram.html, sw.js v407, js/*, img/*, models/*, vjdude/moves_default.json; excluding backups/ and _test/) from cly3dj-dev/ to cly3dj/. Comment scan + node --check clean across all 11 edited JS files.

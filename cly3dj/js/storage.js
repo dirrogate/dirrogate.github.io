@@ -125,6 +125,15 @@ export async function readFile(path) {
   const d = await dirFor(path, false);
   return (await d.getFileHandle(path.split('/').pop())).getFile();
 }
+export async function writeFile(path, bytes) {   // #925 replace a stored file (e.g. a new ID3 BPM) and keep index.json in step
+  const d = await dirFor(path, false), h = await d.getFileHandle(path.split('/').pop());
+  const w = await h.createWritable(); await w.write(bytes); await w.close();
+  try {
+    const r = await rootDir(false), ih = await r.getFileHandle('index.json'), idx = JSON.parse(await (await ih.getFile()).text());
+    const f = await h.getFile(), e = idx.find(x => x.path === path); if (e) { e.size = f.size; e.t = f.lastModified; }
+    const iw = await ih.createWritable(); await iw.write(JSON.stringify(idx)); await iw.close();
+  } catch {}
+}
 export async function clearLibrary() {
   const r = await navigator.storage.getDirectory();
   try { await r.removeEntry(ROOT, { recursive: true }); } catch {}

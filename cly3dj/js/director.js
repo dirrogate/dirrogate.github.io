@@ -6,6 +6,24 @@ import * as THREE from 'three';
 import { GLTFLoader } from '../vendor/three/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from '../vendor/three/libs/meshopt_decoder.module.js';
 import { skinHandEntry } from './ctlhands.js';   // #469
+import { mouthOfVis } from './lipsync.js';   // #902
+import { ktx2Loader } from './models.js';   // #816 KTX2 avatars
+// #823 REAL 3 SCAN: unlit output; R3_ACES_INV = the value three's ACES (x 1/0.6) maps back onto c (same maths as skybox.js)
+const R3_ACES_INV = `vec3 r3AcesInv(vec3 y) {
+  const mat3 I = mat3(vec3(0.59719, 0.07600, 0.02840), vec3(0.35458, 0.90834, 0.13383), vec3(0.04823, 0.01566, 0.83777));
+  const mat3 O = mat3(vec3(1.60475, -0.10208, -0.00327), vec3(-0.53108, 1.10813, -0.07276), vec3(-0.07367, -0.00605, 1.07602));
+  vec3 z = clamp(inverse(O) * clamp(y, 0.0, 1.0), 0.0, 0.995);
+  vec3 a = 1.0 - 0.983729 * z, b = 0.0245786 - 0.4329510 * z, c = -0.000090537 - 0.238081 * z;
+  return max(inverse(I) * ((-b + sqrt(max(b * b - 4.0 * a * c, 0.0))) / (2.0 * a)) * 0.6, 0.0);
+}
+`;
+// #824 uScan = how much of the result is the unlit scan: SCAN 1.0, LIT 0.5 (#827: 50 % scene / pano light). The unlit scan gets a
+// little contrast and saturation (in display space) before going out: R3_CON / R3_SAT.
+const R3_GRADE = `const float R3_CON = 1.12; const float R3_SAT = 1.18;
+vec3 r3Grade(vec3 c) { vec3 s = pow(max(c, 0.0), vec3(1.0 / 2.2)); float l = dot(s, vec3(0.2126, 0.7152, 0.0722));
+  s = mix(vec3(l), s, R3_SAT); s = (s - 0.5) * R3_CON + 0.5; return pow(clamp(s, 0.0, 1.0), vec3(2.2)); }
+`;
+const R3_UNLIT_OUT = 'if (r3Skin > 0.5 && uScan > 0.0) { vec3 r3U = r3Grade(r3Base); r3U = uAcesOut > 0.5 ? r3AcesInv(r3U) : r3U; outgoingLight = mix(outgoingLight, r3U, uScan); } outgoingLight = mix(vec3(dot(outgoingLight, vec3(0.2126, 0.7152, 0.0722))), outgoingLight, 0.85);';   /* #831 15 % less saturation on all of REAL 3 */
 
 export const AV_LAYER = 6;   // 1/2 = three's XR eyes, 5 = deck-inst HIDE_LAYER
 const UP = new THREE.Vector3(0, 1, 0);
@@ -63,6 +81,7 @@ export class Avatar {
     this.rig = rig; this.root = new THREE.Group(); this.root.name = 'avatar'; rig.add(this.root);
     this.ready = false; this.standEye = null; this.yaw = null; this.hipsXZ = null; this.mouthV = 0;
     this.visV = { open: 0, round: 0, wide: 0, fric: 0, brow: 0 };
+    this.winkT = -1;   // #815 left-eye wink + left mouth corner lift (left controller Y)
     this.blinkT = 2.5 + Math.random() * 2.5; this.blinkPhase = -1; this.blinkDbl = false;
     this.eyeYaw = 0; this.eyePitch = 0; this.eyeLocked = false;   // #813 GOPRO 2 eye-contact gaze state
     this.arm = [null, null]; this.foot = [null, null]; this.status = 'loading';
@@ -70,12 +89,18 @@ export class Avatar {
   async load(url) {
     const loader = new GLTFLoader();
     if (MeshoptDecoder) loader.setMeshoptDecoder(MeshoptDecoder);
-    const gltf = await loader.loadAsync(url);
+    const k2 = ktx2Loader(); if (k2) loader.setKTX2Loader(k2);
+    let gltf;
+    try { gltf = await loader.loadAsync(url); }
+    catch (e) { if (!this.fallbackUrl) throw e; console.warn('avatar KTX2 load failed, using WebP copy', e); gltf = await loader.loadAsync(this.fallbackUrl); }   // #816
+    this.noBody = /nobody|cyber.*plate|cyber.*tee/i.test(url);
+    this.ownExtents = /cyber.*plate/i.test(url);   // #902 its mouth keys are already set to the owner's extents: drive them to 1, not x0.58
     const m = gltf.scene; this.root.add(m);
     const B = {}; this.mouth = []; this.morphs = {};
     this.clothesMats = { beanie: [], shirt: [] };
     this.shadesMeshes = [];
-    const TRACK_MORPHS = ['jawOpen', 'mouthOpen', 'mouthFunnel', 'mouthPucker', 'mouthSmileLeft', 'mouthSmileRight', 'mouthSmile', 'mouthStretchLeft', 'mouthStretchRight', 'mouthClose', 'mouthRollLower', 'mouthRollUpper', 'mouthPressLeft', 'mouthPressRight', 'eyeBlinkLeft', 'eyeBlinkRight', 'browInnerUp', 'vrTemples'];
+    const TRACK_MORPHS = ['jawOpen', 'mouthOpen', 'mouthFunnel', 'mouthPucker', 'mouthSmileLeft', 'mouthSmileRight', 'mouthSmile', 'mouthStretchLeft', 'mouthStretchRight', 'mouthClose', 'mouthRollLower', 'mouthRollUpper', 'mouthPressLeft', 'mouthPressRight', 'eyeBlinkLeft', 'eyeBlinkRight', 'browInnerUp', 'vrTemples',
+      'mouthLowerDownLeft', 'mouthLowerDownRight', 'mouthUpperUpLeft', 'mouthUpperUpRight', 'mouthShrugLower', 'mouthShrugUpper', 'jawForward', 'cheekSquintLeft', 'cheekSquintRight', 'noseSneerLeft', 'noseSneerRight'];   // #902
     m.traverse(o => {
       if (o.isBone) B[o.name.replace(/^mixamorig:?/, '')] = o;
       if (o.isMesh) {
@@ -94,12 +119,33 @@ export class Avatar {
           if (!mt || !mt.color) continue;
           const mn = (mt.name || '').toLowerCase();
           if (mn.startsWith('tripo_') && 'envMapIntensity' in mt) mt.envMapIntensity = 0.45;
+          // #814 DIRRO REAL 3: the scan's shading is painted into the texture, keep the skin matte so app lighting doesn't wash it out
+          if (mn.startsWith('r3_skin')) { this._r3Beanie(mt); if ('roughness' in mt) mt.roughness = Math.max(mt.roughness, 0.85); if ('metalness' in mt) mt.metalness = 0; if ('envMapIntensity' in mt) mt.envMapIntensity = 0.45; }
           if (mn === 'shades_mat' && !this.shadesMeshes.includes(o)) this.shadesMeshes.push(o);
           if (mn === 'beanie_mat' || mn === 'hat') { if (!this.clothesMats.beanie.includes(mt)) this.clothesMats.beanie.push(mt); }
           if (mn === 'outfit_top' || mn === 'wolf3d_outfit_top') { if (!this.clothesMats.shirt.includes(mt)) this.clothesMats.shirt.push(mt); }
+          if (mn === 'r3_body_atlas') this._r3Shirt(mt);   // #818 REAL 3 body + clothes in one atlas: the T-shirt is its top-right tile
         }
       }
     });
+    if (this.r3BeanieMats || this.r3ShirtMats) m.traverse(o => {   // #823 REAL 3 SCAN: eyes, teeth, lashes unlit too (corneas stay: see-through)
+      if (!o.isMesh) return; for (const mt of (Array.isArray(o.material) ? o.material : [o.material])) if (mt && mt.isMeshStandardMaterial && !mt.transparent && !mt.userData.r3b && !mt.userData.r3s) { if (/teeth/i.test(mt.name || '')) this._r3Teeth(mt, o.geometry); else this._r3Unlit(mt); }
+    });
+    // #842 CYBERDIRRO PLATE: Quest Ghost fiber-optic glowing hem along the bottom rim of the breastplate
+    // #847 Full-avatar 1.5s vertical holographic wipe (breastplate + head) so previous avatar completely hides at end
+    if (this.noBody) {
+      this.headWipeU = { value: 0.0 };
+      this._headMeshes = [];
+      m.traverse(o => {
+        if (!o.isMesh) return;
+        this._headMeshes.push(o);
+        if (/avatarrobot/i.test(o.name + ' ' + ((o.material && o.material.name) || ''))) {
+          for (const mt of (Array.isArray(o.material) ? o.material : [o.material])) if (mt && mt.isMeshStandardMaterial) this._plateGhostHem(o, mt);
+        }
+        for (const mt of (Array.isArray(o.material) ? o.material : [o.material])) if (mt) this._headWipe(mt);
+      });
+    }
+    if (this.r3BeanieMats || this.r3ShirtMats) { const U = this._acesU(); m.traverse(o => { if (o.isMesh) o.onBeforeRender = r => { const t = r.getRenderTarget(); U.value = t && t.texture && t.texture.type === THREE.UnsignedByteType && !t.vireAces ? 0 : 1; }; }); }
     for (const n of ['Hips', 'Spine', 'Spine1', 'Spine2', 'Neck', 'Head', 'LeftEye', 'RightEye', 'LeftArm', 'RightArm']) if (!B[n]) throw new Error('avatar rig: no ' + n + ' bone (Ready Player Me rig expected)');
     this.B = B;
     this.root.position.set(0, 0, 0); this.root.quaternion.identity(); this.root.scale.setScalar(1); this.root.updateMatrixWorld(true);
@@ -126,8 +172,162 @@ export class Avatar {
     if (this._shades != null) this.setShades(this._shades);
     return this;
   }
-  setClothes(beanieHex, shirtHex) {
-    this._clothes = [beanieHex, shirtHex];
+  // #815 DIRRO REAL 3: the beanie is part of the scan skin texture -> recolour only its navy knit texels in the shader
+  _r3Beanie(mt) {
+    if (mt.userData.r3b) return;
+    const u = mt.userData.r3b = { uBeanie: { value: new THREE.Vector4(0, 0, 0, 0) } };
+    mt.onBeforeCompile = (sh) => {
+      sh.uniforms.uBeanie = u.uBeanie;
+      sh.fragmentShader = 'uniform vec4 uBeanie;\n' + sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+        { float bl = clamp((diffuseColor.b - diffuseColor.r) * 14.0 - 0.15, 0.0, 1.0);
+          float lm = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
+          vec3 tint = uBeanie.rgb * clamp(lm / 0.035, 0.35, 2.2);
+          diffuseColor.rgb = mix(diffuseColor.rgb, tint, bl * uBeanie.a); }
+        vec3 r3Base = diffuseColor.rgb; float r3Skin = 1.0;`).replace('#include <opaque_fragment>', R3_UNLIT_OUT + '\n#include <opaque_fragment>');
+      this._r3Uniforms(sh);
+    };
+    mt.customProgramCacheKey = () => 'r3beanie5';
+    mt.needsUpdate = true;
+    (this.r3BeanieMats || (this.r3BeanieMats = [])).push(mt);
+  }
+  wink() { this.winkT = 0; }
+  // #818 REAL 3 atlas: tint only the T-shirt tile (glTF uv x > 0.5, y > 0.5)
+  _r3Shirt(mt) {
+    if (mt.userData.r3s) return;
+    const u = mt.userData.r3s = { uShirt: { value: new THREE.Color(1, 1, 1) } };
+    (this.r3ShirtMats = this.r3ShirtMats || []).push(mt);
+    mt.onBeforeCompile = (sh) => {
+      sh.uniforms.uShirt = u.uShirt;
+      sh.fragmentShader = 'uniform vec3 uShirt;\n' + sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+        #ifdef USE_MAP
+        if (vMapUv.x > 0.5 && vMapUv.y > 0.5) diffuseColor.rgb *= uShirt;
+        #endif
+        vec3 r3Base = diffuseColor.rgb; float r3Skin = 1.0;`).replace('#include <opaque_fragment>', R3_UNLIT_OUT + '\n#include <opaque_fragment>');
+      this._r3Uniforms(sh);
+    };
+    mt.customProgramCacheKey = () => 'r3shirt5';
+    if (this._clothes) u.uShirt.value.setHex(this._clothes[1]);
+  }
+  // #820 REAL 3 LOOK; #823 (owner: SCAN must look like the unlit scan render, not brighter) SCAN = no lighting at all: each texel's
+  // own colour, written so the camera's ACES display gives that colour back exactly (inverse ACES, as the dome does, #594);
+  // LIT = fully lit by the scene / pano. uAcesOut: 1 when the target is tone-mapped later (DJ CAM's HDR target, the stream's
+  // layers, the screen), 0 for a plain 8-bit target.
+  _acesU() { return this.r3AcesU || (this.r3AcesU = { value: 1 }); }
+  _r3Uniforms(sh) { sh.uniforms.uScan = this._scanU(); sh.uniforms.uAcesOut = this._acesU(); sh.fragmentShader = 'uniform float uScan;\nuniform float uAcesOut;\n' + R3_ACES_INV + R3_GRADE + sh.fragmentShader; }
+  _r3Unlit(mt) {
+    if (mt.userData.r3u) return; mt.userData.r3u = true;
+    const prev = mt.onBeforeCompile;
+    mt.onBeforeCompile = (sh, r) => {
+      if (prev) prev(sh, r);
+      sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\n vec3 r3Base = diffuseColor.rgb; float r3Skin = 1.0;').replace('#include <opaque_fragment>', R3_UNLIT_OUT + '\n#include <opaque_fragment>');
+      this._r3Uniforms(sh);
+    };
+    mt.customProgramCacheKey = () => 'r3unlit3'; mt.needsUpdate = true;
+  }
+  // #910 (owner: teeth too bright and no enamel shine) teeth keep their reflections in SCAN: the unlit colour is warmer / darker,
+  // darker towards the back of the mouth, and the scene's specular (lights + room / pano reflections) goes back on top.
+  _r3Teeth(mt, geo) {
+    if (mt.userData.r3t) return; mt.userData.r3t = true;
+    let z0 = -1, z1 = 1;
+    if (geo && geo.attributes && geo.attributes.position) { if (!geo.boundingBox) geo.computeBoundingBox(); z0 = geo.boundingBox.min.z; z1 = geo.boundingBox.max.z; }
+    mt.roughness = 0.60; mt.metalness = 0; mt.envMapIntensity = 0.85;   // #906 -15 % shine
+    const u = { uTZ: { value: new THREE.Vector2(z0, z1) } };
+    mt.onBeforeCompile = (sh) => {
+      sh.uniforms.uTZ = u.uTZ;
+      sh.vertexShader = 'varying float vTZ;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vTZ = transformed.z;');
+      sh.fragmentShader = 'uniform vec2 uTZ;\nvarying float vTZ;\n' + sh.fragmentShader
+        .replace('#include <map_fragment>', `#include <map_fragment>
+        float tOcc = mix(0.38, 1.0, smoothstep(0.0, 0.85, (vTZ - uTZ.x) / max(1e-4, uTZ.y - uTZ.x)));
+        diffuseColor.rgb *= vec3(0.68, 0.6375, 0.5695) * tOcc;   /* #906 -15 % */
+        vec3 r3Base = diffuseColor.rgb; float r3Skin = 1.0;`)
+        .replace('#include <opaque_fragment>', R3_UNLIT_OUT + '\n outgoingLight += totalSpecular * tOcc * uScan * 1.19;   /* #906 -15 % */\n#include <opaque_fragment>');
+      this._r3Uniforms(sh);
+    };
+    mt.customProgramCacheKey = () => 'r3teeth2'; mt.needsUpdate = true;
+  }
+  _plateGhostHem(mesh, mt) {
+    const geo = mesh.geometry; if (!geo || !geo.attributes.position) return;
+    if (!geo.attributes.aHemDist) {
+      const pos = geo.attributes.position, n = pos.count;
+      let xMin = Infinity, xMax = -Infinity;
+      for (let i = 0; i < n; i++) { const x = pos.getX(i); if (x < xMin) xMin = x; if (x > xMax) xMax = x; }
+      // Measure the true bottom V-hem contour across 16 X columns (immune to split UV/facet seam vertices)
+      const BINS = 16, span = Math.max(xMax - xMin, 1e-4), yBot = new Float32Array(BINS).fill(Infinity);
+      for (let i = 0; i < n; i++) {
+        const b = Math.min(BINS - 1, Math.max(0, Math.floor((pos.getX(i) - xMin) / span * BINS)));
+        const y = pos.getY(i); if (y < yBot[b]) yBot[b] = y;
+      }
+      const dist = new Float32Array(n);
+      for (let i = 0; i < n; i++) {
+        const f = Math.min(BINS - 1, Math.max(0, (pos.getX(i) - xMin) / span * (BINS - 1)));
+        const b0 = Math.floor(f), b1 = Math.min(BINS - 1, b0 + 1), t = f - b0;
+        const yb = Math.min(yBot[b0], yBot[b1]) * (1 - t) + yBot[b1] * t;
+        dist[i] = Math.max(0, pos.getY(i) - yb);
+      }
+      geo.setAttribute('aHemDist', new THREE.BufferAttribute(dist, 1));
+    }
+    if (mt.userData.vireHem) return; mt.userData.vireHem = true;
+    const prev = mt.onBeforeCompile, prevKey = mt.customProgramCacheKey ? mt.customProgramCacheKey.bind(mt) : null;
+    mt.onBeforeCompile = (sh, r) => {
+      if (prev) prev(sh, r);
+      sh.vertexShader = sh.vertexShader
+        .replace('#include <common>', '#include <common>\nattribute float aHemDist; varying float vHemDist; varying vec3 vHemP;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvHemDist = aHemDist; vHemP = position;');
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', '#include <common>\nvarying float vHemDist; varying vec3 vHemP;')
+        .replace('#include <dithering_fragment>', `
+{ float _hCore = smoothstep(0.018, 0.0, vHemDist);
+  float _hBleed = smoothstep(0.055, 0.0, vHemDist);
+  if (_hBleed > 0.001) {
+    float _hNdv = clamp(abs(dot(normalize(normal), normalize(vViewPosition))), 0.0, 1.0);
+    float _hFr = pow(1.0 - _hNdv, 2.0);
+    float _hWeave = 0.76 + 0.24 * sin(vHemP.x * 320.0 + vHemP.z * 160.0);
+    vec3 _hCol = mix(vec3(0.32, 0.78, 1.0), vec3(0.96, 0.99, 1.0), clamp(_hCore * 0.8 + _hFr * 0.5, 0.0, 1.0));
+    gl_FragColor.rgb += _hCol * (_hCore * 1.45 + _hBleed * (0.40 + 0.85 * _hFr)) * _hWeave;
+  } }
+#include <dithering_fragment>`);
+    };
+    mt.customProgramCacheKey = () => (prevKey ? prevKey() + '|' : '') + 'vire-plate-hem-2';
+    mt.needsUpdate = true;
+  }
+  _headWipe(mt) {
+    if (!mt || mt.userData.vireHw) return; mt.userData.vireHw = true;
+    const U = this.headWipeU, prev = mt.onBeforeCompile, prevKey = mt.customProgramCacheKey ? mt.customProgramCacheKey.bind(mt) : null;
+    mt.onBeforeCompile = (sh, r) => {
+      if (prev) prev(sh, r);
+      sh.uniforms.uHeadWipe = U;
+      sh.vertexShader = sh.vertexShader
+        .replace('#include <common>', '#include <common>\nvarying float vHwT;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvHwT = clamp((position.y - 1.33) / 0.49, 0.0, 1.0);');
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', '#include <common>\nuniform float uHeadWipe; varying float vHwT;')
+        .replace('#include <dithering_fragment>', `
+if (uHeadWipe > 0.001) {
+  if (vHwT < uHeadWipe) discard;
+  if (uHeadWipe < 0.999) {
+    float _hwB = smoothstep(0.065, 0.0, abs(vHwT - uHeadWipe));
+    gl_FragColor.rgb += vec3(0.42, 0.90, 1.0) * _hwB * 2.4;
+  }
+}
+#include <dithering_fragment>`);
+    };
+    mt.customProgramCacheKey = () => (prevKey ? prevKey() + '|' : '') + 'vire-av-hw-1';
+    mt.needsUpdate = true;
+  }
+  setHeadWipe(v) {
+    if (!this.headWipeU) return;
+    const c = clamp(v, 0, 1);
+    this.headWipeU.value = c;
+    if (this._headMeshes) { const vis = c < 0.998; for (const o of this._headMeshes) o.visible = vis; }
+  }
+  _scanU() { return this.r3ScanU || (this.r3ScanU = { value: this._look === 'lit' ? 0.5 : 0.75 }); }   // #824 / #827 LIT = 50 % unlit + 50 % lit; #831 SCAN = 75 % scan + 25 % scene / pano light
+  setLook(look) { this._look = look; this._scanU().value = look === 'lit' ? 0.5 : 0.75; }
+  setClothes(beanieHex, shirtHex, beanieIdx) {
+    this._clothes = [beanieHex, shirtHex, beanieIdx];
+    // REAL 3: shade 0 keeps the scan's own navy beanie; other shades recolour the knit
+    if (this.r3BeanieMats) for (const m of this.r3BeanieMats) { const v = m.userData.r3b.uBeanie.value; const c = new THREE.Color(beanieHex);
+      v.set(c.r, c.g, c.b, beanieIdx ? 1 : 0); }
+    if (this.r3ShirtMats && shirtHex != null) for (const m of this.r3ShirtMats) m.userData.r3s.uShirt.value.setHex(shirtHex);
     if (!this.clothesMats) return;
     if (beanieHex != null) this.clothesMats.beanie.forEach(m => { m.color.setHex(beanieHex); m.needsUpdate = true; });
     if (shirtHex != null) this.clothesMats.shirt.forEach(m => { m.color.setHex(shirtHex); m.needsUpdate = true; });
@@ -190,7 +390,7 @@ export class Avatar {
     const cur = eyeW().sub(hipsW).normalize(), des = head.p.clone().sub(hipsW).normalize();
     const qs = new THREE.Quaternion().setFromUnitVectors(cur, des);
     const ang = 2 * Math.acos(clamp(Math.abs(qs.w), -1, 1)); if (ang > 1.1) qs.slerp(new THREE.Quaternion(), 1 - 1.1 / ang);
-    const third = new THREE.Quaternion().slerp(qs, 1 / 3);
+    const third = new THREE.Quaternion().slerp(qs, this.noBody ? 0.14 : 1 / 3);
     for (const n of ['Spine', 'Spine1', 'Spine2']) rotWorld(B[n], third);
     // neck takes 40 % of the head's turn, head the rest (exact)
     // rq.* are root-space rest orientations. At rest the camera would be rootQ * F and the head rootQ * rq.Head,
@@ -239,7 +439,8 @@ export class Avatar {
         rotWorld(B.RightEye, dqEye);
       }
     }
-    // arms
+    // arms & legs (skipped for no-body raggy-tee avatar: floating ghost-glove hands handle all hand motion)
+    if (!this.noBody) {
     const down = new THREE.Vector3(0, -1, 0);
     ['Left', 'Right'].forEach((side, i) => {
       const up = B[side + 'Arm'], lo = B[side + 'ForeArm'], hb = B[side + 'Hand']; if (!up || !lo || !hb) return;
@@ -268,38 +469,64 @@ export class Avatar {
       twoBone(ul, lg, ft, this.foot[i], hp.clone().addScaledVector(fwd, 0.6).addScaledVector(down, 0.4));
       setWorldQ(ft, new THREE.Quaternion().setFromAxisAngle(UP, rootYaw).multiply(this.rq[side + 'Foot']));
     });
+    }
     // Real-time formant viseme lip-sync + natural auto-blinking (#793)
     const setM = (name, val) => { const arr = this.morphs && this.morphs[name]; if (!arr) return; for (const [o, k] of arr) o.morphTargetInfluences[k] = val; };
     const vis = pose.vis;
     const mv = clamp(((vis ? vis.rms : (pose.mic || 0)) - 0.018) * 4.2, 0, 1);
     this.mouthV += (mv - this.mouthV) * Math.min(1, dt * (mv > this.mouthV ? 28 : 12));
-    if (vis && this.morphs && (this.morphs.jawOpen || this.morphs.mouthFunnel)) {
+    if (vis && vis.v15 && this.morphs && (this.morphs.jawOpen || this.morphs.mouthFunnel)) {
+      // Gemini_NEON #852 On-Quest MFCC 15-Oculus-Viseme -> 11 ARKit mouth morphs + brow with fast attack / co-articulation release
+      // v15: [0:sil, 1:PP, 2:FF, 3:TH, 4:DD, 5:kk, 6:CH, 7:SS, 8:nn, 9:RR, 10:aa, 11:E, 12:ih, 13:oh, 14:ou]
+      // #902 targets come from lipsync.js mouthOfVis (same numbers the VOICE CAL page draws); 7 more shapes on CYBERDIRRO PLATE
+      const tm = mouthOfVis(vis.v15);
+      if (this.ownExtents) for (const k in tm) tm[k] = Math.min(1, tm[k] / 0.58);
+      const sp = clamp((vis.rms - 0.014) * 4.2, 0, 1);
+      tm.br = clamp((sp - 0.45) * 0.65, 0, 0.35);
+      const m15 = this._m15 || (this._m15 = {});
+      for (const k in tm) { const cur = m15[k] || 0, tgt = tm[k]; m15[k] = cur + (tgt - cur) * Math.min(1, dt * (tgt > cur ? 34 : 15)); }
+      setM('jawOpen', m15.jaw); setM('mouthOpen', m15.jaw);
+      setM('mouthFunnel', m15.fun); setM('mouthPucker', m15.puck);
+      setM('mouthStretchLeft', m15.str); setM('mouthStretchRight', m15.str);
+      setM('mouthSmileLeft', m15.sm); setM('mouthSmileRight', m15.sm);
+      setM('mouthClose', m15.cl); setM('mouthPressLeft', m15.pr); setM('mouthPressRight', m15.pr);
+      setM('mouthRollLower', m15.rl); setM('mouthRollUpper', m15.ru);
+      setM('mouthLowerDownLeft', m15.ld); setM('mouthLowerDownRight', m15.ld);
+      setM('mouthUpperUpLeft', m15.uu); setM('mouthUpperUpRight', m15.uu);
+      setM('mouthShrugLower', m15.shl); setM('mouthShrugUpper', m15.shu);
+      setM('jawForward', m15.jf);
+      setM('browInnerUp', m15.br);
+    } else if (vis && this.morphs && (this.morphs.jawOpen || this.morphs.mouthFunnel)) {
       const sp = clamp((vis.rms - 0.015) * 4.5, 0, 1);
       const sum = vis.lo + vis.mid + vis.hi + 1e-4;
       const rLo = vis.lo / sum, rMid = vis.mid / sum, rHi = vis.hi / sum;
       // Map live speech formants to ARKit mouth visemes:
       // AA/AH (open vowel), OO/OH (round low formant), EE/IH (wide mid formant), S/F/V/T (high fricative)
-      const tOpen  = clamp(sp * (0.35 + 0.95 * rLo + 0.55 * rMid - 0.45 * rHi), 0, 0.85);
-      const tRound = clamp(sp * Math.max(0, (rLo - 0.36) * 2.2) * (1 - rHi * 1.4), 0, 0.72);
-      const tWide  = clamp(sp * Math.max(0, (rMid - 0.28) * 2.1), 0, 0.58);
-      const tFric  = clamp(sp * Math.max(0, (rHi - 0.24) * 2.4), 0, 0.65);
+      // #836 (owner) all shapes ~25 % softer (VK); S / F: teeth nearly together, lips a little wide, hardly any roll;
+      // M (vis.nasal, a hum through the nose): lips closed and lightly pressed, jaw shut.
+      const VK = 0.72, nas = clamp(vis.nasal || 0, 0, 1), opn = 1 - nas;
+      const tOpen  = clamp(sp * (0.35 + 0.95 * rLo + 0.55 * rMid - 0.45 * rHi), 0, 0.85) * opn * (1 - 0.6 * clamp((rHi - 0.24) * 3, 0, 1));
+      const tRound = clamp(sp * Math.max(0, (rLo - 0.36) * 2.2) * (1 - rHi * 1.4), 0, 0.72) * opn;
+      const tWide  = clamp(sp * Math.max(0, (rMid - 0.28) * 2.1), 0, 0.58) * opn;
+      const tFric  = clamp(sp * Math.max(0, (rHi - 0.24) * 2.4), 0, 0.65) * opn;
       const tBrow  = clamp((sp - 0.45) * 0.65, 0, 0.35);
+      const tNas   = clamp(nas * Math.min(1, sp * 3 + 0.3), 0, 1);
       const vv = this.visV;
       const sm = (cur, tgt) => cur + (tgt - cur) * Math.min(1, dt * (tgt > cur ? 28 : 13));
       vv.open = sm(vv.open, tOpen); vv.round = sm(vv.round, tRound);
-      vv.wide = sm(vv.wide, tWide); vv.fric = sm(vv.fric, tFric); vv.brow = sm(vv.brow, tBrow);
-      setM('jawOpen', vv.open * 0.78);
-      setM('mouthOpen', vv.open * 0.80);
-      setM('mouthFunnel', vv.round * 0.65);
-      setM('mouthPucker', vv.round * 0.55);
-      setM('mouthStretchLeft', vv.wide * 0.55);
-      setM('mouthStretchRight', vv.wide * 0.55);
-      setM('mouthSmileLeft', vv.wide * 0.28);
-      setM('mouthSmileRight', vv.wide * 0.28);
-      setM('mouthClose', vv.fric * 0.38);
-      setM('mouthRollLower', vv.fric * 0.45);
-      setM('mouthPressLeft', vv.fric * 0.28);
-      setM('mouthPressRight', vv.fric * 0.28);
+      vv.wide = sm(vv.wide, tWide); vv.fric = sm(vv.fric, tFric); vv.brow = sm(vv.brow, tBrow); vv.nas = sm(vv.nas || 0, tNas);
+      setM('jawOpen', vv.open * 0.78 * VK);
+      setM('mouthOpen', vv.open * 0.80 * VK);
+      setM('mouthFunnel', vv.round * 0.65 * VK);
+      setM('mouthPucker', vv.round * 0.55 * VK);
+      setM('mouthStretchLeft', (vv.wide * 0.55 + vv.fric * 0.22) * VK);
+      setM('mouthStretchRight', (vv.wide * 0.55 + vv.fric * 0.22) * VK);
+      setM('mouthSmileLeft', vv.wide * 0.28 * VK);
+      setM('mouthSmileRight', vv.wide * 0.28 * VK);
+      setM('mouthClose', (vv.fric * 0.15 + vv.nas * 0.2) * VK);
+      setM('mouthRollLower', (vv.fric * 0.08 + vv.nas * 0.08) * VK);
+      setM('mouthPressLeft', (vv.fric * 0.08 + vv.nas * 0.4) * VK);
+      setM('mouthPressRight', (vv.fric * 0.08 + vv.nas * 0.4) * VK);
       setM('browInnerUp', vv.brow);
     } else {
       for (const [o, k] of this.mouth) o.morphTargetInfluences[k] = this.mouthV * 0.8;
@@ -321,8 +548,18 @@ export class Avatar {
         this.blinkT -= dt;
         if (this.blinkT <= 0) this.blinkPhase = 0;
       }
-      setM('eyeBlinkLeft', blinkV);
+      // #815 wink (left controller Y): left eye closes softly, left mouth corner lifts and lingers
+      let wv = 0, sv = 0;
+      if (this.winkT >= 0) {
+        const t = (this.winkT += dt);
+        wv = t < 0.09 ? t / 0.09 : t < 0.32 ? 1 : t < 0.52 ? 1 - (t - 0.32) / 0.2 : 0;
+        sv = t < 0.15 ? t / 0.15 : t < 0.75 ? 1 : t < 1.15 ? 1 - (t - 0.75) / 0.4 : 0;
+        if (t >= 1.15) this.winkT = -1;
+      }
+      setM('eyeBlinkLeft', Math.max(blinkV, wv * 0.92));
       setM('eyeBlinkRight', blinkV);
+      // #825 (owner) the left mouth corner opens and closes with the wink itself, to 0.675 (was a 0.32 lift that lingered)
+      if (wv > 0 || this._smW) { setM('mouthSmileLeft', (vis ? this.visV.wide * 0.28 * 0.72 : 0) + wv * 0.675); setM('cheekSquintLeft', wv * (this.ownExtents ? 1 : 0.6)); setM('noseSneerLeft', wv * (this.ownExtents ? 0.4 : 0.15)); this._smW = wv > 0; }   // #902 cheek and nose join the wink
     }
   }
   fingers(side, i, h) {
@@ -409,12 +646,13 @@ export function demoPose(rig, gear, t) {
 // The DJ CAM: renders the stage (with the avatar) from the active GoPro angle into a 16:9 texture
 export const CAM_PRESETS = {
   // #530 gemini_argon_: FRONT and FADERS removed; only the two movable GoPro angles remain here
-  gopro: { label: 'GOPRO', fov: 46 }, gopro2: { label: 'GOPRO2', fov: 62 },
+  gopro: { label: 'GOPRO', fov: 46 }, gopro2: { label: 'GOPRO2', fov: 62 }, cabin: { label: 'DIRRODJ CAM', fov: 46 },   // #908 the whole cabin from the front
 };
 export class DjCam {
   constructor(renderer, rig) {
     this.renderer = renderer; this.rig = rig;
-    this.cam = new THREE.PerspectiveCamera(46, 16 / 9, 0.05, 40); this.cam.layers.enable(AV_LAYER); rig.add(this.cam);
+    this.cam = new THREE.PerspectiveCamera(46, 16 / 9, 0.008, 40); this.cam.layers.enable(AV_LAYER); rig.add(this.cam);   // #939 8 mm near plane (was 5 cm) for macro close-ups
+    this.cam.layers.enable(1);   // #934 DOME 3D in the headset puts the dome's left eye on layer 1 (skybox.setStereo): the GoPro screens / GOPRO 2 rec / CYCLOWALL cam show it (same as #933 for the PREVIEW)
     const half = renderer.extensions.has('EXT_color_buffer_float') || renderer.extensions.has('EXT_color_buffer_half_float');
     this.rt = new THREE.WebGLRenderTarget(1024, 576, { type: half ? THREE.HalfFloatType : THREE.UnsignedByteType, samples: 4 });
     this.rt.texture.name = 'djcam';
@@ -428,21 +666,37 @@ export class DjCam {
     const now = performance.now(), k = this.zT ? Math.min(1, (now - this.zT) / 2000) : 1; this.zT = now;
     this.zs = this.zs == null ? dj.z : this.zs + (dj.z - this.zs) * k;
     const m = gear.mixer, top = gear.top, z = this.zs;
-    const P = {
+    let P = {
       gopro: [[m.x, top + 0.3, m.z - 0.55], [m.x, top + 0.36, z]],
       gopro2: [[m.x, top + 1.4, m.z], [m.x, top, m.z]],
     }[this.preset] || [[m.x, top + 0.3, m.z - 0.55], [m.x, top + 0.36, z]];
+    if (this.preset === 'cabin') {   // #908 DIRRODJ CAM: the whole cabin from the audience side, framed to hold the holoscroller (3.4 m), the DJ, the dude and the decks
+      const f = this.fit || {}, sy = f.y != null ? f.y : 1.15, sz = m.z - (f.out != null ? f.out : 0.5), hw = Math.max(1.85, (f.w || 3.4) / 2 + 0.15);
+      const lo = Math.min(0.25, sy - 0.3), hi = Math.max(2.05, sy + 0.35), cy = (lo + hi) / 2, cx = m.x + (f.dx || -0.12);
+      const asp = this.cam.aspect || 16 / 9, tv = Math.tan(23 * Math.PI / 180), dW = hw / (tv * asp), dH = (hi - lo) / 2 / tv - 1.1;
+      const d = Math.max(dW, dH, 1.6);
+      P[0] = [cx, cy + 0.05, sz - d]; P[1] = [cx, cy - 0.02, m.z];
+      { const t = performance.now() / 1000, n = (a, b, c) => Math.sin(t * a + c) * 0.6 + Math.sin(t * b + c * 1.7) * 0.4;   // #912 operator on a shoulder rig: slow sway, never still
+        P[0][0] += 0.012 * n(0.31, 0.73, 1.1); P[0][1] += 0.008 * n(0.43, 0.91, 2.3); P[0][2] += 0.006 * n(0.27, 0.62, 3.7);
+        P[1][0] += 0.010 * n(0.37, 0.83, 4.1); P[1][1] += 0.007 * n(0.29, 0.77, 5.3); }
+    }
     this.cam.position.set(P[0][0], P[0][1], P[0][2]);
     this.cam.updateMatrixWorld();
+    this.aimRig = (this.aimRig || new THREE.Vector3()).set(...P[1]);   // #918 rig-local aim point (the cabin push blends from it)
     this.cam.lookAt(this.rig.localToWorld(new THREE.Vector3(...P[1])));
+    if (this.preset === 'cabin') { const t = performance.now() / 1000; this.cam.rotateZ(0.0035 * Math.sin(t * 0.41 + 0.7) + 0.002 * Math.sin(t * 1.13)); }   // #912 a little roll
     const fov = (CAM_PRESETS[this.preset] || CAM_PRESETS.gopro).fov; if (this.cam.fov !== fov) { this.cam.fov = fov; this.cam.updateProjectionMatrix(); }
   }
-  // every: render one frame in `every` (90 Hz headset / 3 = 30 fps). prep() hides what the cam mustn't see and returns
-  // an undo function.
-  render(scene, dt, every, prep) {
+  // every: render one frame in `every` (90 Hz headset / 3 = 30 fps); when minMs > 0 (#940 GOPRO 2 24 fps rec),
+  // gate by elapsed time instead of frame count so 36-50 Hz ASW dips don't divide the recording down to 12 fps.
+  render(scene, dt, every, prep, minMs = 0) {
     this.t += dt;
-    if (++this.n % every) return false;
-    const r = this.renderer, t0 = performance.now();
+    const t0 = performance.now();
+    if (minMs > 0) {
+      if (t0 - this.lastMs < minMs) return false;
+    } else if (++this.n % every) return false;
+    this.lastMs = t0;
+    const r = this.renderer;
     const prevRT = r.getRenderTarget(), prevXR = r.xr.enabled, prevSh = r.shadowMap.autoUpdate;
     const undo = prep ? prep() : null;
     try {

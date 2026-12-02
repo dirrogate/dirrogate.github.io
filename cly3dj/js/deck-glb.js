@@ -10,6 +10,30 @@ import { mergeStatic } from './merge.js';
 
 export const GLB_CREDIT = '"MK2 1210 Turntable - Old" by GRIP420 (sketchfab.com/GRIP420), CC-BY-4.0, modified';
 
+// Geometric Specular Anti-Aliasing (Tokuyoshi-Kaplanyan): softens 1px specular/silhouette jaggies on sharp edges
+// against bright panoramic domes at near-zero GPU cost, chaining cleanly with existing onBeforeCompile hooks.
+const DEFAULT_OBC = THREE.Material.prototype.onBeforeCompile;
+export function applyGSAA(m, strength = 2.0, cap = 0.18) {
+  if (!m || (!m.isMeshStandardMaterial && !m.isMeshPhysicalMaterial) || m.userData.vireGsaa) return m;
+  const prev = m.onBeforeCompile === DEFAULT_OBC ? null : m.onBeforeCompile;
+  const prevKey = m.customProgramCacheKey ? m.customProgramCacheKey.bind(m) : null;
+  const tag = `gsaa_${strength.toFixed(2)}_${cap.toFixed(2)}`;
+  m.onBeforeCompile = (sh, r) => {
+    if (prev) prev(sh, r);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', `
+#ifndef FLAT_SHADED
+{ vec3 _vDNx = dFdx(vNormal), _vDNy = dFdy(vNormal);
+  float _vSV = max(dot(_vDNx, _vDNx), dot(_vDNy, _vDNy));
+  roughnessFactor = sqrt(clamp(roughnessFactor * roughnessFactor + min(${strength.toFixed(2)} * _vSV, ${cap.toFixed(2)}), 0.0, 1.0)); }
+#endif
+#include <normal_fragment_begin>`);
+  };
+  m.customProgramCacheKey = () => (prevKey ? prevKey() + '|' : '') + tag;
+  m.userData.vireGsaa = true;
+  m.needsUpdate = true;
+  return m;
+}
+
 const S = 0.453 / 64;                       // model width 64 units -> 453 mm
 const PLATTER = { x: -6.494, z: 0.053 };     // model units
 const OFF = new THREE.Vector3(DECK.spindle.x - PLATTER.x * S, -0.018, DECK.spindle.z - PLATTER.z * S);
@@ -67,6 +91,7 @@ export async function loadDeckTemplate(url) {
     // tonearm, 45 adapter holder, buttons, feet trims: satin brushed steel instead of mirror chrome
     if (m.name === 'metal_mat') { if (!template_satin) template_satin = satinSteel({ repeat: 3 }); o.material = template_satin; }
     if (m.name === 'metal_mat1') { m.metalness = 0.9; m.roughness = 0.4; }
+    applyGSAA(o.material);
   });
   await applyBakedAO(root);
   // Slipmat (CLAUDE.md #65): planar UVs across the mat's own disc so a square slipmat image maps straight on
@@ -253,7 +278,7 @@ function legendMat(text, aspect, withLed) {
   if (withLed) { x.textAlign = 'left'; x.fillText(text, W * 0.1, H * 0.54); }
   else { x.textAlign = 'center'; while (x.measureText(text).width > W * 0.8) { fs -= 2; x.font = `600 ${fs}px system-ui, Arial, sans-serif`; } x.fillText(text, W / 2, H / 2); }
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
-  const m = new THREE.MeshStandardMaterial({ map: t, transparent: true, depthWrite: false, roughness: 0.6, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+  const m = new THREE.MeshStandardMaterial({ map: t, transparent: true, depthWrite: false, roughness: 0.6, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1, blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor });
   legendCache.set(key, m); return m;
 }
 
@@ -383,7 +408,7 @@ export function makeGlbDeck(name) {
     const bulb = new THREE.Mesh(new THREE.CircleGeometry(0.0019, 20), new THREE.MeshStandardMaterial({ color: 0x1a2640, emissive: 0x3d7bff, toneMapped: false, emissiveIntensity: 0, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
     bulb.position.set(axis.x + toPlatter.x * (reach - 0.0002), lensY, axis.z + toPlatter.z * (reach - 0.0002));
     bulb.lookAt(bulb.position.clone().add(toPlatter)); grp.add(bulb);
-    const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: 0x5aa0ff, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, opacity: 0 }));
+    const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: 0x5aa0ff, blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor, transparent: true, depthWrite: false, opacity: 0 }));
     glow.visible = false; glow.raycast = () => {}; grp.add(glow);   // no halo sprite: it read as a bulge
     // low, grazing beam aimed past the record centre, so it washes across the vinyl rather than the cartridge
     const spot = new THREE.SpotLight(0x2f6bff, 0, 0.8, 0.5, 0.9, 0.4);
@@ -419,25 +444,26 @@ export function makeGlbDeck(name) {
       Object.assign(sh.uniforms, uni);
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vStWP; varying vec3 vStWN;')
         .replace('#include <project_vertex>', '#include <project_vertex>\nvStWP = (modelMatrix * vec4(transformed, 1.0)).xyz; vStWN = normalize(mat3(modelMatrix) * objectNormal);');
-      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vStWP; varying vec3 vStWN; uniform float uBlur; uniform vec4 uStrobe; uniform vec3 uLampPos; uniform vec3 uLampCol;')
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vStWP; varying vec3 vStWN; uniform float uBlur; uniform vec4 uStrobe; uniform vec3 uLampPos; uniform vec3 uLampCol;\nfloat stOffAt(float v) { float fv = fract(v); return fv < 0.29 ? uStrobe.x : fv < 0.56 ? uStrobe.y : fv < 0.745 ? uStrobe.z : uStrobe.w; }')
         .replace('#include <map_fragment>', `
           vec3 strobeAlbedo = vec3(0.0);
           #ifdef USE_MAP
-            vec4 sampledDiffuseColor = vec4(0.0);
-            for (int i = 0; i < 12; i++) { float t = (float(i) + 0.5) / 12.0 - 0.5; sampledDiffuseColor += texture2D(map, vMapUv + vec2(t * uBlur, 0.0)); }
-            sampledDiffuseColor /= 12.0;
+            // #830 crisp dots everywhere (owner: Vinyl Reality's smooth dots vs our smeared platter): the whole rim shows
+            // the strobe-held sample, so each row stands still at its calibrated speed and drifts smoothly either side
+            vec4 sampledDiffuseColor = texture2D(map, vMapUv + vec2(stOffAt(vMapUv.y), 0.0));
             diffuseColor *= sampledDiffuseColor;
-            float fv = fract(vMapUv.y);
-            float stOff = fv < 0.29 ? uStrobe.x : fv < 0.56 ? uStrobe.y : fv < 0.745 ? uStrobe.z : uStrobe.w;
-            strobeAlbedo = texture2D(map, vMapUv + vec2(stOff, 0.0)).rgb;
+            strobeAlbedo = sampledDiffuseColor.rgb;
           #endif`)
+        .replace('#include <emissivemap_fragment>', THREE.ShaderChunk.emissivemap_fragment.replace('texture2D( emissiveMap, vEmissiveMapUv )', 'texture2D( emissiveMap, vEmissiveMapUv + vec2(stOffAt(vEmissiveMapUv.y), 0.0) )'))   // #830b the model's own painted dots (emissive map) move with them too: they were the ghost layer
+        .replace('#include <normal_fragment_maps>', THREE.ShaderChunk.normal_fragment_maps.replace('texture2D( normalMap, vNormalMapUv )', 'texture2D( normalMap, vNormalMapUv + vec2(stOffAt(vNormalMapUv.y), 0.0) )'))   // #830 the stud bumps move with the dots
         .replace('#include <opaque_fragment>', `
           { vec3 L = uLampPos - vStWP; float d = length(L);
             float att = smoothstep(0.075, 0.03, d) / (1.0 + d * d / 0.0006);
             outgoingLight += uLampCol * strobeAlbedo * max(dot(normalize(vStWN), L / d), 0.0) * att; }
           #include <opaque_fragment>`);
     };
-    mat.customProgramCacheKey = () => 'vire-platter-dots';
+    mat.customProgramCacheKey = () => 'vire-platter-dots-830b';
+    applyGSAA(mat, 1.5, 0.14);
     mesh.material = mat;
     // red lens: the dial's dark window facing the platter
     const win = g.getObjectByName('polySurface15_phongE7_0');

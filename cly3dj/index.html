@@ -99,6 +99,7 @@
         <div id="persistStatus" class="note"></div>
         <div class="imp"><button class="small" id="bPersist">Keep songs on this headset</button></div>
         <div class="imp"><button class="small" id="bSetSave" title="All of this page's settings and keys (Twitch, Discogs) in a file in Downloads: your backup if the browser ever clears this site">Save settings file</button><button class="small" id="bSetLoad" title="Put a saved settings file back (the page reloads)">Load settings file…</button><input type="file" id="fSetLoad" accept=".json,application/json" hidden></div>
+        <div class="imp"><button class="small" id="bMovesLoad" title="Put a dirrovjdude_moves_….json file (saved with SAVE MOVES) back on this headset: its moves replace DirroVJdude's set">Load DirroVJdude moves…</button><input type="file" id="fMovesLoad" accept=".json,application/json" hidden><button class="small" id="bPlLoad" title="Put a dirrovjdude_playlist_….json file (FILE → DOWNLOADS on the DUDE PLAYLIST page) back on this headset: DirroVJdude follows it">Load DirroVJdude playlist…</button><input type="file" id="fPlLoad" accept=".json,application/json" hidden></div>
         <div class="imp" id="recDirRow" hidden><button class="small" id="bRecDir" title="REC MASTER (.wav) and VIDREC (.mkv) takes are copied here when they end (the takes are recorded in the browser first, crash-safe)">Recordings folder…</button><button class="small" id="bRecPend" hidden>Copy waiting takes</button><span id="recDirSt" class="note" style="margin:0 0 0 6px"></span></div>
         <div class="note">Settings, keys and songs are kept per address: cabin.dirrodj.club and localhost:8100 are separate stores, as are other browsers and profiles.</div>
       </div>
@@ -161,6 +162,9 @@
       <label>Twitch channel (chat)
         <input type="text" id="sTwitchChan" autocomplete="off" spellcheck="false" placeholder="dirrogate">
       </label>
+      <label>Twitch chat token
+        <input type="password" id="sTwitchTok" autocomplete="off" spellcheck="false" placeholder="oauth:…  (for replying in chat from VR)">
+      </label>
       <div class="note">Kept on this headset only and sent only to Twitch. Go live from the mixer tablet: TOOLS &gt; STREAM. The channel name is only used to read its chat (no login). The stream carries the master mix (and the MIC when it goes through the mixer), never the cue.</div>
     </section>
     <section class="settings">
@@ -168,6 +172,8 @@
       <label>Controllers look like
         <select id="sHands">
           <option value="3dhands">3D hands (index fingertip = the blue ball)</option>
+          <option value="ghostglove">Ghost Glove (tattered fingerless glove + Quest ghost hand)</option>
+          <option value="holohand">HoloHand (see-through Quest ghost hand, no glove)</option>
           <option value="glove">Robot glove (same as 3D hands)</option>
           <option value="controller">Controllers</option>
         </select>
@@ -206,12 +212,13 @@
       <label id="rowSkyTurn">Pano turn <span style="display:flex;gap:10px;align-items:center"><input type="range" id="sSkyTurn" min="0" max="359" step="1" style="flex:1"><span id="skyTurnVal"></span></span></label>
       <label id="rowSkyType">Pano type
         <select id="sSkyType">
-          <option value="auto">Auto (2:1 mono, 1:1 over-under, 4:1 side-by-side)</option>
+          <option value="auto">Auto (2:1 mono, 1:1 over-under, 4:1 side-by-side; 'eac' in the name = EAC)</option>
           <option value="mono">Mono</option>
           <option value="ou">Stereo over-under, left eye on top</option>
           <option value="ou-swap">Stereo over-under, right eye on top</option>
           <option value="sbs">Stereo side-by-side, left eye first</option>
           <option value="sbs-swap">Stereo side-by-side, right eye first</option>
+          <option value="eac">EAC: YouTube 3×2 equi-angular cubemap</option>
         </select>
       </label>
       <label id="rowSkyKey">Key light from the image
@@ -221,7 +228,7 @@
         </select>
       </label>
       <div class="note" id="skyInfo"></div>
-      <input type="file" id="fEnv" accept="image/*" hidden>
+      <input type="file" id="fEnv" accept="image/*,application/octet-stream" hidden>
       <label>Shadows
         <select id="sShadows">
           <option value="blob">Blob shadows (cheap)</option>
@@ -235,10 +242,10 @@
       <h2>Visuals: CYCLOWALL, neon &amp; media</h2>
       <label>CYCLOWALL videos <span><button class="small" id="bLedPick">Add videos…</button></span></label>
       <div class="note" id="ledList">They go into the VIDEO library (VISUALS > Video on the mixer). Nothing plays or joins a playlist by itself: CYCLOWALL NOW plays one, + CYCLOWALL builds the CYCLOWALL LIST.</div>
-      <input type="file" id="fLed" accept="video/*" multiple hidden>
-      <label>Picture &amp; video library <span><button class="small" id="bMediaAdd">Add pictures / videos…</button></span></label>
-      <div class="note" id="mediaAddInfo">From this Quest's own files (Downloads, Pictures, Movies). 360 pictures and videos (2:1) go to PANO, the rest to IMAGES / VIDEO, ready on the mixer's VISUALS page.</div>
-      <input type="file" id="fMedia" accept="image/*,video/*" multiple hidden>
+      <input type="file" id="fLed" accept="video/*,application/octet-stream" multiple hidden>
+      <label>Picture &amp; video library <span style="display:flex;gap:8px;align-items:center"><select id="sMediaAs" title="How to file what you pick"><option value="auto">Add as: auto</option><option value="pano">Add as: 360 PANO</option><option value="eac">Add as: 360 EAC (YouTube)</option></select><button class="small" id="bMediaAdd">Add pictures / videos…</button></span></label>
+      <div class="note" id="mediaAddInfo">From this Quest's own files (Downloads, Pictures, Movies). Auto: 360 pictures and videos (2:1, or 'eac' in the name) go to PANO, the rest to IMAGES / VIDEO, ready on the mixer's VISUALS page. 360 EAC also tags the name with _eac. Tip: pick through Files / Browse (not Recent or Photos) so the real file names come along.</div>
+      <input type="file" id="fMedia" accept="image/*,video/*,application/octet-stream" multiple hidden>
       <label>Neon wall glow
         <select id="sGlow">
           <option value="add">On: adds light (try this first in passthrough)</option>
