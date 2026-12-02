@@ -103,24 +103,24 @@ const renderer = new THREE.WebGLRenderer({ canvas: glCanvas, alpha: true, antial
 renderer.setPixelRatio(1);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.05;
+renderer.toneMappingExposure = 0.78;   // #946 prevent washing out CYBERDIRRO PLATE's baked scan textures
 renderer.setClearColor(0x000000, 0);
 
 const scene = new THREE.Scene();
 const pmrem = new THREE.PMREMGenerator(renderer);
 scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-scene.environmentIntensity = 0.85;
+scene.environmentIntensity = 0.26;
 pmrem.dispose();
 
 const camera = new THREE.PerspectiveCamera(42, W / H, 0.05, 20);
 camera.position.set(0, 0, 1.35);
 
-const hemi = new THREE.HemisphereLight(0xd8ecff, 0x201824, 0.8);
+const hemi = new THREE.HemisphereLight(0xc8dcf0, 0x16121a, 0.32);
 scene.add(hemi);
-const keyLight = new THREE.DirectionalLight(0xfff1dc, 1.2);
+const keyLight = new THREE.DirectionalLight(0xfff0d8, 0.42);
 keyLight.position.set(0.6, 1.1, 1.4);
 scene.add(keyLight);
-const rimLight = new THREE.DirectionalLight(0x38bdf8, 0.95);
+const rimLight = new THREE.DirectionalLight(0x38bdf8, 0.38);
 rimLight.position.set(-1.1, 0.5, -0.8);
 scene.add(rimLight);
 
@@ -174,9 +174,8 @@ function stepVisorHud(dt) {
   if (hudAcc < 0.05) return;
   const stepDt = hudAcc; hudAcc = 0;
   const g = hudCtx, cw = 256, ch = 64;
+  // #946 transparent canvas (no dark black fill) so the glossy tinted glass of vr_glasses.glb shows cleanly behind the phosphor text
   g.clearRect(0, 0, cw, ch);
-  g.fillStyle = 'rgba(2, 16, 8, 0.86)';
-  g.fillRect(0, 0, cw, ch);
 
   const label = (S.title || 'CYBERDIRRO · LIVE VLOG').trim().toUpperCase();
   g.save();
@@ -187,7 +186,7 @@ function stepVisorHud(dt) {
   g.font = '700 22px "Courier New", Consolas, monospace';
   const full = label + '   •   ';
   const fw = Math.max(40, g.measureText(full).width);
-  hudScroll = (hudScroll + stepDt * 38) % fw;
+  hudScroll = (hudScroll + stepDt * 43) % fw;   // #946 ~12% faster phosphor scroll
   g.textAlign = 'left';
   for (let x = -hudScroll; x < cw + fw; x += fw) g.fillText(full, x, 24);
 
@@ -472,10 +471,24 @@ function setStatus(txt, kind = 'ok') {
   statusDot.className = 'dot' + (kind === 'rec' ? ' rec' : kind === 'warn' ? ' warn' : '');
 }
 
-function setMorph(name, val) {
+// #946 Boosted ARKit mouth/expression gains + Left<->Right mirror swap for selfie view
+const MORPH_GAIN = {
+  jawopen: 1.95, mouthfunnel: 1.55, mouthpucker: 1.45,
+  mouthlowerdownleft: 1.55, mouthlowerdownright: 1.55,
+  mouthupperupleft: 1.55, mouthupperupright: 1.55,
+  mouthsmileleft: 1.35, mouthsmileright: 1.35,
+  mouthstretchleft: 1.45, mouthstretchright: 1.45,
+  browinnerup: 1.35, eyeblinkleft: 1.15, eyeblinkright: 1.15,
+};
+function mirrorMorphName(name) {
+  if (name.endsWith('Left')) return name.slice(0, -4) + 'Right';
+  if (name.endsWith('Right')) return name.slice(0, -5) + 'Left';
+  return name;
+}
+function setMorph(name, val, alpha = 0.6) {
   const key = name.toLowerCase();
   const prev = smoothMorphs[key] || 0;
-  const v = prev + (val - prev) * 0.45;
+  const v = THREE.MathUtils.clamp(prev + (val - prev) * alpha, 0, 1);
   smoothMorphs[key] = v;
   for (const mt of morphTargets) {
     const idx = mt.dict[key];
@@ -517,7 +530,20 @@ function stepTracking(now, dt) {
           smoothScale += (THREE.MathUtils.clamp(eyeDist * 5.2, 0.55, 2.1) - smoothScale) * Math.min(1, dt * 10);
         }
         if (res.faceBlendshapes && res.faceBlendshapes.length > 0) {
-          for (const cat of res.faceBlendshapes[0].categories) setMorph(cat.categoryName, cat.score);
+          const cats = res.faceBlendshapes[0].categories;
+          let rawJaw = 0;
+          for (const cat of cats) { if (cat.categoryName === 'jawOpen') { rawJaw = cat.score; break; } }
+          for (const cat of cats) {
+            const mName = mirrorMorphName(cat.categoryName);
+            const lk = mName.toLowerCase();
+            let v = cat.score * (MORPH_GAIN[lk] || 1.1);
+            // Suppress mouthClose / mouthPress while jaw is opening so speech articulates clearly!
+            if ((lk === 'mouthclose' || lk === 'mouthpressleft' || lk === 'mouthpressright') && rawJaw > 0.08) {
+              v *= Math.max(0, 1 - rawJaw * 4.5);
+            }
+            if (lk === 'jawopen') v = Math.max(v, rms * 0.65);   // audio floor keeps fast syllables crisp
+            setMorph(mName, v, 0.62);
+          }
         }
       } else if (now - lastFaceMs > 600) { faceLocked = false; }
     } catch {}
