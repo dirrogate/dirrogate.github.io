@@ -208,7 +208,7 @@ function stepVisorHud(dt) {
 // ---- Load CYBERDIRRO PLATE + VR GLASSES ----
 const loader = new GLTFLoader();
 if (MeshoptDecoder) loader.setMeshoptDecoder(MeshoptDecoder);
-const avatarMats = [];
+const internalMeshes = [];   // #947 AvatarCorneas, AvatarEyes, AvatarTeeth, Breastplate_InnerBaffle (hidden whenever opacity < 100%)
 const morphTargets = [];
 
 async function loadModels() {
@@ -226,13 +226,7 @@ async function loadModels() {
     }
     if (o.isMesh) {
       o.frustumCulled = false;
-      const mats = Array.isArray(o.material) ? o.material : [o.material];
-      for (const m of mats) {
-        if (!m) continue;
-        m.userData._baseTrans = !!m.transparent;
-        m.userData._baseOp = m.opacity != null ? m.opacity : 1;
-        avatarMats.push(m);
-      }
+      if (/cornea|eye|teeth|baffle|tongue|mouth/i.test(o.name)) internalMeshes.push(o);
       if (o.morphTargetDictionary && o.morphTargetInfluences) {
         const lowerDict = {};
         for (const [k, idx] of Object.entries(o.morphTargetDictionary)) lowerDict[k.toLowerCase()] = idx;
@@ -318,13 +312,9 @@ function applyVisualSettings() {
 
   const showAv = op > 0.01;
   avatarPivot.visible = showAv;
-  for (const m of avatarMats) {
-    const eff = m.userData._baseOp * op;
-    m.transparent = op < 0.99 || m.userData._baseTrans;
-    m.opacity = eff;
-    m.depthWrite = op > 0.5;
-    m.needsUpdate = true;
-  }
+  // #947 Hide internal eyeballs, corneas, teeth & inner baffle whenever avatar opacity < 100%
+  const showInternal = S.opacity >= 100;
+  for (const m of internalMeshes) m.visible = showInternal;
   glassesPivot.visible = S.glasses || !showAv;
 
   // Rear cam placement
@@ -682,12 +672,31 @@ function loop(now) {
     outCtx.restore();
   }
 
-  // 2. 3D Overlay (Selfie = CYBERDIRRO + VR Glasses; Rear = Tabletop Gear + HoloScroller)
+  // 2. 3D Overlay (Selfie = CYBERDIRRO + VR Glasses via clean 2-pass dissolve so zero X-ray; Rear = Tabletop Gear + HoloScroller)
   if (facing === 'user') {
     stepVisorHud(dt);
     stepTracking(now, dt);
-    renderer.render(scene, camera);
-    outCtx.drawImage(glCanvas, 0, 0, W, H);
+    const avAlpha = S.opacity / 100;
+    const wantGlasses = S.glasses || avAlpha <= 0.01;
+    // Pass 1: Render CYBERDIRRO PLATE 100% solid opaque in 3D, then dissolve cleanly at avAlpha on 2D canvas (zero X-ray mouth sack / eyeballs!)
+    if (avAlpha > 0.01) {
+      avatarPivot.visible = true;
+      glassesPivot.visible = false;
+      renderer.render(scene, camera);
+      outCtx.save();
+      outCtx.globalAlpha = avAlpha;
+      outCtx.drawImage(glCanvas, 0, 0, W, H);
+      outCtx.restore();
+    }
+    // Pass 2: Render VR Glasses 100% opaque on top
+    if (wantGlasses) {
+      avatarPivot.visible = false;
+      glassesPivot.visible = true;
+      renderer.render(scene, camera);
+      outCtx.drawImage(glCanvas, 0, 0, W, H);
+    }
+    avatarPivot.visible = avAlpha > 0.01;
+    glassesPivot.visible = wantGlasses;
     if (!recording) setStatus(S.trackMode === 'manual' ? 'MANUAL + MIC' : faceLocked ? '6DOF LOCKED' : (mpReady ? 'SEARCHING FACE…' : 'MIC LIP-SYNC'), faceLocked || S.trackMode === 'manual' ? 'ok' : 'warn');
     else setStatus('REC ' + recElapsed(), 'rec');
   } else {

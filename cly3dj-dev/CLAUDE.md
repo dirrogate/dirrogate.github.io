@@ -3928,3 +3928,8 @@ Both BEAT 1 buttons are gone for good (owner: not coming back; deck B's slot is 
   - VR glasses visor HUD: removed the dark `rgba(2,16,8,0.86)` fill so `vr_glasses.glb`'s own glossy tinted glass shows behind the phosphor-green marquee (matching `eyewear.js`); bumped scroll speed ~12% (`38` → `43`).
   - Avatar lighting: lowered `toneMappingExposure` (`1.05` → `0.78`), `environmentIntensity` (`0.85` → `0.26`), `hemi` (`0.8` → `0.32`), `keyLight` (`1.2` → `0.42`), `rimLight` (`0.95` → `0.38`) so baked scan textures keep rich contrast.
 - Syntax + comment-scan checked. Zero core DirroDJ files touched.
+
+## Gemini_NEON_2026-12-02 #947 Clean 2-pass avatar dissolve (no X-ray eyeballs / mouth sack) on web/vlog/ (owner, 2 Dec)
+- Owner: at opacity < 100%, CYBERDIRRO PLATE's internal eyeballs, teeth and mouth sack showed through like an X-ray.
+- web/vlog/vlog.js: instead of setting `material.transparent = true` on 3D avatar meshes (which causes internal X-ray self-overlap), renders `avatarPivot` 100% opaque with full depth buffer and composites it onto `outCanvas` at `outCtx.globalAlpha = S.opacity / 100`, then renders `glassesPivot` at `1.0` on top. Also hides `AvatarCorneas`, `AvatarEyes`, `AvatarTeeth`, and `Breastplate_InnerBaffle` whenever `S.opacity < 100`. Confirmed mic RMS analyser taps raw mic before `pitchNode`.
+- Syntax + comment-scan checked. Zero core DirroDJ files touched.
