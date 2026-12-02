@@ -3986,3 +3986,8 @@ Both BEAT 1 buttons are gone for good (owner: not coming back; deck B's slot is 
 - web/vlog/decks.js: disabled `preservesPitch` and added `stepPhysics(dt)` motor-rate glide (`stopDeck(false)` ~0.45 s brake, `togglePower()` -> `stopDeck(true)` ~2.6 s authentic Technics power-off pitch wind-down locked to platter spin); stores ID3 `bpm` and `backImg`.
 - web/vlog/cinemafx.js: added 8-tap Radial DoF (Circle of Isolation bokeh blur toward edges), lowered highlight threshold (`0.34-0.54`), widened Pro-Mist/halation bloom radii (`9 px` / `24 px`) and boosted screen-blend so mist, halation, CA & DoF pop clearly over live phone camera video.
 - Syntax + comment-scan checked. Zero core DirroDJ files touched.
+
+## Gemini_NEON_2026-12-03 #957 Lock /vlog/ render loop & recordings to 24 fps cinema cadence (web/vlog/) (owner, 3 Dec)
+- Owner: lock all `/vlog/` recordings to 24 fps for cinema cadence (matching DirroDJ GOPRO 2 720p24) and lower M33 GPU/CPU load.
+- web/vlog/vlog.js: set `getUserMedia` `frameRate: { ideal: 24 }`, `outCanvas.captureStream(24)`, and gated `loop()` at `1000 / 24` ms (`41.67 ms`) so 60–120 Hz phone displays never waste GPU cycles rendering duplicate frames.
+- Syntax + comment-scan checked. Zero core DirroDJ files touched.

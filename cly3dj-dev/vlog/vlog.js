@@ -516,7 +516,7 @@ async function openCamera(mode) {
   facing = mode;
   if (videoStream) { videoStream.getTracks().forEach(t => t.stop()); videoStream = null; }
   videoStream = await navigator.mediaDevices.getUserMedia({
-    video: { facingMode: { ideal: mode }, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } },
+    video: { facingMode: { ideal: mode }, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 24 } },
     audio: false
   });
   camVideo.srcObject = videoStream;
@@ -884,7 +884,7 @@ function toggleRec() {
   try {
     if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
     const mime = pickMime();
-    const tracks = [...outCanvas.captureStream(30).getVideoTracks()];
+    const tracks = [...outCanvas.captureStream(24).getVideoTracks()];
     const aStream = recAudioDest ? recAudioDest.stream : micStream;
     if (aStream) tracks.push(...aStream.getAudioTracks());
     recChunks = [];
@@ -905,16 +905,19 @@ function toggleRec() {
     recording = true;
     btnRec.classList.add('recording');
     drawer.classList.remove('open');
-    toast(`● Recording ${W}×${H}`, 1500);
+    toast(`● Recording ${W}×${H} 24fps`, 1500);
   } catch (e) { toast('Recording error: ' + e.message, 4000); }
 }
 btnRec.onclick = toggleRec;
 
-// ---- Main Composite Render Loop ----
-let prevT = performance.now();
+// ---- Main Composite Render Loop (24 fps cinema cadence — matches DirroDJ GOPRO 2 & saves M33 GPU/CPU!) ----
+const FRAME_MS = 1000 / 24;   // 41.67 ms
+let prevT = performance.now(), lastDrawT = 0;
 function loop(now) {
   requestAnimationFrame(loop);
-  const dt = Math.min(0.05, (now - prevT) / 1000);
+  if (now - lastDrawT < FRAME_MS - 2.0) return;   // gate 60/120 Hz display down to crisp 24 fps
+  lastDrawT = now;
+  const dt = Math.min(0.08, (now - prevT) / 1000);
   prevT = now;
 
   // 1. Live camera video (cover-cropped to WxH, mirrored in selfie mode)
