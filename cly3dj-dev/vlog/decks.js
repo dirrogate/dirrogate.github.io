@@ -31,6 +31,10 @@ export class VlogDecks {
     this.buf = null;
     this.xfade = 0.5;          // 0 = A, 1 = B
     this.volume = 0.72;
+    this.powerOn = true;
+    this.motorRate = 0;        // live platter & audio speed (0..1) for authentic spin-up / wind-down
+    this.targetRate = 0;
+    this.coastTau = 0.18;
   }
 
   attachAudio(audioCtx, recDest) {
@@ -49,6 +53,9 @@ export class VlogDecks {
 
     for (const d of this.decks) {
       d.el = Object.assign(document.createElement('audio'), { loop: true, crossOrigin: 'anonymous', preload: 'auto' });
+      d.el.preservesPitch = false;
+      if ('mozPreservesPitch' in d.el) d.el.mozPreservesPitch = false;
+      if ('webkitPreservesPitch' in d.el) d.el.webkitPreservesPitch = false;
       d.src = audioCtx.createMediaElementSource(d.el);
       d.gain = audioCtx.createGain();
       d.src.connect(d.gain).connect(this.masterGain);
@@ -67,12 +74,49 @@ export class VlogDecks {
 
   playDeck(deckIdx = 0) {
     const d = this.decks[deckIdx];
-    if (!d || !d.track || !d.el) return false;
+    if (!d || !d.track || !d.el || !this.powerOn) return false;
     if (this.audioCtx && this.audioCtx.state === 'suspended') this.audioCtx.resume();
+    this.motorRate = Math.max(this.motorRate, 0.35);
+    this.targetRate = 1.0;
+    this.coastTau = 0.12;
+    d.el.playbackRate = this.motorRate;
     d.el.play().catch(() => {});
     d.playing = true;
     this.onUpdate();
     return true;
+  }
+
+  stopDeck(slowCoast = false) {
+    const d = this.decks[0];
+    this.targetRate = 0;
+    this.coastTau = slowCoast ? 1.10 : 0.16;   // slow Technics power-off coast (~2.6s) vs quick brake (~0.45s)
+    if (d) d.playing = false;
+    this.onUpdate();
+  }
+
+  togglePower() {
+    this.powerOn = !this.powerOn;
+    if (!this.powerOn && (this.decks[0].playing || this.motorRate > 0.05)) {
+      this.stopDeck(true);   // authentic power-off pitch wind-down!
+    }
+    this.onUpdate();
+    return this.powerOn;
+  }
+
+  stepPhysics(dt) {
+    const d = this.decks[0];
+    const k = 1 - Math.exp(-dt / Math.max(0.05, this.coastTau));
+    this.motorRate += (this.targetRate - this.motorRate) * k;
+    if (this.targetRate === 0 && this.motorRate < 0.085) {
+      this.motorRate = 0;
+      if (d && d.el && !d.el.paused) {
+        d.el.pause();
+        d.el.playbackRate = 1.0;
+      }
+    } else if (d && d.el && !d.el.paused) {
+      d.el.playbackRate = Math.max(0.08, Math.min(1.5, this.motorRate));
+    }
+    return this.motorRate;
   }
 
   readLevel() {
@@ -132,14 +176,17 @@ export class VlogDecks {
       let tag = {};
       try { tag = readID3(ab) || {}; } catch {}
       const pic = await loadImageFromBlob(tag.picture);
+      const backPic = await loadImageFromBlob(tag.back);
       const cleanName = file.name.replace(/_vlogvinyl\.mp3$/i, '').replace(/\.mp3$/i, '');
       this.tracks.push({
         name: file.name,
         title: (tag.title || cleanName).trim(),
         artist: (tag.artist || '').trim(),
+        bpm: Number(tag.bpm) || 0,
         url: URL.createObjectURL(file),
         artUrl: pic ? pic.url : null,
         img: pic ? pic.img : null,
+        backImg: backPic ? backPic.img : null,
       });
       if (dir) {
         try {
@@ -170,17 +217,15 @@ export class VlogDecks {
     return t;
   }
 
-  async togglePlay(deckIdx) {
+  async togglePlay(deckIdx = 0) {
     const d = this.decks[deckIdx];
     if (!d || !d.track || !d.el) return false;
-    if (this.audioCtx && this.audioCtx.state === 'suspended') await this.audioCtx.resume();
     if (d.playing) {
-      d.el.pause();
-      d.playing = false;
+      this.stopDeck(false);
     } else {
-      try { await d.el.play(); d.playing = true; } catch { d.playing = false; }
+      if (!this.powerOn) return false;
+      this.playDeck(deckIdx);
     }
-    this.onUpdate();
     return d.playing;
   }
 }

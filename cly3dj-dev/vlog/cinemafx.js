@@ -41,10 +41,10 @@ void main() {
   vec2 centered = vUv - 0.5;
   float r2 = dot(centered, centered);
 
-  // 1. Subtle radial corner chromatic aberration (DirroDJ cinematics.js)
+  // 1. Subtle radial corner chromatic aberration + Radial DoF (Circle of Isolation bokeh blur toward frame edges)
   vec3 base;
   if (uCa > 0.001) {
-    vec2 caOff = centered * r2 * uTexel * (4.2 * uCa * uStrength);
+    vec2 caOff = centered * r2 * uTexel * (6.5 * uCa * uStrength);
     base.r = texture2D(uTex, clamp(vUv + caOff, 0.0, 1.0)).r;
     base.g = texture2D(uTex, vUv).g;
     base.b = texture2D(uTex, clamp(vUv - caOff, 0.0, 1.0)).b;
@@ -52,26 +52,42 @@ void main() {
     base = texture2D(uTex, vUv).rgb;
   }
 
-  // 2. Fast 8-tap Black Pro-Mist + 35mm Halation bloom around bright club lights & visor glow
-  float thresh = mix(0.68, 0.44, uStrength);
-  vec2 r1 = uTexel * 4.5;
-  vec2 r2r = uTexel * 11.5;
+  float dofAmt = smoothstep(0.08, 0.56, r2) * uStrength;
+  if (dofAmt > 0.01) {
+    vec2 dr = uTexel * (10.0 * dofAmt);
+    vec3 blur = (
+      texture2D(uTex, clamp(vUv + vec2( dr.x,  0.0), 0.0, 1.0)).rgb +
+      texture2D(uTex, clamp(vUv + vec2(-dr.x,  0.0), 0.0, 1.0)).rgb +
+      texture2D(uTex, clamp(vUv + vec2( 0.0,  dr.y), 0.0, 1.0)).rgb +
+      texture2D(uTex, clamp(vUv + vec2( 0.0, -dr.y), 0.0, 1.0)).rgb +
+      texture2D(uTex, clamp(vUv + vec2( dr.x,  dr.y) * 0.72, 0.0, 1.0)).rgb +
+      texture2D(uTex, clamp(vUv + vec2(-dr.x,  dr.y) * 0.72, 0.0, 1.0)).rgb +
+      texture2D(uTex, clamp(vUv + vec2( dr.x, -dr.y) * 0.72, 0.0, 1.0)).rgb +
+      texture2D(uTex, clamp(vUv + vec2(-dr.x, -dr.y) * 0.72, 0.0, 1.0)).rgb
+    ) * 0.125;
+    base = mix(base, blur, clamp(dofAmt * 0.85, 0.0, 0.85));
+  }
+
+  // 2. Wide-radius Black Pro-Mist + 35mm Halation bloom (calibrated for live phone camera highlights!)
+  float thresh = mix(0.54, 0.34, uStrength);
+  vec2 r1 = uTexel * 9.0;
+  vec2 r2r = uTexel * 24.0;
   vec3 bloom =
     (sampleHi(vUv + vec2( r1.x, 0.0), thresh) +
      sampleHi(vUv + vec2(-r1.x, 0.0), thresh) +
      sampleHi(vUv + vec2(0.0,  r1.y), thresh) +
-     sampleHi(vUv + vec2(0.0, -r1.y), thresh)) * 0.15 +
+     sampleHi(vUv + vec2(0.0, -r1.y), thresh)) * 0.16 +
     (sampleHi(vUv + vec2( r2r.x,  r2r.y), thresh) +
      sampleHi(vUv + vec2(-r2r.x,  r2r.y), thresh) +
      sampleHi(vUv + vec2( r2r.x, -r2r.y), thresh) +
-     sampleHi(vUv + vec2(-r2r.x, -r2r.y), thresh)) * 0.10;
+     sampleHi(vUv + vec2(-r2r.x, -r2r.y), thresh)) * 0.12;
 
-  // Screen-blend highlight halation + soft Black Pro-Mist veil
-  vec3 halo = bloom * uHaloTint * (uHalo * uStrength * 1.45);
-  vec3 col = 1.0 - (1.0 - base) * (1.0 - clamp(halo, 0.0, 0.90));
+  // Screen-blend highlight halation + dreamy Black Pro-Mist atmospheric veil
+  vec3 halo = bloom * uHaloTint * (uHalo * uStrength * 2.15);
+  vec3 col = 1.0 - (1.0 - base) * (1.0 - clamp(halo, 0.0, 0.94));
   if (uVeil > 0.001) {
-    float vAmt = uVeil * uStrength;
-    col = mix(col, max(col * 0.96, bloom * 0.75 + 0.02), vAmt);
+    float vAmt = uVeil * uStrength * 1.45;
+    col = mix(col, max(col * 0.95, bloom * 0.95 + 0.03), clamp(vAmt, 0.0, 0.38));
   }
 
   // 3. Optional MIAMI cinema grade (exact DirroDJ cinematics.js formula: teal shadows + pink-magenta highlights)

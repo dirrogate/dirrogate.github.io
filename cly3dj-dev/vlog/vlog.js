@@ -91,6 +91,7 @@ const S = Object.assign({
   opacity: 100,
   trackMode: 'auto',
   glasses: true,
+  glassesLift: 0,       // 0 = on eyes, 1 = pushed up onto forehead/beanie to reveal eyes!
   scale: 1.0, offX: 0, offY: 0,
   fillLight: false,
   // Rear cam tabletop gear + holoscroller placement
@@ -192,7 +193,11 @@ function stepVisorHud(dt) {
   // #946 transparent canvas (no dark black fill) so the glossy tinted glass of vr_glasses.glb shows cleanly behind the phosphor text
   g.clearRect(0, 0, cw, ch);
 
-  const label = (S.title || 'CYBERDIRRO · LIVE VLOG').trim().toUpperCase();
+  const dA = vlogDecks.decks[0];
+  const playingNow = !!(dA && dA.track && (dA.playing || vlogDecks.motorRate > 0.12));
+  const label = playingNow
+    ? ('♪ ' + dA.track.title).trim().toUpperCase()
+    : (S.title || 'CYBERDIRRO · LIVE VLOG').trim().toUpperCase();
   g.save();
   g.fillStyle = 'rgba(72, 245, 122, 0.94)';
   g.shadowColor = 'rgba(32, 235, 92, 0.8)';
@@ -211,11 +216,19 @@ function stepVisorHud(dt) {
 
   g.fillStyle = 'rgba(60, 232, 110, 0.85)';
   g.shadowBlur = 3;
-  g.font = '700 15px "Courier New", Consolas, monospace';
-  const recStr = recording ? (Math.floor(hudT * 2) % 2 === 0 ? '● REC ' + recElapsed() : '  REC ' + recElapsed()) : 'CYBERDIRRO VLOG';
-  g.fillText(recStr, 8, 53);
-  g.textAlign = 'right';
-  g.fillText('33 1/3', cw - 8, 53);
+  g.font = '700 14px "Courier New", Consolas, monospace';
+  if (playingNow) {
+    const bpmTxt = dA.track.bpm ? `${Math.round(dA.track.bpm)} BPM` : '33 1/3';
+    const artTxt = (dA.track.artist || 'LIVE VINYL').toUpperCase().slice(0, 14);
+    g.fillText(`${bpmTxt} · ${artTxt}`, 8, 53);
+    g.textAlign = 'right';
+    g.fillText(recording ? (Math.floor(hudT * 2) % 2 === 0 ? '●REC' : ' REC') : 'PLAY', cw - 8, 53);
+  } else {
+    const recStr = recording ? (Math.floor(hudT * 2) % 2 === 0 ? '● REC ' + recElapsed() : '  REC ' + recElapsed()) : 'CYBERDIRRO VLOG';
+    g.fillText(recStr, 8, 53);
+    g.textAlign = 'right';
+    g.fillText('33 1/3', cw - 8, 53);
+  }
   g.restore();
   hudTex.needsUpdate = true;
 }
@@ -330,6 +343,11 @@ async function loadModels() {
   });
   vrGlassesRoot.position.set(0, 0.002, 0.021);
   glassesPivot.add(vrGlassesRoot);
+  // Generous invisible touch hitbox on the VR glasses so user can drag them up/down on their face!
+  const gHit = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.075, 0.08), new THREE.MeshBasicMaterial({ visible: false }));
+  gHit.position.set(0, 0.004, 0.025);
+  glassesPivot.add(gHit);
+  glassesHit = gHit;
   // Load real DirroDJ MK2 1210 turntable.glb asynchronously so selfie starts fast
   gearRig.load().then(() => {
     gearRig.setVolume(S.musicVol / 100);
@@ -392,6 +410,9 @@ function applyVisualSettings() {
   const showInternal = S.opacity >= 100;
   for (const m of internalMeshes) m.visible = showInternal;
   glassesPivot.visible = S.glasses || !showAv;
+  const lift = THREE.MathUtils.clamp(S.glassesLift || 0, 0, 1);
+  glassesPivot.position.set(0, lift * 0.088, lift * 0.016);
+  glassesPivot.rotation.set(-lift * 0.42, 0, 0);
 
   // Rear cam placement
   gearRig.root.position.set(S.gearX, S.gearY, 0);
@@ -660,6 +681,7 @@ const ndc = new THREE.Vector2();
 let pinchDist0 = 0, pinchScale0 = 1, dragX0 = 0, dragY0 = 0, tx0 = 0, ty0 = 0;
 let dragTargetObj = null;
 let faderDragging = false, faderStartY = 0, faderStartVol = 72;
+let glassesHit = null, glassesDragging = false, glassesStartY = 0, glassesStartLift = 0;
 let pendingTap = null, maxMovePx = 0, wasPinch = false;
 
 function targetFor(kind) {
@@ -684,10 +706,14 @@ function pickRearTarget(clientX, clientY) {
     faderStartVol = S.musicVol;
     return null;
   }
-  // 2. Check interactive tap zones on the turntable & standing album cover
+  // 2. Check interactive tap zones on the turntable (START/STOP, POWER, peeking vinyl, album cover, platter)
   pendingTap = null;
   if (S.rearGearOn && gearRig.root.visible) {
-    if (gearRig.peekHit && gearRig.peekHit.visible && gearRig.standGroup && gearRig.standGroup.visible && raycaster.intersectObject(gearRig.peekHit, false).length > 0) {
+    if (gearRig.startHit && raycaster.intersectObject(gearRig.startHit, false).length > 0) {
+      pendingTap = 'start';
+    } else if (gearRig.powerHit && raycaster.intersectObject(gearRig.powerHit, false).length > 0) {
+      pendingTap = 'power';
+    } else if (gearRig.peekHit && gearRig.peekHit.visible && gearRig.standGroup && gearRig.standGroup.visible && raycaster.intersectObject(gearRig.peekHit, false).length > 0) {
       pendingTap = 'peek';
     } else if (gearRig.coverHit && gearRig.standGroup && gearRig.standGroup.visible && raycaster.intersectObject(gearRig.coverHit, false).length > 0) {
       pendingTap = 'cover';
@@ -724,12 +750,25 @@ outCanvas.addEventListener('pointerdown', e => {
   if (drawer.classList.contains('open')) return;
   if (pointers.size === 0) {
     faderDragging = false;
+    glassesDragging = false;
     pendingTap = null;
     maxMovePx = 0;
     wasPinch = false;
-    dragTargetObj = (facing === 'user') ? targetFor('avatar') : pickRearTarget(e.clientX, e.clientY);
+    if (facing === 'user') {
+      setRayFromClient(e.clientX, e.clientY);
+      if (glassesHit && glassesPivot.visible && raycaster.intersectObject(glassesHit, false).length > 0) {
+        glassesDragging = true;
+        glassesStartY = e.clientY;
+        glassesStartLift = S.glassesLift || 0;
+        dragTargetObj = targetFor('avatar');   // still allows 2-finger pinch to scale avatar
+      } else {
+        dragTargetObj = targetFor('avatar');
+      }
+    } else {
+      dragTargetObj = pickRearTarget(e.clientX, e.clientY);
+    }
   }
-  if (!dragTargetObj && !faderDragging && !pendingTap) return;
+  if (!dragTargetObj && !faderDragging && !glassesDragging && !pendingTap) return;
   outCanvas.setPointerCapture(e.pointerId);
   pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (pointers.size === 1) {
@@ -738,6 +777,7 @@ outCanvas.addEventListener('pointerdown', e => {
   } else if (pointers.size === 2) {
     wasPinch = true;
     faderDragging = false;
+    glassesDragging = false;
     pendingTap = null;
     if (dragTargetObj) {
       const [a, b] = [...pointers.values()];
@@ -751,6 +791,12 @@ outCanvas.addEventListener('pointermove', e => {
   pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (pointers.size === 1) {
     maxMovePx = Math.max(maxMovePx, Math.hypot(e.clientX - dragX0, e.clientY - dragY0));
+    if (glassesDragging) {
+      // Drag finger UP to push VR glasses up onto forehead/beanie; DOWN to pull back over eyes
+      S.glassesLift = THREE.MathUtils.clamp(glassesStartLift + (glassesStartY - e.clientY) / 140, 0, 1);
+      applyVisualSettings();
+      return;
+    }
     if (faderDragging) {
       // Slide finger UP = louder, DOWN = quieter (full 0..100% travel across ~160 px)
       const deltaVol = ((faderStartY - e.clientY) / 160) * 100;
@@ -780,16 +826,28 @@ outCanvas.addEventListener('pointermove', e => {
 const endPtr = e => {
   if (!pointers.delete(e.pointerId)) return;
   if (pointers.size === 0) {
-    if (!wasPinch && !faderDragging && pendingTap && maxMovePx < 14) {
-      if (pendingTap === 'peek') launchSelectedVinylDrop();
-      else if (pendingTap === 'cover') {
+    if (!wasPinch && !faderDragging && !glassesDragging && pendingTap && maxMovePx < 14) {
+      if (pendingTap === 'start') {
+        if (!vlogDecks.powerOn) { toast('Power is OFF — tap power knob', 1800); }
+        else if (vlogDecks.decks[0].playing) { vlogDecks.stopDeck(false); toast('■ Deck STOP', 1200); }
+        else if (vlogDecks.decks[0].track && gearRig.deck && gearRig.deck.hasVinyl) { vlogDecks.playDeck(0); toast('▶ Deck START', 1200); }
+        else { launchSelectedVinylDrop(); }
+      } else if (pendingTap === 'power') {
+        const on = vlogDecks.togglePower();
+        gearRig.setPower(on);
+        toast(on ? '⚡ POWER ON' : '⏻ POWER OFF — winding down…', 1800);
+      } else if (pendingTap === 'peek') {
+        launchSelectedVinylDrop();
+      } else if (pendingTap === 'cover') {
         const isBack = gearRig.toggleCoverFlip();
         toast(isBack ? 'Back Cover' : 'Front Cover', 1100);
       } else if (pendingTap === 'platter') {
-        vlogDecks.togglePlay(0);
+        if (!vlogDecks.powerOn) toast('Power is OFF — tap power knob', 1600);
+        else vlogDecks.togglePlay(0);
       }
     }
     faderDragging = false;
+    glassesDragging = false;
     pendingTap = null;
     dragTargetObj = null;
     saveState();
@@ -869,7 +927,9 @@ function loop(now) {
     outCtx.restore();
   }
 
-  // 2. 3D Overlay (Selfie = CYBERDIRRO + VR Glasses via clean 2-pass dissolve so zero X-ray; Rear = Tabletop Gear + HoloScroller)
+  const motorRate = vlogDecks.stepPhysics(dt);
+
+  // 2. 3D Overlay (Selfie = CYBERDIRRO + VR Glasses via clean 2-pass dissolve so zero X-ray; Rear = Tabletop Gear + Additive Dirrogram HoloScroller)
   if (facing === 'user') {
     stepVisorHud(dt);
     stepTracking(now, dt);
@@ -899,12 +959,27 @@ function loop(now) {
   } else {
     readMicRms();
     const lvl = vlogDecks.readLevel();
-    if (S.rearGearOn) gearRig.step(dt, lvl);
+    if (S.rearGearOn) gearRig.step(dt, motorRate);
     if (S.rearHoloOn) holo.step(dt, Math.max(lvl, micRms * 0.7));
-    if (S.rearGearOn || S.rearHoloOn) {
+    // Pass 1: Opaque turntable + album cover + blob shadows (normal alpha)
+    if (S.rearGearOn) {
+      gearRig.root.visible = true;
+      holo.mesh.visible = false;
       renderer.render(scene, camera);
       outCtx.drawImage(glCanvas, 0, 0, W, H);
     }
+    // Pass 2: True optical ADDITIVE Dirrogram HoloScroller glow ('lighter') over live phone camera!
+    if (S.rearHoloOn) {
+      gearRig.root.visible = false;
+      holo.mesh.visible = true;
+      renderer.render(scene, camera);
+      outCtx.save();
+      outCtx.globalCompositeOperation = 'lighter';
+      outCtx.drawImage(glCanvas, 0, 0, W, H);
+      outCtx.restore();
+    }
+    gearRig.root.visible = S.rearGearOn;
+    holo.mesh.visible = S.rearHoloOn;
     if (!recording) setStatus('REAR CAM', 'ok');
     else setStatus('REC ' + recElapsed(), 'rec');
   }
@@ -1010,7 +1085,7 @@ btnFill.onclick = () => {
 btnSetup.onclick = () => drawer.classList.toggle('open');
 document.getElementById('btnCloseDrawer').onclick = () => drawer.classList.remove('open');
 document.getElementById('btnResetPose').onclick = () => {
-  S.scale = 1.0; S.offX = 0; S.offY = 0;
+  S.scale = 1.0; S.offX = 0; S.offY = 0; S.glassesLift = 0;
   S.gearX = 0; S.gearY = -0.22; S.gearScale = 1.05; S.gearTilt = 24;
   S.holoX = 0; S.holoY = 0.28; S.holoScale = 0.65;
   gearTiltSlider.value = '24';

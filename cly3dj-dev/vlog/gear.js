@@ -106,10 +106,18 @@ function makeFrontCoverTex(title = '', artist = '', img = null) {
   return tex;
 }
 
-function makeBackCoverTex(title = '', artist = '', img = null) {
+function makeBackCoverTex(title = '', artist = '', img = null, backImg = null) {
   const c = document.createElement('canvas');
   c.width = 512; c.height = 512;
   const g = c.getContext('2d');
+  if (backImg) {
+    const k = Math.max(512 / backImg.width, 512 / backImg.height);
+    g.drawImage(backImg, 256 - backImg.width * k / 2, 256 - backImg.height * k / 2, backImg.width * k, backImg.height * k);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 4;
+    return tex;
+  }
   // Matte dark vinyl jacket back with subtle tinted backdrop from cover art
   g.fillStyle = '#111319';
   g.fillRect(0, 0, 512, 512);
@@ -166,9 +174,12 @@ export class TabletopGear {
 
     // Interactive raycast targets
     this.faderHit = null;
+    this.startHit = null;
+    this.powerHit = null;
     this.coverHit = null;
     this.peekHit = null;
     this.platterHit = null;
+    this.powerOn = true;
 
     // Standing album cover & half-popped vinyl state
     this.standGroup = null;
@@ -247,6 +258,22 @@ export class TabletopGear {
       this.faderHit = faderHit;
     }
 
+    // Single-click touch hitboxes for START/STOP button and POWER ON/OFF knob!
+    if (u.start) {
+      const startHit = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.07, 0.075), new THREE.MeshBasicMaterial({ visible: false }));
+      startHit.position.copy(u.start.position);
+      startHit.position.y += 0.015;
+      g.add(startHit);
+      this.startHit = startHit;
+    }
+    if (u.powerKnob) {
+      const powerHit = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.042, 0.07, 16), new THREE.MeshBasicMaterial({ visible: false }));
+      powerHit.position.copy(u.powerKnob.position);
+      powerHit.position.y += 0.015;
+      g.add(powerHit);
+      this.powerHit = powerHit;
+    }
+
     const armYaw = u.arm && u.arm.userData && u.arm.userData.yaw;
     const armPitch = u.arm && u.arm.userData && u.arm.userData.pitch;
     const baseYaw = armYaw ? armYaw.rotation.y : 0;
@@ -311,7 +338,22 @@ export class TabletopGear {
     this.flyDisc = flyDisc;
 
     this.setVolume(this.volume);
+    this.setPower(true);
     this.ready = true;
+  }
+
+  setPower(on) {
+    this.powerOn = !!on;
+    if (!this.deck || !this.deck.u) return;
+    const u = this.deck.u;
+    if (u.powerKnob) u.powerKnob.rotation.y = this.powerOn ? 0.55 : 0;
+    if (u.strobe && u.strobe.lampPt) u.strobe.lampPt.intensity = this.powerOn ? 0.8 : 0;
+    if (u.strobe && u.strobe.lens && u.strobe.lens.material && u.strobe.lens.material.emissive) {
+      u.strobe.lens.material.emissiveIntensity = this.powerOn ? 2.5 : 0;
+    }
+    if (u.zeroLED && u.zeroLED.userData && typeof u.zeroLED.userData.set === 'function') {
+      u.zeroLED.userData.set((this.powerOn && this.volume > 0.05) ? 1 : 0);
+    }
   }
 
   setVolume(v) {
@@ -338,7 +380,7 @@ export class TabletopGear {
     this.frontMat.needsUpdate = true;
 
     if (this.backMat.map) this.backMat.map.dispose();
-    this.backMat.map = makeBackCoverTex(track.title, track.artist, track.img);
+    this.backMat.map = makeBackCoverTex(track.title, track.artist, track.img, track.backImg);
     this.backMat.needsUpdate = true;
 
     if (this.peekDiscMat.map) this.peekDiscMat.map.dispose();
@@ -400,7 +442,7 @@ export class TabletopGear {
     if (this.deck) this.deck.playing = !!playing;
   }
 
-  step(dt) {
+  step(dt, motorRate = null) {
     if (!this.ready) return;
 
     // Smooth front <-> back cover flip
@@ -439,7 +481,7 @@ export class TabletopGear {
         this.deck.discMat.needsUpdate = true;
         this.deck.disc.visible = true;
         this.deck.hasVinyl = true;
-        this.deck.playing = true;
+        this.deck.playing = this.powerOn;
         if (this.onDropLanded) {
           const cb = this.onDropLanded;
           this.onDropLanded = null;
@@ -448,14 +490,18 @@ export class TabletopGear {
       }
     }
 
-    // Platter spin & tonearm tracking
+    // Platter spin (locked to real deck motorRate for authentic wind-down!) & tonearm tracking
     const d = this.deck;
     if (d) {
-      const targetRate = (d.hasVinyl && d.playing) ? 1 : 0;
-      d.spinRate += (targetRate - d.spinRate) * Math.min(1, dt * 6);
+      if (motorRate !== null) {
+        d.spinRate = motorRate;
+      } else {
+        const targetRate = (d.hasVinyl && d.playing) ? 1 : 0;
+        d.spinRate += (targetRate - d.spinRate) * Math.min(1, dt * 6);
+      }
       if (d.platter) d.platter.rotation.y -= W33 * d.spinRate * dt;
 
-      const wantArm = (d.hasVinyl && d.playing) ? 1 : 0;
+      const wantArm = (d.hasVinyl && (d.playing || d.spinRate > 0.05)) ? 1 : 0;
       d.armT += (wantArm - d.armT) * Math.min(1, dt * 5);
       if (d.armYaw) d.armYaw.rotation.y = d.baseYaw - d.armT * 0.48;
       if (d.armPitch) d.armPitch.rotation.x = (d.armT > 0.1 && d.armT < 0.9) ? -0.10 : 0.01;
@@ -492,22 +538,25 @@ export class HoloScroller {
       fragmentShader: `uniform sampler2D uTex; uniform float uT, uOff, uRep, uKick; varying vec2 vUv;
 void main() {
   vec2 uv = vec2(vUv.x * uRep + uOff, vUv.y);
-  float dx = 0.0025 * uRep;
+  float dx = 0.0032 * uRep;
   float m  = texture2D(uTex, uv).r;
   float mr = texture2D(uTex, uv + vec2(dx, 0.0)).r;
   float mb = texture2D(uTex, uv - vec2(dx, 0.0)).r;
-  float scan  = 0.72 + 0.28 * sin(vUv.y * 90.0 - uT * 9.0);
-  float flick = 0.90 + 0.10 * sin(uT * 37.0) * sin(uT * 13.0);
+  // Wavy Dirrogram holographic scanlines + subtle organic hologram flicker
+  float wave  = sin(vUv.x * 18.0 - uT * 4.5) * 1.45;
+  float scan  = 0.56 + 0.44 * sin(vUv.y * 82.0 + wave - uT * 9.0);
+  float flick = 0.88 + 0.12 * sin(uT * 37.0) * sin(uT * 13.0);
   float edge  = smoothstep(0.0, 0.07, vUv.x) * smoothstep(1.0, 0.93, vUv.x);
-  vec3 c = vec3(0.25, 0.9, 1.0) * m
-         + vec3(1.0, 0.1, 0.6) * max(mr - m, 0.0) * 0.85
-         + vec3(0.2, 0.4, 1.0) * max(mb - m, 0.0) * 0.85;
-  c += vec3(0.05, 0.25, 0.4) * 0.16 * smoothstep(0.0, 0.5, 1.0 - abs(vUv.y - 0.5) * 2.0);
-  vec3 col = c * scan * flick * edge * (1.15 + 0.45 * uKick);
-  float a = clamp(max(max(col.r, col.g), col.b) * 1.15, 0.0, 0.96);
-  gl_FragColor = vec4(col, a);
+  vec3 c = vec3(0.26, 0.94, 1.0) * m
+         + vec3(1.0, 0.10, 0.62) * max(mr - m, 0.0) * 0.95
+         + vec3(0.18, 0.42, 1.0) * max(mb - m, 0.0) * 0.95;
+  // Faint glowing cyan holographic light sheet behind the letters
+  c += vec3(0.06, 0.34, 0.52) * 0.28 * smoothstep(0.0, 0.55, 1.0 - abs(vUv.y - 0.5) * 2.0);
+  vec3 col = c * scan * flick * edge * (1.25 + 0.45 * uKick);
+  gl_FragColor = vec4(col, 1.0);
 }`,
       transparent: true,
+      blending: THREE.AdditiveBlending,
       depthWrite: false,
       side: THREE.DoubleSide,
       toneMapped: false,
@@ -519,8 +568,8 @@ void main() {
     this.mesh.add(plane);
 
     const lm = new THREE.MeshBasicMaterial({
-      color: 0x39e6ff, transparent: true, opacity: 0.72,
-      depthWrite: false, toneMapped: false,
+      color: 0x39e6ff, transparent: true, opacity: 0.78,
+      blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false,
     });
     const line = new THREE.Mesh(new THREE.PlaneGeometry(this.W * 0.9, 0.008), lm);
     line.position.y = -this.H / 2 - 0.022;
