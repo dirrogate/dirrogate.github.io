@@ -3905,3 +3905,8 @@ Both BEAT 1 buttons are gone for good (owner: not coming back; deck B's slot is 
 
 ## Gemini_NEON_2026-12-02 Release sync: cly3dj-dev -> cly3dj (owner, 2 Dec)
 - Owner OK: synced all 55 changed/new production app files (index.html, dirrogram.html, sw.js v407, js/*, img/*, models/*, vjdude/moves_default.json; excluding backups/ and _test/) from cly3dj-dev/ to cly3dj/. Comment scan + node --check clean across all 11 edited JS files.
+
+## Gemini_NEON_2026-12-02 #943 Standalone CYBERDIRRO PLATE Mobile Vlogger (cabin.dirrodj.club/vlog/) (owner, 2 Dec)
+- Owner: private mobile vlogger page (`web/vlog/index.html`, `web/vlog/vlog.js`, deployed to `cly3dj-dev/vlog/` -> `cabin.dirrodj.club/vlog/`, `noindex, nofollow`). Zero edits to core DirroDJ files or `sw.js`.
+- Features: 9:16 vertical (`720x1280`) selfie camera + MediaPipe FaceLandmarker 6DOF head tracking & 52 ARKit blendshapes driving `models/avatar/cyberdirro_plate.glb` + `models/props/vr_glasses.glb` (with live `256x64` phosphor-green scrolling visor title HUD). Avatar Opacity slider (`100%` full avatar down to `0%` VR glasses only), `6DOF FACE TRACK` vs `MANUAL LOCK (QUEST)` + automatic mic-RMS lip-sync fallback in dark/strobe clubs, 1-finger drag + 2-finger pinch-to-scale, Screen Fill Light border toggle, live Front/Rear camera flip even mid-recording (hides avatar on rear cam, keeps voice rolling into the same continuous clip), and direct-to-Downloads `MediaRecorder` export (`.mp4` preferred, `.webm` fallback).
+- Syntax + comment-scan checked. Not yet tried on Samsung M33.
