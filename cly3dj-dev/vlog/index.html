@@ -171,6 +171,8 @@
   input[type="text"].holo { color: #38bdf8; }
   input[type="range"] { width: 100%; accent-color: var(--cyan); }
   .seg { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .seg.seg4 { grid-template-columns: repeat(4, 1fr); gap: 6px; }
+  .seg.seg4 button { font-size: 10.5px; padding: 8px 3px; }
   .seg button {
     background: rgba(6, 9, 15, 0.85); border: 1px solid rgba(255,255,255,0.16);
     color: var(--muted); padding: 8px 6px; border-radius: 9px;
@@ -354,6 +356,21 @@
     <div class="field">
       <div class="field-row"><span>Avatar Opacity (0% = VR Glasses Only)</span><span id="vOp">100%</span></div>
       <input id="opacitySlider" type="range" min="0" max="100" step="1" value="100" />
+    </div>
+
+    <div class="field">
+      <span>Live Cinema FX (Mist · Halation · CA · Grain)</span>
+      <div class="seg seg4">
+        <button id="fxOff" class="active">OFF</button>
+        <button id="fxMist">MIST 1/2</button>
+        <button id="fxMiami">MIAMI</button>
+        <button id="fxHalo">HALATION</button>
+      </div>
+    </div>
+
+    <div class="field">
+      <div class="field-row"><span>Cinema FX Strength</span><span id="vFxStr">75%</span></div>
+      <input id="fxStrSlider" type="range" min="0" max="100" step="5" value="75" />
     </div>
 
     <div class="field">

@@ -196,69 +196,112 @@ export class TabletopGear {
 }
 
 export class HoloScroller {
+  // Exact Dirrogram hologram scroller style (web/js/dirrogram.js):
+  // Cyan hologram letters with pink-magenta & blue chromatic edges, animated scanlines,
+  // faint holographic light sheet, soft edge fade, and glowing cyan projector line underneath.
   constructor() {
+    this.W = 1.25;
+    this.H = 0.135;
     this.canvas = document.createElement('canvas');
-    this.canvas.width = 1024; this.canvas.height = 128;
+    this.canvas.width = 1024;
+    this.canvas.height = 128;
     this.ctx = this.canvas.getContext('2d');
     this.tex = new THREE.CanvasTexture(this.canvas);
-    this.tex.colorSpace = THREE.SRGBColorSpace;
+    this.tex.wrapS = THREE.RepeatWrapping;
+    this.tex.colorSpace = THREE.NoColorSpace;
     this.tex.minFilter = THREE.LinearFilter;
     this.tex.generateMipmaps = false;
 
-    this.mat = new THREE.MeshBasicMaterial({
-      map: this.tex, transparent: true, opacity: 0.95,
-      depthWrite: false, side: THREE.DoubleSide, toneMapped: false,
+    this.mat = new THREE.ShaderMaterial({
+      uniforms: {
+        uTex: { value: this.tex },
+        uT: { value: 0 },
+        uOff: { value: 0 },
+        uRep: { value: 1 },
+        uKick: { value: 0 },
+      },
+      vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      fragmentShader: `uniform sampler2D uTex; uniform float uT, uOff, uRep, uKick; varying vec2 vUv;
+void main() {
+  vec2 uv = vec2(vUv.x * uRep + uOff, vUv.y);
+  float dx = 0.0025 * uRep;
+  float m  = texture2D(uTex, uv).r;
+  float mr = texture2D(uTex, uv + vec2(dx, 0.0)).r;
+  float mb = texture2D(uTex, uv - vec2(dx, 0.0)).r;
+  float scan  = 0.72 + 0.28 * sin(vUv.y * 90.0 - uT * 9.0);
+  float flick = 0.90 + 0.10 * sin(uT * 37.0) * sin(uT * 13.0);
+  float edge  = smoothstep(0.0, 0.07, vUv.x) * smoothstep(1.0, 0.93, vUv.x);
+  vec3 c = vec3(0.25, 0.9, 1.0) * m
+         + vec3(1.0, 0.1, 0.6) * max(mr - m, 0.0) * 0.85
+         + vec3(0.2, 0.4, 1.0) * max(mb - m, 0.0) * 0.85;
+  c += vec3(0.05, 0.25, 0.4) * 0.16 * smoothstep(0.0, 0.5, 1.0 - abs(vUv.y - 0.5) * 2.0);
+  vec3 col = c * scan * flick * edge * (1.15 + 0.45 * uKick);
+  float a = clamp(max(max(col.r, col.g), col.b) * 1.15, 0.0, 0.96);
+  gl_FragColor = vec4(col, a);
+}`,
+      transparent: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      toneMapped: false,
     });
-    const geo = new THREE.PlaneGeometry(1.15, 0.145, 16, 1);
-    const pos = geo.attributes.position;
-    for (let i = 0; i < pos.count; i++) {
-      const x = pos.getX(i);
-      pos.setZ(i, -x * x * 0.16);
-    }
-    geo.computeVertexNormals();
-    this.mesh = new THREE.Mesh(geo, this.mat);
+
+    this.mesh = new THREE.Group();
     this.mesh.visible = false;
-    // Generous invisible touch-hit pad around the curved ribbon so finger-dragging is effortless!
-    const hitPad = new THREE.Mesh(new THREE.PlaneGeometry(1.30, 0.30), new THREE.MeshBasicMaterial({ visible: false }));
+    const plane = new THREE.Mesh(new THREE.PlaneGeometry(this.W, this.H), this.mat);
+    this.mesh.add(plane);
+
+    // Iconic Dirrogram glowing cyan projector line floating just underneath the hologram text
+    const lm = new THREE.MeshBasicMaterial({
+      color: 0x39e6ff, transparent: true, opacity: 0.72,
+      depthWrite: false, toneMapped: false,
+    });
+    const line = new THREE.Mesh(new THREE.PlaneGeometry(this.W * 0.9, 0.008), lm);
+    line.position.y = -this.H / 2 - 0.022;
+    this.mesh.add(line);
+
+    // Generous invisible touch-hit pad so finger-dragging & pinching on the phone is effortless
+    const hitPad = new THREE.Mesh(new THREE.PlaneGeometry(1.38, 0.34), new THREE.MeshBasicMaterial({ visible: false }));
     this.mesh.add(hitPad);
     this.hitObj = hitPad;
 
-    this.scroll = 0;
-    this.acc = 1;
-    this.text = 'LIVE FROM THE CLUB · PROMO VLOG · 33 1/3';
+    this.t = 0;
+    this.text = 'TONIGHT LIVE IN THE BOOTH  ✦  33 1/3 RPM';
+    this._redraw();
   }
 
-  setText(t) { this.text = (t || 'DIRRODJ LIVE').trim().toUpperCase(); }
+  setText(t) {
+    this.text = (t || 'DIRRODJ LIVE').trim().toUpperCase();
+    this._redraw();
+  }
 
-  step(dt) {
-    if (!this.mesh.visible) return;
-    this.acc += dt;
-    if (this.acc < 0.033) return;
-    const stepDt = this.acc; this.acc = 0;
-
-    const g = this.ctx, W = 1024, H = 128;
-    g.clearRect(0, 0, W, H);
-
-    const bg = g.createLinearGradient(0, 0, 0, H);
-    bg.addColorStop(0, 'rgba(6, 18, 32, 0.78)');
-    bg.addColorStop(0.5, 'rgba(4, 12, 22, 0.86)');
-    bg.addColorStop(1, 'rgba(6, 18, 32, 0.78)');
-    g.fillStyle = bg;
-    g.fillRect(0, 6, W, H - 12);
-
-    g.fillStyle = '#38bdf8'; g.fillRect(0, 4, W, 3);
-    g.fillStyle = '#f59e0b'; g.fillRect(0, H - 7, W, 3);
-
-    g.save();
-    g.font = '800 56px system-ui, -apple-system, sans-serif';
-    g.textBaseline = 'middle'; g.textAlign = 'left';
-    g.fillStyle = '#e0f7ff';
-    g.shadowColor = 'rgba(56, 189, 248, 0.85)'; g.shadowBlur = 14;
-    const full = this.text + '   ★   ';
-    const fw = Math.max(120, g.measureText(full).width);
-    this.scroll = (this.scroll + stepDt * 135) % fw;
-    for (let x = -this.scroll; x < W + fw; x += fw) g.fillText(full, x, H / 2 + 2);
-    g.restore();
+  _redraw() {
+    const g = this.ctx;
+    let fs = 88;
+    g.font = `800 ${fs}px system-ui, -apple-system, sans-serif`;
+    const txt = this.text + '   ✦   ';
+    let w = Math.ceil(g.measureText(txt).width);
+    if (w > 4096) { fs = Math.floor(fs * 4096 / w); w = 4096; }
+    w = Math.max(256, w);
+    if (this.canvas.width !== w) {
+      this.tex.dispose();
+      this.canvas.width = w;
+    }
+    g.font = `800 ${fs}px system-ui, -apple-system, sans-serif`;
+    g.fillStyle = '#000';
+    g.fillRect(0, 0, w, 128);
+    g.fillStyle = '#fff';
+    g.textBaseline = 'middle';
+    g.textAlign = 'left';
+    g.fillText(txt, 0, 66);
     this.tex.needsUpdate = true;
+    this.mat.uniforms.uRep.value = (this.W / this.H) / (w / 128);
+  }
+
+  step(dt, kick = 0) {
+    if (!this.mesh.visible) return;
+    this.t += dt;
+    this.mat.uniforms.uT.value = this.t;
+    this.mat.uniforms.uOff.value = (this.mat.uniforms.uOff.value + dt * 0.16) % 1.0;
+    this.mat.uniforms.uKick.value = kick;
   }
 }

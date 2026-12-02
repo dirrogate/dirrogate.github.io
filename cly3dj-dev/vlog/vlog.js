@@ -7,6 +7,7 @@ import { MeshoptDecoder } from '../vendor/three/libs/meshopt_decoder.module.js';
 import { RoomEnvironment } from '../vendor/three/RoomEnvironment.js';
 import { TabletopGear, HoloScroller } from './gear.js';
 import { VlogDecks } from './decks.js';
+import { CinemaFX } from './cinemafx.js';
 
 const STORE_KEY = 'vire.vlog.v2';
 let W = 720, H = 1280;
@@ -65,6 +66,12 @@ const glassesOnBtn = document.getElementById('glassesOn');
 const glassesOffBtn = document.getElementById('glassesOff');
 const rearGearBtn = document.getElementById('rearGearBtn');
 const rearHoloBtn = document.getElementById('rearHoloBtn');
+const fxOffBtn = document.getElementById('fxOff');
+const fxMistBtn = document.getElementById('fxMist');
+const fxMiamiBtn = document.getElementById('fxMiami');
+const fxHaloBtn = document.getElementById('fxHalo');
+const fxStrSlider = document.getElementById('fxStrSlider');
+const vFxStr = document.getElementById('vFxStr');
 
 let toastT = 0;
 function toast(msg, ms = 2400) {
@@ -92,6 +99,9 @@ const S = Object.assign({
   rearHoloOn: true,
   gearX: 0, gearY: -0.26, gearScale: 0.72, gearTilt: 24,
   holoX: 0, holoY: 0.28, holoScale: 0.65,
+  // Live Cinema FX (Black Pro-Mist, 35mm Halation, Corner CA, MIAMI grade, Grain)
+  cinePreset: 'off',    // 'off' | 'mist' | 'miami' | 'halation'
+  cineStr: 75,          // 0..100
 }, (() => { try { return JSON.parse(localStorage.getItem(STORE_KEY) || '{}'); } catch { return {}; } })());
 
 function saveState() { try { localStorage.setItem(STORE_KEY, JSON.stringify(S)); } catch {} }
@@ -160,6 +170,7 @@ const gearRig = new TabletopGear();
 scene.add(gearRig.root);
 const holo = new HoloScroller();
 scene.add(holo.mesh);
+const cinemaFx = new CinemaFX();
 
 // ---- Live phosphor-green VR visor HUD ----
 const hudCanvas = document.createElement('canvas');
@@ -804,13 +815,18 @@ function loop(now) {
     readMicRms();
     const lvl = vlogDecks.readLevel();
     if (S.rearGearOn) gearRig.step(dt, lvl);
-    if (S.rearHoloOn) holo.step(dt);
+    if (S.rearHoloOn) holo.step(dt, Math.max(lvl, micRms * 0.7));
     if (S.rearGearOn || S.rearHoloOn) {
       renderer.render(scene, camera);
       outCtx.drawImage(glCanvas, 0, 0, W, H);
     }
     if (!recording) setStatus('REAR CAM', 'ok');
     else setStatus('REC ' + recElapsed(), 'rec');
+  }
+
+  // 3. Live single-pass Cinema FX (Black Pro-Mist, 35mm Halation, Corner CA, MIAMI Grade, Film Grain)
+  if (S.cinePreset && S.cinePreset !== 'off' && S.cineStr > 0) {
+    cinemaFx.apply(outCanvas, outCtx, S.cinePreset, S.cineStr / 100, now * 0.001);
   }
 }
 
@@ -862,6 +878,21 @@ glassesOnBtn.onclick = () => { S.glasses = true; applyVisualSettings(); saveStat
 glassesOffBtn.onclick = () => { S.glasses = false; applyVisualSettings(); saveState(); };
 rearGearBtn.onclick = () => { S.rearGearOn = !S.rearGearOn; syncCameraModeUI(); applyVisualSettings(); saveState(); };
 rearHoloBtn.onclick = () => { S.rearHoloOn = !S.rearHoloOn; syncCameraModeUI(); applyVisualSettings(); saveState(); };
+
+function syncCinemaUI() {
+  fxOffBtn.classList.toggle('active', S.cinePreset === 'off');
+  fxMistBtn.classList.toggle('active', S.cinePreset === 'mist');
+  fxMiamiBtn.classList.toggle('active', S.cinePreset === 'miami');
+  fxHaloBtn.classList.toggle('active', S.cinePreset === 'halation');
+  fxStrSlider.value = String(S.cineStr);
+  vFxStr.textContent = S.cineStr + '%';
+}
+syncCinemaUI();
+fxOffBtn.onclick = () => { S.cinePreset = 'off'; syncCinemaUI(); saveState(); toast('Cinema FX OFF', 1400); };
+fxMistBtn.onclick = () => { S.cinePreset = 'mist'; syncCinemaUI(); saveState(); toast('Black Pro-Mist 1/2 + CA + Grain', 1800); };
+fxMiamiBtn.onclick = () => { S.cinePreset = 'miami'; syncCinemaUI(); saveState(); toast('MIAMI Grade + Black Pro-Mist', 1800); };
+fxHaloBtn.onclick = () => { S.cinePreset = 'halation'; syncCinemaUI(); saveState(); toast('35mm Club Halation + Mist + CA', 1800); };
+fxStrSlider.oninput = () => { S.cineStr = Number(fxStrSlider.value); syncCinemaUI(); saveState(); };
 
 btnRearTarget.onclick = () => {
   rearDragMode = rearDragMode === 'gear' ? 'holo' : rearDragMode === 'holo' ? 'lock' : 'gear';
