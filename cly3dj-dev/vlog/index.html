@@ -277,25 +277,17 @@
     <span id="opacityVal">100%</span>
   </div>
 
-  <!-- Rear Camera DJ Vinyl & Deck Control Bar (screen UI only, never recorded into MP4) -->
+  <!-- Rear Camera Slim Album Thumbnail Tray (screen UI only, never recorded into MP4; collapsible for full fader access!) -->
   <div id="rearBar">
     <div class="rear-row">
       <div class="sleeves" id="sleeveList"></div>
       <button id="btnLoadVinyls" class="mini-btn cyan">+ MP3</button>
+      <button id="btnPlayA" class="mini-btn">▶</button>
+      <button id="btnHideBar" class="mini-btn" title="Hide tray for full fader access">▾</button>
       <input id="vinylInput" type="file" accept=".mp3,audio/mpeg" multiple style="display:none;" />
     </div>
-    <div class="rear-row">
-      <button id="btnDropA" class="mini-btn cyan">DROP A</button>
-      <button id="btnPlayA" class="mini-btn">▶ A</button>
-      <div class="xf-wrap">
-        <span>A</span>
-        <input id="xfader" type="range" min="0" max="1" step="0.02" value="0.5" />
-        <span>B</span>
-      </div>
-      <button id="btnPlayB" class="mini-btn">▶ B</button>
-      <button id="btnDropB" class="mini-btn amber">DROP B</button>
-    </div>
   </div>
+  <button id="btnShowBar" class="icon-btn" style="display:none;position:fixed;left:12px;bottom:max(92px,calc(env(safe-area-inset-bottom,16px)+76px));z-index:22;">▲ VINYLS</button>
 
   <div class="bottom-bar">
     <button id="btnFill" class="round-btn" title="Screen Fill Light for Dark Clubs">☀</button>

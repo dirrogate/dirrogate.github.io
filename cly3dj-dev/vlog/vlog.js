@@ -55,11 +55,10 @@ const sideOpacity = document.getElementById('sideOpacity');
 const rearBar = document.getElementById('rearBar');
 const sleeveList = document.getElementById('sleeveList');
 const vinylInput = document.getElementById('vinylInput');
-const btnDropA = document.getElementById('btnDropA');
-const btnDropB = document.getElementById('btnDropB');
 const btnPlayA = document.getElementById('btnPlayA');
-const btnPlayB = document.getElementById('btnPlayB');
-const xfader = document.getElementById('xfader');
+const btnHideBar = document.getElementById('btnHideBar');
+const btnShowBar = document.getElementById('btnShowBar');
+let rearBarHidden = false;
 const modeAutoBtn = document.getElementById('modeAuto');
 const modeManualBtn = document.getElementById('modeManual');
 const glassesOnBtn = document.getElementById('glassesOn');
@@ -97,7 +96,7 @@ const S = Object.assign({
   // Rear cam tabletop gear + holoscroller placement
   rearGearOn: true,
   rearHoloOn: true,
-  gearX: 0, gearY: -0.26, gearScale: 0.72, gearTilt: 24,
+  gearX: 0, gearY: -0.22, gearScale: 1.05, gearTilt: 24,
   holoX: 0, holoY: 0.28, holoScale: 0.65,
   // Live Cinema FX (Black Pro-Mist, 35mm Halation, Corner CA, MIAMI grade, Grain)
   cinePreset: 'off',    // 'off' | 'mist' | 'miami' | 'halation'
@@ -331,12 +330,17 @@ async function loadModels() {
   });
   vrGlassesRoot.position.set(0, 0.002, 0.021);
   glassesPivot.add(vrGlassesRoot);
-  // Load real DirroDJ MK2 1210 turntable.glb + mixer_parts.glb asynchronously so selfie starts fast
-  gearRig.load().then(() => { applyVisualSettings(); syncCameraModeUI(); }).catch(e => console.warn('Gear GLB load failed:', e));
+  // Load real DirroDJ MK2 1210 turntable.glb asynchronously so selfie starts fast
+  gearRig.load().then(() => {
+    gearRig.setVolume(S.musicVol / 100);
+    if (vlogDecks.tracks[vlogDecks.selected]) gearRig.showAlbum(vlogDecks.tracks[vlogDecks.selected]);
+    applyVisualSettings();
+    syncCameraModeUI();
+  }).catch(e => console.warn('Gear GLB load failed:', e));
   applyVisualSettings();
 }
 
-// ---- Local Phone MP3 Vinyl Decks (*_vlogvinyl.mp3) ----
+// ---- Local Phone MP3 Vinyl Deck (*_vlogvinyl.mp3) ----
 const vlogDecks = new VlogDecks(renderVinylBar);
 
 function renderVinylBar() {
@@ -354,17 +358,22 @@ function renderVinylBar() {
       const sp = document.createElement('span');
       sp.textContent = t.title.slice(0, 10);
       div.appendChild(sp);
-      div.onclick = () => { vlogDecks.selected = idx; renderVinylBar(); };
+      div.onclick = () => {
+        vlogDecks.selected = idx;
+        if (gearRig.ready) gearRig.showAlbum(t);
+        renderVinylBar();
+        toast('Tap vinyl to drop & play · Tap cover for back', 2200);
+      };
       sleeveList.appendChild(div);
     });
+    if (gearRig.ready && !gearRig.shownTrack && vlogDecks.tracks[vlogDecks.selected]) {
+      gearRig.showAlbum(vlogDecks.tracks[vlogDecks.selected]);
+    }
   }
-  const dA = vlogDecks.decks[0], dB = vlogDecks.decks[1];
-  btnPlayA.textContent = dA.playing ? '❚❚ A' : '▶ A';
+  const dA = vlogDecks.decks[0];
+  btnPlayA.textContent = dA.playing ? '❚❚' : '▶';
   btnPlayA.classList.toggle('play', dA.playing);
-  btnPlayB.textContent = dB.playing ? '❚❚ B' : '▶ B';
-  btnPlayB.classList.toggle('play', dB.playing);
-  gearRig.setPlaying(0, dA.playing);
-  gearRig.setPlaying(1, dB.playing);
+  gearRig.setPlaying(dA.playing);
 }
 
 // ---- Visual & Placement Sync ----
@@ -388,6 +397,7 @@ function applyVisualSettings() {
   gearRig.root.position.set(S.gearX, S.gearY, 0);
   gearRig.root.rotation.set(THREE.MathUtils.degToRad(S.gearTilt), 0, 0);
   gearRig.root.scale.setScalar(S.gearScale);
+  gearRig.setVolume(S.musicVol / 100);
 
   holo.setText(S.holoText);
   holo.mesh.position.set(S.holoX, S.holoY, 0);
@@ -476,7 +486,8 @@ function syncCameraModeUI() {
   gearRig.root.visible = !isSelfie && S.rearGearOn;
   holo.mesh.visible = !isSelfie && S.rearHoloOn;
   sideOpacity.style.display = isSelfie ? 'flex' : 'none';
-  rearBar.classList.toggle('show', !isSelfie);
+  rearBar.classList.toggle('show', !isSelfie && !rearBarHidden);
+  btnShowBar.style.display = (!isSelfie && rearBarHidden) ? 'inline-flex' : 'none';
   btnRearTarget.style.display = isSelfie ? 'none' : 'inline-flex';
 }
 
@@ -642,26 +653,50 @@ function stepTracking(now, dt) {
   headRig.scale.setScalar(smoothScale * S.scale * 1.15);
 }
 
-// ---- Touch Drag & Pinch (Selfie Avatar OR Direct Raycast-Picked HoloScroller / Tabletop Gear) ----
+// ---- Touch Drag, Pinch, Pitch-as-Volume Fader & Album/Vinyl Tap ----
 const pointers = new Map();
 const raycaster = new THREE.Raycaster();
 const ndc = new THREE.Vector2();
 let pinchDist0 = 0, pinchScale0 = 1, dragX0 = 0, dragY0 = 0, tx0 = 0, ty0 = 0;
 let dragTargetObj = null;
+let faderDragging = false, faderStartY = 0, faderStartVol = 72;
+let pendingTap = null, maxMovePx = 0, wasPinch = false;
 
 function targetFor(kind) {
   if (kind === 'avatar') return { getX: () => S.offX, setX: v => { S.offX = THREE.MathUtils.clamp(v, -0.6, 0.6); }, getY: () => S.offY, setY: v => { S.offY = THREE.MathUtils.clamp(v, -0.6, 0.6); }, getS: () => S.scale, setS: v => { S.scale = THREE.MathUtils.clamp(v, 0.45, 2.2); } };
-  if (kind === 'gear') return { getX: () => S.gearX, setX: v => { S.gearX = THREE.MathUtils.clamp(v, -0.9, 0.9); }, getY: () => S.gearY, setY: v => { S.gearY = THREE.MathUtils.clamp(v, -0.7, 0.6); }, getS: () => S.gearScale, setS: v => { S.gearScale = THREE.MathUtils.clamp(v, 0.25, 2.0); } };
+  if (kind === 'gear') return { getX: () => S.gearX, setX: v => { S.gearX = THREE.MathUtils.clamp(v, -0.9, 0.9); }, getY: () => S.gearY, setY: v => { S.gearY = THREE.MathUtils.clamp(v, -0.7, 0.6); }, getS: () => S.gearScale, setS: v => { S.gearScale = THREE.MathUtils.clamp(v, 0.35, 2.4); } };
   if (kind === 'holo') return { getX: () => S.holoX, setX: v => { S.holoX = THREE.MathUtils.clamp(v, -0.9, 0.9); }, getY: () => S.holoY, setY: v => { S.holoY = THREE.MathUtils.clamp(v, -0.6, 0.7); }, getS: () => S.holoScale, setS: v => { S.holoScale = THREE.MathUtils.clamp(v, 0.25, 2.2); } };
   return null;
 }
 
-function pickRearTarget(clientX, clientY) {
-  if (rearDragMode === 'lock') return null;
-  // Direct touch raycast: touching directly on HoloScroller grabs HoloScroller immediately, touching Gear grabs Gear!
+function setRayFromClient(clientX, clientY) {
   const rect = outCanvas.getBoundingClientRect();
   ndc.set(((clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1, -(((clientY - rect.top) / Math.max(1, rect.height)) * 2 - 1));
   raycaster.setFromCamera(ndc, camera);
+}
+
+function pickRearTarget(clientX, clientY) {
+  setRayFromClient(clientX, clientY);
+  // 1. Pitch fader (Volume Fader) always responds to direct touch, even when positions are LOCKED!
+  if (S.rearGearOn && gearRig.root.visible && gearRig.faderHit && raycaster.intersectObject(gearRig.faderHit, false).length > 0) {
+    faderDragging = true;
+    faderStartY = clientY;
+    faderStartVol = S.musicVol;
+    return null;
+  }
+  // 2. Check interactive tap zones on the turntable & standing album cover
+  pendingTap = null;
+  if (S.rearGearOn && gearRig.root.visible) {
+    if (gearRig.peekHit && gearRig.peekHit.visible && gearRig.standGroup && gearRig.standGroup.visible && raycaster.intersectObject(gearRig.peekHit, false).length > 0) {
+      pendingTap = 'peek';
+    } else if (gearRig.coverHit && gearRig.standGroup && gearRig.standGroup.visible && raycaster.intersectObject(gearRig.coverHit, false).length > 0) {
+      pendingTap = 'cover';
+    } else if (gearRig.platterHit && gearRig.deck && gearRig.deck.hasVinyl && raycaster.intersectObject(gearRig.platterHit, false).length > 0) {
+      pendingTap = 'platter';
+    }
+  }
+  if (rearDragMode === 'lock') return null;
+  // 3. Direct touch drag/pinch: touching HoloScroller grabs HoloScroller, touching Gear grabs Gear
   if (S.rearHoloOn && holo.mesh.visible && raycaster.intersectObject(holo.mesh, true).length > 0) {
     rearDragMode = 'holo'; applyVisualSettings();
     return targetFor('holo');
@@ -673,43 +708,93 @@ function pickRearTarget(clientX, clientY) {
   return targetFor(rearDragMode);
 }
 
+function launchSelectedVinylDrop() {
+  const t = vlogDecks.tracks[vlogDecks.selected];
+  if (!t) { toast('Tap + MP3 to load vinyl tracks first', 2200); return; }
+  if (gearRig.animatingDrop) return;
+  vlogDecks.loadToDeck(0, vlogDecks.selected);
+  gearRig.triggerFlipDrop(t, () => {
+    vlogDecks.playDeck(0);
+    renderVinylBar();
+    toast('▶ Playing: ' + t.title, 1800);
+  });
+}
+
 outCanvas.addEventListener('pointerdown', e => {
   if (drawer.classList.contains('open')) return;
   if (pointers.size === 0) {
+    faderDragging = false;
+    pendingTap = null;
+    maxMovePx = 0;
+    wasPinch = false;
     dragTargetObj = (facing === 'user') ? targetFor('avatar') : pickRearTarget(e.clientX, e.clientY);
   }
-  const tgt = dragTargetObj;
-  if (!tgt) return;
+  if (!dragTargetObj && !faderDragging && !pendingTap) return;
   outCanvas.setPointerCapture(e.pointerId);
   pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (pointers.size === 1) {
-    dragX0 = e.clientX; dragY0 = e.clientY; tx0 = tgt.getX(); ty0 = tgt.getY();
+    dragX0 = e.clientX; dragY0 = e.clientY;
+    if (dragTargetObj) { tx0 = dragTargetObj.getX(); ty0 = dragTargetObj.getY(); }
   } else if (pointers.size === 2) {
-    const [a, b] = [...pointers.values()];
-    pinchDist0 = Math.hypot(a.x - b.x, a.y - b.y) || 1;
-    pinchScale0 = tgt.getS();
+    wasPinch = true;
+    faderDragging = false;
+    pendingTap = null;
+    if (dragTargetObj) {
+      const [a, b] = [...pointers.values()];
+      pinchDist0 = Math.hypot(a.x - b.x, a.y - b.y) || 1;
+      pinchScale0 = dragTargetObj.getS();
+    }
   }
 });
 outCanvas.addEventListener('pointermove', e => {
   if (!pointers.has(e.pointerId)) return;
-  const tgt = dragTargetObj; if (!tgt) return;
   pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (pointers.size === 1) {
+    maxMovePx = Math.max(maxMovePx, Math.hypot(e.clientX - dragX0, e.clientY - dragY0));
+    if (faderDragging) {
+      // Slide finger UP = louder, DOWN = quieter (full 0..100% travel across ~160 px)
+      const deltaVol = ((faderStartY - e.clientY) / 160) * 100;
+      S.musicVol = Math.round(THREE.MathUtils.clamp(faderStartVol + deltaVol, 0, 100));
+      musicVol.value = String(S.musicVol);
+      syncVoiceAudio();
+      applyVisualSettings();
+      toast(`DECK VOL ${S.musicVol}%`, 700);
+      return;
+    }
+    if (!dragTargetObj) return;
+    if (pendingTap && maxMovePx < 14) return;   // wait past tap threshold before dragging turntable
     const rect = outCanvas.getBoundingClientRect();
     const dx = (e.clientX - dragX0) / Math.max(1, rect.width);
     const dy = (e.clientY - dragY0) / Math.max(1, rect.height);
     const spanX = S.format === 'landscape' ? 1.5 : 0.9;
-    tgt.setX(tx0 + dx * spanX);
-    tgt.setY(ty0 - dy * 1.15);
+    dragTargetObj.setX(tx0 + dx * spanX);
+    dragTargetObj.setY(ty0 - dy * 1.15);
     applyVisualSettings();
-  } else if (pointers.size === 2) {
+  } else if (pointers.size === 2 && dragTargetObj) {
     const [a, b] = [...pointers.values()];
     const d = Math.hypot(a.x - b.x, a.y - b.y);
-    tgt.setS(pinchScale0 * (d / pinchDist0));
+    dragTargetObj.setS(pinchScale0 * (d / pinchDist0));
     applyVisualSettings();
   }
 });
-const endPtr = e => { if (pointers.delete(e.pointerId)) { if (pointers.size === 0) dragTargetObj = null; saveState(); } };
+const endPtr = e => {
+  if (!pointers.delete(e.pointerId)) return;
+  if (pointers.size === 0) {
+    if (!wasPinch && !faderDragging && pendingTap && maxMovePx < 14) {
+      if (pendingTap === 'peek') launchSelectedVinylDrop();
+      else if (pendingTap === 'cover') {
+        const isBack = gearRig.toggleCoverFlip();
+        toast(isBack ? 'Back Cover' : 'Front Cover', 1100);
+      } else if (pendingTap === 'platter') {
+        vlogDecks.togglePlay(0);
+      }
+    }
+    faderDragging = false;
+    pendingTap = null;
+    dragTargetObj = null;
+    saveState();
+  }
+};
 outCanvas.addEventListener('pointerup', endPtr);
 outCanvas.addEventListener('pointercancel', endPtr);
 
@@ -905,23 +990,15 @@ vinylInput.onchange = async () => {
   if (!vinylInput.files || !vinylInput.files.length) return;
   const n = await vlogDecks.addFiles(vinylInput.files, true);
   vinylInput.value = '';
-  toast(n ? `Loaded ${n} vinyl${n > 1 ? 's' : ''} (saved on phone)` : 'No MP3 files found', 2400);
+  if (n && gearRig.ready && vlogDecks.tracks[0]) gearRig.showAlbum(vlogDecks.tracks[0]);
+  toast(n ? `Loaded ${n} vinyl${n > 1 ? 's' : ''} — tap peeking record to drop & play!` : 'No MP3 files found', 2600);
 };
-btnDropA.onclick = () => {
-  const t = vlogDecks.loadToDeck(0);
-  if (!t) return toast('Tap + MP3 to load vinyl tracks first', 2200);
-  gearRig.loadVinyl(0, t);
-  toast('Dropped on Deck A: ' + t.title, 1800);
+btnPlayA.onclick = () => {
+  if (!vlogDecks.decks[0].track) { launchSelectedVinylDrop(); return; }
+  vlogDecks.togglePlay(0);
 };
-btnDropB.onclick = () => {
-  const t = vlogDecks.loadToDeck(1);
-  if (!t) return toast('Tap + MP3 to load vinyl tracks first', 2200);
-  gearRig.loadVinyl(1, t);
-  toast('Dropped on Deck B: ' + t.title, 1800);
-};
-btnPlayA.onclick = () => { if (!vlogDecks.decks[0].track) btnDropA.click(); vlogDecks.togglePlay(0); };
-btnPlayB.onclick = () => { if (!vlogDecks.decks[1].track) btnDropB.click(); vlogDecks.togglePlay(1); };
-xfader.oninput = () => { const v = Number(xfader.value); vlogDecks.setCrossfader(v); gearRig.setCrossfader(v); };
+btnHideBar.onclick = () => { rearBarHidden = true; syncCameraModeUI(); };
+btnShowBar.onclick = () => { rearBarHidden = false; syncCameraModeUI(); };
 
 btnFill.onclick = () => {
   S.fillLight = !S.fillLight;
@@ -934,7 +1011,7 @@ btnSetup.onclick = () => drawer.classList.toggle('open');
 document.getElementById('btnCloseDrawer').onclick = () => drawer.classList.remove('open');
 document.getElementById('btnResetPose').onclick = () => {
   S.scale = 1.0; S.offX = 0; S.offY = 0;
-  S.gearX = 0; S.gearY = -0.26; S.gearScale = 0.72; S.gearTilt = 24;
+  S.gearX = 0; S.gearY = -0.22; S.gearScale = 1.05; S.gearTilt = 24;
   S.holoX = 0; S.holoY = 0.28; S.holoScale = 0.65;
   gearTiltSlider.value = '24';
   applyVisualSettings(); saveState();

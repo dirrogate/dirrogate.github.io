@@ -59,14 +59,21 @@ export class VlogDecks {
   _applyGains() {
     if (!this.masterGain) return;
     this.masterGain.gain.value = this.volume;
-    const a = Math.cos(this.xfade * Math.PI * 0.5);
-    const b = Math.sin(this.xfade * Math.PI * 0.5);
-    if (this.decks[0].gain) this.decks[0].gain.gain.value = a;
-    if (this.decks[1].gain) this.decks[1].gain.gain.value = b;
+    if (this.decks[0].gain) this.decks[0].gain.gain.value = 1.0;
+    if (this.decks[1].gain) this.decks[1].gain.gain.value = 0.0;
   }
 
   setVolume(v) { this.volume = Math.max(0, Math.min(1, v)); this._applyGains(); }
-  setCrossfader(v) { this.xfade = Math.max(0, Math.min(1, v)); this._applyGains(); }
+
+  playDeck(deckIdx = 0) {
+    const d = this.decks[deckIdx];
+    if (!d || !d.track || !d.el) return false;
+    if (this.audioCtx && this.audioCtx.state === 'suspended') this.audioCtx.resume();
+    d.el.play().catch(() => {});
+    d.playing = true;
+    this.onUpdate();
+    return true;
+  }
 
   readLevel() {
     if (!this.analyser || !this.buf) return 0;

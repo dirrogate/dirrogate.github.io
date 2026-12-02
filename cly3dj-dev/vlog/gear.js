@@ -1,7 +1,9 @@
-// Real DirroDJ Tabletop DJ Gear (turntable.glb + mixer_parts.glb + slipmats, NO flightcase, soft blob shadows)
-// + Direct Finger-Draggable Glowing HoloScroller for cabin.dirrodj.club/vlog/ (Rear Camera Mode)
+// Single Real DirroDJ MK2 1210 Turntable (turntable.glb + slipmat, NO flightcase, soft blob shadow)
+// + Pitch Fader rewired as Touch Volume Fader + Standing 3D Album Cover (tap to flip front/back)
+// + Half-Popped 12" Vinyl (tap for 2-second flip-out onto platter + auto-play)
+// + Direct Finger-Draggable Dirrogram-Style HoloScroller for cabin.dirrodj.club/vlog/
 import * as THREE from 'three';
-import { initMaterials, loadMixerParts, makeMixer } from '../js/models.js';
+import { initMaterials } from '../js/models.js';
 import { loadDeckTemplate, makeGlbDeck } from '../js/deck-glb.js';
 
 const W33 = (2 * Math.PI * (100 / 3)) / 60;   // 33 1/3 RPM in rad/s
@@ -74,112 +76,381 @@ function makeVinylTex(title = '', artist = '', img = null) {
   return tex;
 }
 
+function makeFrontCoverTex(title = '', artist = '', img = null) {
+  const c = document.createElement('canvas');
+  c.width = 512; c.height = 512;
+  const g = c.getContext('2d');
+  if (img) {
+    const k = Math.max(512 / img.width, 512 / img.height);
+    const dw = img.width * k, dh = img.height * k;
+    g.drawImage(img, 256 - dw / 2, 256 - dh / 2, dw, dh);
+  } else {
+    const gr = g.createLinearGradient(0, 0, 512, 512);
+    gr.addColorStop(0, '#0f172a'); gr.addColorStop(0.55, '#1e293b'); gr.addColorStop(1, '#0b1120');
+    g.fillStyle = gr; g.fillRect(0, 0, 512, 512);
+    g.strokeStyle = 'rgba(56,189,248,0.45)'; g.lineWidth = 4;
+    g.strokeRect(22, 22, 468, 468);
+    g.fillStyle = '#38bdf8'; g.font = '800 22px system-ui, sans-serif'; g.textAlign = 'center';
+    g.fillText('DIRRODJ · 12" CLUB EDITION', 256, 86);
+    g.fillStyle = '#fff'; g.font = '900 42px system-ui, sans-serif';
+    g.fillText((title || 'VINYL PROMO').slice(0, 16).toUpperCase(), 256, 252);
+    g.fillStyle = '#f59e0b'; g.font = '700 26px system-ui, sans-serif';
+    g.fillText((artist || '33 1/3 RPM STEREO').slice(0, 22), 256, 308);
+  }
+  // Subtle sleeve ringwear / edge border for realism
+  g.strokeStyle = 'rgba(255,255,255,0.08)'; g.lineWidth = 6;
+  g.strokeRect(3, 3, 506, 506);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+function makeBackCoverTex(title = '', artist = '', img = null) {
+  const c = document.createElement('canvas');
+  c.width = 512; c.height = 512;
+  const g = c.getContext('2d');
+  // Matte dark vinyl jacket back with subtle tinted backdrop from cover art
+  g.fillStyle = '#111319';
+  g.fillRect(0, 0, 512, 512);
+  if (img) {
+    g.save();
+    g.globalAlpha = 0.14;
+    const k = Math.max(512 / img.width, 512 / img.height);
+    g.drawImage(img, 256 - img.width * k / 2, 256 - img.height * k / 2, img.width * k, img.height * k);
+    g.restore();
+  }
+  g.strokeStyle = 'rgba(255,255,255,0.14)'; g.lineWidth = 2;
+  g.strokeRect(24, 24, 464, 464);
+
+  g.fillStyle = '#38bdf8'; g.font = '800 18px system-ui, sans-serif'; g.textAlign = 'left';
+  g.fillText('SIDE A  ·  33 1/3 RPM  ·  STEREO', 46, 74);
+
+  g.fillStyle = '#f8fafc'; g.font = '900 32px system-ui, sans-serif';
+  g.fillText((title || 'UNTITLED PROMO').slice(0, 20).toUpperCase(), 46, 132);
+
+  g.fillStyle = '#f59e0b'; g.font = '700 22px system-ui, sans-serif';
+  g.fillText((artist || 'DIRRODJ CLUB SERIES').slice(0, 26), 46, 170);
+
+  g.strokeStyle = 'rgba(255,255,255,0.18)'; g.lineWidth = 1.5;
+  g.beginPath(); g.moveTo(46, 202); g.lineTo(466, 202); g.stroke();
+
+  g.fillStyle = '#cbd5e1'; g.font = '600 18px "Courier New", monospace';
+  g.fillText('A1.  CLUB EXTENDED MIX', 46, 248);
+  g.fillText('A2.  DUB / INSTRUMENTAL', 46, 282);
+  g.fillText('B1.  GEN X VINYL EDIT', 46, 316);
+
+  g.fillStyle = '#94a3b8'; g.font = '600 13px system-ui, sans-serif';
+  g.fillText('MASTERED FOR ANALOG PLAYBACK · DIRRODJ.CLUB', 46, 388);
+  g.fillText('ALL RIGHTS RESERVED · PROMOTIONAL COPY', 46, 410);
+
+  // Realistic barcode bottom-right
+  g.fillStyle = '#f8fafc'; g.fillRect(346, 400, 120, 64);
+  g.fillStyle = '#090b10';
+  for (let x = 354; x < 458; x += 4) {
+    const w = ((x * 13) % 3 === 0) ? 3 : 1.5;
+    g.fillRect(x, 408, w, 44);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
 export class TabletopGear {
   constructor() {
     this.root = new THREE.Group();
     this.root.visible = false;
-    this.decks = [];
-    this.mixer = null;
+    this.deck = null;
     this.ready = false;
+
+    // Interactive raycast targets
+    this.faderHit = null;
+    this.coverHit = null;
+    this.peekHit = null;
+    this.platterHit = null;
+
+    // Standing album cover & half-popped vinyl state
+    this.standGroup = null;
+    this.sleevePivot = null;
+    this.frontMat = null;
+    this.backMat = null;
+    this.peekVinyl = null;
+    this.peekDiscMat = null;
+    this.flyDisc = null;
+    this.flyDiscMat = null;
+
+    this.shownTrack = null;     // track currently displayed in standing cover
+    this.loadedTrack = null;    // track currently on platter
+    this.flipTarget = 0;        // 0 = front cover, Math.PI = back cover
+    this.flipAngle = 0;
+    this.volume = 0.78;         // 0..1 controlled by physical pitch fader
+
+    // 2.0-second flip-out animation state
+    this.animatingDrop = false;
+    this.dropT = 0;
+    this.onDropLanded = null;
+    this._pStart = new THREE.Vector3();
+    this._pEnd = new THREE.Vector3();
+    this._qStart = new THREE.Quaternion();
+    this._qEnd = new THREE.Quaternion();
   }
 
   async load() {
     if (this.ready) return;
     initMaterials();
-    await Promise.all([
-      loadDeckTemplate('../models/turntable.glb'),
-      loadMixerParts('../models/mixer_parts.glb').catch(() => null),
-    ]);
+    await loadDeckTemplate('../models/turntable.glb');
 
     const shadowTex = makeBlobShadowTex();
     const shadowMat = new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, depthWrite: false, opacity: 0.90 });
     const mDark = new THREE.MeshStandardMaterial({ color: 0x0c0e12, roughness: 0.55, metalness: 0.35 });
     const texLoader = new THREE.TextureLoader();
 
-    // Build real MK2 1210 Deck A (left) & Deck B (right) — NO flightcase, soft blob shadow under each
-    this.decks = [0, 1].map(i => {
-      const g = makeGlbDeck(i === 0 ? 'A' : 'B');
-      g.position.set(i === 0 ? -0.375 : 0.375, 0, 0);
-      this.root.add(g);
+    // 1. Single centered real MK2 1210 Turntable — NO flightcase, soft blob shadow underneath
+    const g = makeGlbDeck('A');
+    g.position.set(0, 0, 0.05);
+    this.root.add(g);
 
-      const sh = new THREE.Mesh(new THREE.PlaneGeometry(0.58, 0.48), shadowMat);
-      sh.rotation.x = -Math.PI / 2;
-      sh.position.set(0, -0.002, 0.01);
-      g.add(sh);
+    const sh = new THREE.Mesh(new THREE.PlaneGeometry(0.60, 0.50), shadowMat);
+    sh.rotation.x = -Math.PI / 2;
+    sh.position.set(0, -0.002, 0.01);
+    g.add(sh);
 
-      const u = g.userData;
-      // Load custom slipmat textures onto the real GLB slipmat
-      const smUrl = i === 0 ? '../models/slipmat_left.jpg' : '../models/slipmat_right.jpg';
-      texLoader.load(smUrl, t => {
-        t.colorSpace = THREE.SRGBColorSpace;
-        if (u.slipmat && u.slipmat.material) {
-          u.slipmat.material = new THREE.MeshStandardMaterial({ map: t, roughness: 0.92, metalness: 0.02 });
-        }
-      });
-
-      // 3D Vinyl disc mounted on real GLB platter
-      const discMat = new THREE.MeshStandardMaterial({ map: makeVinylTex(), roughness: 0.32, metalness: 0.18 });
-      const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.0022, 64), [mDark, discMat, mDark]);
-      disc.position.y = 0.004;
-      disc.visible = false;
-      if (u.platter) u.platter.add(disc);
-
-      // Keep tonearm cleanly parked initially
-      const armYaw = u.arm && u.arm.userData && u.arm.userData.yaw;
-      const armPitch = u.arm && u.arm.userData && u.arm.userData.pitch;
-      const baseYaw = armYaw ? armYaw.rotation.y : 0;
-
-      return {
-        i, group: g, platter: u.platter, disc, discMat, armYaw, armPitch, baseYaw,
-        hasVinyl: false, playing: false, spinRate: 0, dropT: 0, armT: 0,
-      };
+    const u = g.userData;
+    texLoader.load('../models/slipmat_left.jpg', t => {
+      t.colorSpace = THREE.SRGBColorSpace;
+      if (u.slipmat && u.slipmat.material) {
+        u.slipmat.material = new THREE.MeshStandardMaterial({ map: t, roughness: 0.92, metalness: 0.02 });
+      }
     });
 
-    // Build real DirroDJ 2-channel Mixer in the center + blob shadow
-    const mix = makeMixer();
-    mix.position.set(0, 0, 0);
-    this.root.add(mix);
-    const mixSh = new THREE.Mesh(new THREE.PlaneGeometry(0.34, 0.48), shadowMat);
-    mixSh.rotation.x = -Math.PI / 2;
-    mixSh.position.set(0, -0.002, 0.01);
-    mix.add(mixSh);
-    this.mixer = mix;
+    // Platter 3D vinyl disc
+    const discMat = new THREE.MeshStandardMaterial({ map: makeVinylTex(), roughness: 0.32, metalness: 0.18 });
+    const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.0022, 64), [mDark, discMat, mDark]);
+    disc.position.y = 0.004;
+    disc.visible = false;
+    if (u.platter) u.platter.add(disc);
+
+    // Generous invisible platter tap target (play/pause)
+    const platterHit = new THREE.Mesh(new THREE.CylinderGeometry(0.165, 0.165, 0.04, 24), new THREE.MeshBasicMaterial({ visible: false }));
+    platterHit.position.y = 0.02;
+    if (u.platter) u.platter.add(platterHit);
+    this.platterHit = platterHit;
+
+    // Generous invisible touch hitbox over the MK2 pitch fader (rewired as Volume Fader!)
+    if (u.pitchTravel) {
+      const fzMid = (u.pitchTravel.z0 + u.pitchTravel.z1) * 0.5;
+      const fzLen = Math.abs(u.pitchTravel.z1 - u.pitchTravel.z0) + 0.09;
+      const faderHit = new THREE.Mesh(new THREE.BoxGeometry(0.105, 0.09, fzLen), new THREE.MeshBasicMaterial({ visible: false }));
+      faderHit.position.set(u.pitchTravel.x, (u.pitchCap ? u.pitchCap.position.y : 0.07) + 0.02, fzMid);
+      g.add(faderHit);
+      this.faderHit = faderHit;
+    }
+
+    const armYaw = u.arm && u.arm.userData && u.arm.userData.yaw;
+    const armPitch = u.arm && u.arm.userData && u.arm.userData.pitch;
+    const baseYaw = armYaw ? armYaw.rotation.y : 0;
+
+    this.deck = {
+      group: g, u, platter: u.platter, disc, discMat, armYaw, armPitch, baseYaw,
+      hasVinyl: false, playing: false, spinRate: 0, armT: 0,
+    };
+
+    // 2. Standing 3D Album Cover behind the turntable + half-popped 12" vinyl
+    const stand = new THREE.Group();
+    stand.position.set(0, 0, -0.205);
+    stand.visible = false;
+    this.root.add(stand);
+    this.standGroup = stand;
+
+    const standSh = new THREE.Mesh(new THREE.PlaneGeometry(0.40, 0.14), shadowMat);
+    standSh.rotation.x = -Math.PI / 2;
+    standSh.position.set(0, -0.001, 0.01);
+    stand.add(standSh);
+
+    const sleevePivot = new THREE.Group();
+    sleevePivot.position.set(0, 0.162, 0);
+    sleevePivot.rotation.x = -0.10;   // slight stylish backward lean
+    stand.add(sleevePivot);
+    this.sleevePivot = sleevePivot;
+
+    const edgeMat = new THREE.MeshStandardMaterial({ color: 0x151821, roughness: 0.85, metalness: 0.05 });
+    this.frontMat = new THREE.MeshStandardMaterial({ map: makeFrontCoverTex(), roughness: 0.52, metalness: 0.04 });
+    this.backMat = new THREE.MeshStandardMaterial({ map: makeBackCoverTex(), roughness: 0.62, metalness: 0.04 });
+    // BoxGeometry material order: +x, -x, +y, -y, +z (front), -z (back)
+    const sleeveMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(0.312, 0.312, 0.007),
+      [edgeMat, edgeMat, edgeMat, edgeMat, this.frontMat, this.backMat]
+    );
+    sleevePivot.add(sleeveMesh);
+
+    // Cover tap hitbox (flips front <-> back)
+    const coverHit = new THREE.Mesh(new THREE.BoxGeometry(0.33, 0.32, 0.045), new THREE.MeshBasicMaterial({ visible: false }));
+    sleevePivot.add(coverHit);
+    this.coverHit = coverHit;
+
+    // Half-popped 12" vinyl peeking out the top of the standing sleeve
+    this.peekDiscMat = new THREE.MeshStandardMaterial({ map: makeVinylTex(), roughness: 0.32, metalness: 0.18 });
+    const peekVinyl = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.0022, 64), [mDark, this.peekDiscMat, this.peekDiscMat]);
+    peekVinyl.rotation.x = Math.PI / 2;   // vertical standing disc facing camera
+    peekVinyl.position.set(0, 0.125, -0.002);   // half-popped up out of top of sleeve!
+    sleevePivot.add(peekVinyl);
+    this.peekVinyl = peekVinyl;
+
+    // Generous tap hitbox over the exposed upper half of the popping vinyl
+    const peekHit = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.19, 0.055), new THREE.MeshBasicMaterial({ visible: false }));
+    peekHit.position.set(0, 0.215, 0);
+    sleevePivot.add(peekHit);
+    this.peekHit = peekHit;
+
+    // Dedicated flying vinyl mesh for the 2-second flip-out & land animation (in root space)
+    this.flyDiscMat = new THREE.MeshStandardMaterial({ map: makeVinylTex(), roughness: 0.32, metalness: 0.18 });
+    const flyDisc = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.0022, 64), [mDark, this.flyDiscMat, this.flyDiscMat]);
+    flyDisc.visible = false;
+    this.root.add(flyDisc);
+    this.flyDisc = flyDisc;
+
+    this.setVolume(this.volume);
     this.ready = true;
   }
 
-  loadVinyl(deckIdx, track) {
-    const d = this.decks[deckIdx];
-    if (!d) return;
-    if (d.discMat.map) d.discMat.map.dispose();
-    d.discMat.map = makeVinylTex(track.title, track.artist, track.img);
-    d.discMat.needsUpdate = true;
-    d.hasVinyl = true;
-    d.disc.visible = true;
-    d.dropT = 0.001;
+  setVolume(v) {
+    this.volume = THREE.MathUtils.clamp(v, 0, 1);
+    if (!this.deck || !this.deck.u) return;
+    const u = this.deck.u;
+    if (u.pitchCap && u.pitchTravel) {
+      // Bottom of rail (z1) = 0% mute, Top of rail (z0) = 100% full volume (like a mixer channel fader)
+      u.pitchCap.position.z = u.pitchTravel.z1 + (u.pitchTravel.z0 - u.pitchTravel.z1) * this.volume;
+    }
+    if (u.zeroLED && u.zeroLED.userData && typeof u.zeroLED.userData.set === 'function') {
+      u.zeroLED.userData.set(this.volume > 0.05 ? 1 : 0);
+    }
   }
 
-  setPlaying(deckIdx, playing) {
-    const d = this.decks[deckIdx];
-    if (d) d.playing = !!playing;
+  showAlbum(track) {
+    if (!this.ready || !track) return;
+    this.shownTrack = track;
+    this.standGroup.visible = true;
+    this.flipTarget = 0;   // reset to front cover when selecting a new album
+
+    if (this.frontMat.map) this.frontMat.map.dispose();
+    this.frontMat.map = makeFrontCoverTex(track.title, track.artist, track.img);
+    this.frontMat.needsUpdate = true;
+
+    if (this.backMat.map) this.backMat.map.dispose();
+    this.backMat.map = makeBackCoverTex(track.title, track.artist, track.img);
+    this.backMat.needsUpdate = true;
+
+    if (this.peekDiscMat.map) this.peekDiscMat.map.dispose();
+    this.peekDiscMat.map = makeVinylTex(track.title, track.artist, track.img);
+    this.peekDiscMat.needsUpdate = true;
+
+    // Show the half-popped vinyl unless this exact track is already on the platter
+    const alreadyOnPlatter = (this.loadedTrack === track && this.deck.hasVinyl && !this.animatingDrop);
+    this.peekVinyl.visible = !alreadyOnPlatter;
+    this.peekHit.visible = !alreadyOnPlatter;
   }
 
-  setCrossfader(val) {
-    const xf = this.mixer && this.mixer.userData && this.mixer.userData.xf;
-    if (xf) xf.position.x = (val - 0.5) * 0.09;
+  toggleCoverFlip() {
+    if (!this.standGroup || !this.standGroup.visible) return false;
+    this.flipTarget = (this.flipTarget < 1.5) ? Math.PI : 0;
+    return this.flipTarget > 1.5;   // true = showing back cover
   }
 
-  step(dt, level = 0) {
+  // Trigger the 2.0-second cinematic flip-out from the album sleeve onto the platter!
+  triggerFlipDrop(track, onLanded) {
+    if (!this.ready || !track || this.animatingDrop) return false;
+    if (this.shownTrack !== track) this.showAlbum(track);
+
+    if (this.flyDiscMat.map) this.flyDiscMat.map.dispose();
+    this.flyDiscMat.map = makeVinylTex(track.title, track.artist, track.img);
+    this.flyDiscMat.needsUpdate = true;
+
+    // Capture exact start pose (peekVinyl in root-local space) & exact target platter pose
+    this.root.updateMatrixWorld(true);
+    const invRoot = new THREE.Matrix4().copy(this.root.matrixWorld).invert();
+
+    const mStart = new THREE.Matrix4().multiplyMatrices(invRoot, this.peekVinyl.matrixWorld);
+    const scTmp = new THREE.Vector3();
+    mStart.decompose(this._pStart, this._qStart, scTmp);
+
+    const platterWorld = new THREE.Vector3(0, 0.004, 0);
+    if (this.deck.platter) this.deck.platter.localToWorld(platterWorld);
+    this._pEnd.copy(platterWorld).applyMatrix4(invRoot);
+    this._qEnd.identity();   // flat horizontal on the platter
+
+    this.peekVinyl.visible = false;
+    this.peekHit.visible = false;
+    this.deck.disc.visible = false;
+    this.deck.hasVinyl = false;
+    this.deck.playing = false;
+
+    this.flyDisc.position.copy(this._pStart);
+    this.flyDisc.quaternion.copy(this._qStart);
+    this.flyDisc.visible = true;
+
+    this.loadedTrack = track;
+    this.animatingDrop = true;
+    this.dropT = 0;
+    this.onDropLanded = onLanded || null;
+    return true;
+  }
+
+  setPlaying(playing) {
+    if (this.deck) this.deck.playing = !!playing;
+  }
+
+  step(dt) {
     if (!this.ready) return;
-    for (const d of this.decks) {
-      if (d.dropT > 0 && d.dropT < 1) {
-        d.dropT = Math.min(1, d.dropT + dt * 3.2);
-        const e = 1 - Math.pow(1 - d.dropT, 3);
-        d.disc.position.y = 0.004 + (1 - e) * 0.22;
-        d.disc.rotation.x = (1 - e) * 0.45;
-      } else if (d.hasVinyl) {
-        d.disc.position.y = 0.004;
-        d.disc.rotation.x = 0;
+
+    // Smooth front <-> back cover flip
+    if (this.sleevePivot) {
+      this.flipAngle += (this.flipTarget - this.flipAngle) * Math.min(1, dt * 8);
+      this.sleevePivot.rotation.y = this.flipAngle;
+    }
+
+    // 2.0-second flip-out & land animation
+    if (this.animatingDrop) {
+      this.dropT = Math.min(1, this.dropT + dt / 2.0);
+      const t = this.dropT;
+      if (t < 0.35) {
+        // Phase 1 (0..0.7s): slide cleanly straight up out of the sleeve!
+        const u = t / 0.35;
+        const e = 1 - Math.pow(1 - u, 3);
+        this.flyDisc.position.copy(this._pStart);
+        this.flyDisc.position.y += e * 0.21;
+        this.flyDisc.quaternion.copy(this._qStart);
+      } else {
+        // Phase 2 (0.7..2.0s): graceful arc forward + flip from vertical to flat onto spindle!
+        const u = (t - 0.35) / 0.65;
+        const e = u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2;
+        const liftTop = this._pStart.clone();
+        liftTop.y += 0.21;
+        this.flyDisc.position.lerpVectors(liftTop, this._pEnd, e);
+        this.flyDisc.position.y += Math.sin(u * Math.PI) * 0.11;
+        this.flyDisc.quaternion.slerpQuaternions(this._qStart, this._qEnd, e);
       }
+
+      if (this.dropT >= 1) {
+        this.animatingDrop = false;
+        this.flyDisc.visible = false;
+        if (this.deck.discMat.map) this.deck.discMat.map.dispose();
+        this.deck.discMat.map = makeVinylTex(this.loadedTrack.title, this.loadedTrack.artist, this.loadedTrack.img);
+        this.deck.discMat.needsUpdate = true;
+        this.deck.disc.visible = true;
+        this.deck.hasVinyl = true;
+        this.deck.playing = true;
+        if (this.onDropLanded) {
+          const cb = this.onDropLanded;
+          this.onDropLanded = null;
+          cb(this.loadedTrack);
+        }
+      }
+    }
+
+    // Platter spin & tonearm tracking
+    const d = this.deck;
+    if (d) {
       const targetRate = (d.hasVinyl && d.playing) ? 1 : 0;
       d.spinRate += (targetRate - d.spinRate) * Math.min(1, dt * 6);
       if (d.platter) d.platter.rotation.y -= W33 * d.spinRate * dt;
@@ -189,9 +460,6 @@ export class TabletopGear {
       if (d.armYaw) d.armYaw.rotation.y = d.baseYaw - d.armT * 0.48;
       if (d.armPitch) d.armPitch.rotation.x = (d.armT > 0.1 && d.armT < 0.9) ? -0.10 : 0.01;
     }
-    // Drive mixer master VU meter if exposed
-    const vu = this.mixer && this.mixer.userData && this.mixer.userData.vu;
-    if (vu && typeof vu.set === 'function') vu.set(level, level);
   }
 }
 
@@ -250,7 +518,6 @@ void main() {
     const plane = new THREE.Mesh(new THREE.PlaneGeometry(this.W, this.H), this.mat);
     this.mesh.add(plane);
 
-    // Iconic Dirrogram glowing cyan projector line floating just underneath the hologram text
     const lm = new THREE.MeshBasicMaterial({
       color: 0x39e6ff, transparent: true, opacity: 0.72,
       depthWrite: false, toneMapped: false,
@@ -259,7 +526,6 @@ void main() {
     line.position.y = -this.H / 2 - 0.022;
     this.mesh.add(line);
 
-    // Generous invisible touch-hit pad so finger-dragging & pinching on the phone is effortless
     const hitPad = new THREE.Mesh(new THREE.PlaneGeometry(1.38, 0.34), new THREE.MeshBasicMaterial({ visible: false }));
     this.mesh.add(hitPad);
     this.hitObj = hitPad;
