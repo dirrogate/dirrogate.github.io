@@ -19,6 +19,12 @@ const startGate = document.getElementById('startGate');
 const startStatus = document.getElementById('startStatus');
 const startTitle = document.getElementById('startTitle');
 const visorTitle = document.getElementById('visorTitle');
+const startPitch = document.getElementById('startPitch');
+const vStartPitch = document.getElementById('vStartPitch');
+const pitchSlider = document.getElementById('pitchSlider');
+const vPitch = document.getElementById('vPitch');
+const monOffBtn = document.getElementById('monOff');
+const monOnBtn = document.getElementById('monOn');
 const opacitySide = document.getElementById('opacitySide');
 const opacitySlider = document.getElementById('opacitySlider');
 const opacityVal = document.getElementById('opacityVal');
@@ -49,6 +55,8 @@ function toast(msg, ms = 2400) {
 // Saved state
 const S = Object.assign({
   title: 'GEN X DJs · 33 1/3 · LIVE VLOG',
+  pitch: 0,
+  monitor: false,
   opacity: 100,
   trackMode: 'auto',   // 'auto' (6DOF MediaPipe) | 'manual' (locked for Quest 3)
   glasses: true,
@@ -62,9 +70,19 @@ function saveState() {
   try { localStorage.setItem(STORE_KEY, JSON.stringify(S)); } catch {}
 }
 
+function fmtPitch(st) {
+  const n = Number(st) || 0;
+  if (Math.abs(n) < 0.05) return '0.0 st (Natural)';
+  return (n > 0 ? '+' : '') + n.toFixed(1) + ' st';
+}
+
 // Sync initial UI from saved state
 startTitle.value = S.title;
 visorTitle.value = S.title;
+startPitch.value = String(S.pitch);
+pitchSlider.value = String(S.pitch);
+vStartPitch.textContent = fmtPitch(S.pitch);
+vPitch.textContent = fmtPitch(S.pitch);
 opacitySide.value = String(S.opacity);
 opacitySlider.value = String(S.opacity);
 scaleSlider.value = String(S.scale);
@@ -275,7 +293,20 @@ let facing = 'user';   // 'user' (selfie) | 'environment' (rear B-roll)
 let videoStream = null;
 let micStream = null;
 let audioCtx = null, analyser = null, micBuf = null, micRms = 0;
+let pitchNode = null, recAudioDest = null, monGain = null;
 let flipping = false;
+
+function syncVoiceAudio() {
+  vStartPitch.textContent = fmtPitch(S.pitch);
+  vPitch.textContent = fmtPitch(S.pitch);
+  if (pitchNode) {
+    const p = pitchNode.parameters.get('semitones');
+    if (p) p.setValueAtTime(Number(S.pitch) || 0, audioCtx.currentTime);
+  }
+  if (monGain) monGain.gain.setValueAtTime(S.monitor ? 0.9 : 0.0, audioCtx.currentTime);
+  monOffBtn.classList.toggle('active', !S.monitor);
+  monOnBtn.classList.toggle('active', S.monitor);
+}
 
 async function startMic() {
   if (micStream && micStream.getAudioTracks().some(t => t.readyState === 'live')) return;
@@ -283,12 +314,30 @@ async function startMic() {
     audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
     video: false
   });
-  audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  audioCtx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'interactive' });
   const src = audioCtx.createMediaStreamSource(micStream);
   analyser = audioCtx.createAnalyser();
   analyser.fftSize = 256;
   micBuf = new Uint8Array(analyser.fftSize);
   src.connect(analyser);
+
+  recAudioDest = audioCtx.createMediaStreamDestination();
+  monGain = audioCtx.createGain();
+  monGain.gain.value = 0;
+  monGain.connect(audioCtx.destination);
+
+  try {
+    await audioCtx.audioWorklet.addModule('./pitch-worklet.js');
+    pitchNode = new AudioWorkletNode(audioCtx, 'vlog-pitch', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2] });
+    src.connect(pitchNode);
+    pitchNode.connect(recAudioDest);
+    pitchNode.connect(monGain);
+  } catch (e) {
+    console.warn('Pitch worklet unavailable, recording dry mic:', e);
+    src.connect(recAudioDest);
+    src.connect(monGain);
+  }
+  syncVoiceAudio();
 }
 
 function readMicRms() {
@@ -540,7 +589,8 @@ function toggleRec() {
     if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
     const mime = pickMime();
     const tracks = [...outCanvas.captureStream(30).getVideoTracks()];
-    if (micStream) tracks.push(...micStream.getAudioTracks());
+    const aStream = recAudioDest ? recAudioDest.stream : micStream;
+    if (aStream) tracks.push(...aStream.getAudioTracks());
     const stream = new MediaStream(tracks);
     recChunks = [];
     recorder = new MediaRecorder(stream, mime ? { mimeType: mime, videoBitsPerSecond: 6_000_000, audioBitsPerSecond: 128_000 } : { videoBitsPerSecond: 6_000_000 });
@@ -603,6 +653,17 @@ function loop(now) {
 function setTitle(val) { S.title = val; startTitle.value = val; visorTitle.value = val; saveState(); }
 startTitle.oninput = () => setTitle(startTitle.value);
 visorTitle.oninput = () => setTitle(visorTitle.value);
+
+function setPitchVal(val) {
+  S.pitch = Number(val) || 0;
+  startPitch.value = String(S.pitch);
+  pitchSlider.value = String(S.pitch);
+  syncVoiceAudio(); saveState();
+}
+startPitch.oninput = () => setPitchVal(startPitch.value);
+pitchSlider.oninput = () => setPitchVal(pitchSlider.value);
+monOffBtn.onclick = () => { S.monitor = false; syncVoiceAudio(); saveState(); };
+monOnBtn.onclick = () => { S.monitor = true; syncVoiceAudio(); saveState(); toast('Monitor ON — use headphones to avoid feedback', 2600); };
 
 function setOpacity(v) {
   S.opacity = Number(v);
