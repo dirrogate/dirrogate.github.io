@@ -16,6 +16,7 @@ const outCanvas = document.getElementById('outCanvas');
 const outCtx = outCanvas.getContext('2d');
 const statusDot = document.getElementById('statusDot');
 const statusTxt = document.getElementById('statusTxt');
+const trackBadge = document.getElementById('trackBadge');
 const toastEl = document.getElementById('toast');
 const startGate = document.getElementById('startGate');
 const startStatus = document.getElementById('startStatus');
@@ -562,6 +563,7 @@ function syncCameraModeUI() {
   gearRig.root.visible = !isSelfie && S.rearGearOn;
   holo.mesh.visible = !isSelfie && S.rearHoloOn;
   sideOpacity.style.display = isSelfie ? 'flex' : 'none';
+  trackBadge.style.display = isSelfie ? 'block' : 'none';
   rearBar.classList.toggle('show', !isSelfie && !rearBarHidden);
   btnShowBar.style.display = (!isSelfie && rearBarHidden) ? 'inline-flex' : 'none';
   btnRearTarget.style.display = isSelfie ? 'none' : 'inline-flex';
@@ -688,6 +690,8 @@ function stepTracking(now, dt) {
           const raw = {};
           for (const cat of cats) raw[cat.categoryName] = cat.score;
           const rawJaw = raw.jawOpen || 0;
+          const rawBlinkL = raw.eyeBlinkLeft || 0, rawBlinkR = raw.eyeBlinkRight || 0;
+          const blinkAsym = Math.abs(rawBlinkL - rawBlinkR);
           // Synthesize smirk / horizontal twist only on 26-morph cyberdirro_plate.glb; 51-morph Beanie uses native ARKit targets directly!
           const extraSmileL = avatarHasFull51 ? 0 : ((raw.mouthDimpleRight || 0) * 0.9 + (raw.mouthRight || 0) * 0.65);
           const extraSmileR = avatarHasFull51 ? 0 : ((raw.mouthDimpleLeft || 0) * 0.9 + (raw.mouthLeft || 0) * 0.65);
@@ -707,10 +711,13 @@ function stepTracking(now, dt) {
             if ((lk === 'mouthclose' || lk === 'mouthpressleft' || lk === 'mouthpressright') && rawJaw > 0.10) {
               v *= Math.max(0, 1 - rawJaw * 3.5);
             }
-            // Keep upper eyelids at 0% default open rest pose (deadzone <= 0.42 removes phone-gaze droop); full blinks still close cleanly!
+            // Keep upper eyelids at 0% default open rest pose (symmetric phone-gaze deadzone 0.40),
+            // while asymmetric single-eye WINKS drop deadzone to 0.16 so winks always pop crisply!
             if (lk === 'eyeblinkleft' || lk === 'eyeblinkright') {
               const s = cat.score;
-              v = (s <= 0.42) ? 0.0 : ((s - 0.42) / 0.48);
+              const isWinkEye = blinkAsym >= 0.14 && ((cat.categoryName === 'eyeBlinkLeft' && rawBlinkL > rawBlinkR) || (cat.categoryName === 'eyeBlinkRight' && rawBlinkR > rawBlinkL));
+              const dz = isWinkEye ? 0.16 : 0.40;
+              v = (s <= dz) ? 0.0 : Math.min(1.0, (s - dz) / (isWinkEye ? 0.36 : 0.48));
             } else if (lk === 'eyelookdownleft' || lk === 'eyelookdownright') {
               v *= 0.20;
             } else if (lk === 'eyesquintleft' || lk === 'eyesquintright') {
@@ -920,8 +927,9 @@ const endPtr = e => {
 outCanvas.addEventListener('pointerup', endPtr);
 outCanvas.addEventListener('pointercancel', endPtr);
 
-// ---- Direct-to-Phone-Storage MediaRecorder ----
+// ---- Direct-to-Phone-Storage MediaRecorder (exact 24 fps wall-clock frame pacer so duration ALWAYS matches real time!) ----
 let recording = false, recorder = null, recChunks = [], recStartT = 0;
+let recVideoTrack = null, recNextFrameT = 0;
 
 function recElapsed() {
   const s = Math.floor((performance.now() - recStartT) / 1000);
@@ -943,12 +951,17 @@ function toggleRec() {
     recording = false;
     btnRec.classList.remove('recording');
     if (recorder && recorder.state !== 'inactive') recorder.stop();
+    if (recVideoTrack) { try { recVideoTrack.stop(); } catch {} recVideoTrack = null; }
     return;
   }
   try {
     if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
     const mime = pickMime();
-    const tracks = [...outCanvas.captureStream(24).getVideoTracks()];
+    // Use captureStream(0) + manual requestFrame() on a 24.0 fps wall-clock pacer so MediaRecorder
+    // never shortens video duration when the phone's GPU dips below 24 fps!
+    const vStream = outCanvas.captureStream(0);
+    recVideoTrack = vStream.getVideoTracks()[0] || null;
+    const tracks = recVideoTrack ? [recVideoTrack] : [...outCanvas.captureStream(24).getVideoTracks()];
     const aStream = recAudioDest ? recAudioDest.stream : micStream;
     if (aStream) tracks.push(...aStream.getAudioTracks());
     recChunks = [];
@@ -966,6 +979,7 @@ function toggleRec() {
     };
     recorder.start(500);
     recStartT = performance.now();
+    recNextFrameT = recStartT;
     recording = true;
     btnRec.classList.add('recording');
     drawer.classList.remove('open');
@@ -976,10 +990,12 @@ btnRec.onclick = toggleRec;
 
 // ---- Main Composite Render Loop (24 fps cinema cadence — matches DirroDJ GOPRO 2 & saves M33 GPU/CPU!) ----
 const FRAME_MS = 1000 / 24;   // 41.67 ms
-let prevT = performance.now(), lastDrawT = 0;
+let prevT = performance.now(), lastDrawT = 0, fpsSmooth = 24;
 function loop(now) {
   requestAnimationFrame(loop);
   if (now - lastDrawT < FRAME_MS - 2.0) return;   // gate 60/120 Hz display down to crisp 24 fps
+  const rawDt = Math.max(0.001, (now - lastDrawT) / 1000);
+  if (lastDrawT > 0) fpsSmooth = fpsSmooth * 0.85 + Math.min(30, 1 / rawDt) * 0.15;
   lastDrawT = now;
   const dt = Math.min(0.08, (now - prevT) / 1000);
   prevT = now;
@@ -1023,6 +1039,13 @@ function loop(now) {
     glassesPivot.visible = wantGlasses;
     if (!recording) setStatus(S.trackMode === 'manual' ? 'MANUAL + MIC' : faceLocked ? '6DOF LOCKED' : (mpReady ? 'SEARCHING FACE…' : 'MIC LIP-SYNC'), faceLocked || S.trackMode === 'manual' ? 'ok' : 'warn');
     else setStatus('REC ' + recElapsed(), 'rec');
+    // Update bottom selfie tracking readout (screen-only, never burned into MP4)
+    const isVoiceOnly = (S.trackMode === 'manual') || !faceLocked || !mpReady;
+    trackBadge.classList.toggle('voice', isVoiceOnly);
+    if (S.trackMode === 'manual') trackBadge.textContent = `⚠ VOICE DRIVEN (MANUAL) · ${Math.round(fpsSmooth)} fps`;
+    else if (!mpReady) trackBadge.textContent = `⚠ VOICE DRIVEN (LOADING AI…) · ${Math.round(fpsSmooth)} fps`;
+    else if (!faceLocked) trackBadge.textContent = `⚠ VOICE DRIVEN (NO FACE LOCK) · ${Math.round(fpsSmooth)} fps`;
+    else trackBadge.textContent = `● FACE TRACK 51 · ${Math.round(fpsSmooth)} fps`;
   } else {
     readMicRms();
     const lvl = vlogDecks.readLevel();
@@ -1054,6 +1077,17 @@ function loop(now) {
   // 3. Live single-pass Cinema FX (Black Pro-Mist, 35mm Halation, Corner CA, MIAMI Grade, Film Grain)
   if (S.cinePreset && S.cinePreset !== 'off' && S.cineStr > 0) {
     cinemaFx.apply(outCanvas, outCtx, S.cinePreset, S.cineStr / 100, now * 0.001);
+  }
+
+  // 4. Push exact 24.0 fps wall-clock frames to MediaRecorder (duplicates current frame if GPU dipped so duration stays 1:1!)
+  if (recording && recVideoTrack && typeof recVideoTrack.requestFrame === 'function') {
+    let pushed = 0;
+    while (recNextFrameT <= now && pushed < 4) {
+      recVideoTrack.requestFrame();
+      recNextFrameT += FRAME_MS;
+      pushed++;
+    }
+    if (now - recNextFrameT > FRAME_MS * 4) recNextFrameT = now;
   }
 }
 
