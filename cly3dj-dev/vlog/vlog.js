@@ -279,7 +279,15 @@ async function selectBeanie(key) {
     try {
       const gltf = await loader.loadAsync(BEANIE_URLS[k]);
       bRoot = gltf.scene;
-      bRoot.traverse(o => { if (o.isMesh) o.frustumCulled = false; });
+      bRoot.traverse(o => {
+        if (!o.isMesh) return;
+        o.frustumCulled = false;
+        // Boost IBL reflection on custom metallic/matte fabric beanies so they catch the same soft sheen as Blender's viewport!
+        const mats = Array.isArray(o.material) ? o.material : [o.material];
+        for (const mt of mats) {
+          if (mt && 'envMapIntensity' in mt) mt.envMapIntensity = 2.4;
+        }
+      });
       beanieCache[k] = bRoot;
     } catch (e) {
       console.warn('Beanie load failed:', e);
@@ -699,12 +707,14 @@ function stepTracking(now, dt) {
             if ((lk === 'mouthclose' || lk === 'mouthpressleft' || lk === 'mouthpressright') && rawJaw > 0.10) {
               v *= Math.max(0, 1 - rawJaw * 3.5);
             }
-            // Keep eyelids cleanly open at rest (max ~10-12% when looking slightly down at phone), while real blinks still close fully!
+            // Keep upper eyelids at 0% default open rest pose (deadzone <= 0.42 removes phone-gaze droop); full blinks still close cleanly!
             if (lk === 'eyeblinkleft' || lk === 'eyeblinkright') {
               const s = cat.score;
-              v = (s <= 0.34) ? (s * 0.32) : (0.11 + ((s - 0.34) / 0.56) * 0.89);
+              v = (s <= 0.42) ? 0.0 : ((s - 0.42) / 0.48);
+            } else if (lk === 'eyelookdownleft' || lk === 'eyelookdownright') {
+              v *= 0.20;
             } else if (lk === 'eyesquintleft' || lk === 'eyesquintright') {
-              v *= 0.55;
+              v *= 0.40;
             }
             if (lk === 'jawopen') v = Math.max(v, rms * 0.45);
             setMorph(mName, v, 0.88);

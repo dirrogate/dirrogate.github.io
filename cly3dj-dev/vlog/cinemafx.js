@@ -41,10 +41,10 @@ void main() {
   vec2 centered = vUv - 0.5;
   float r2 = dot(centered, centered);
 
-  // 1. Subtle radial corner chromatic aberration + Radial DoF (Circle of Isolation bokeh blur toward frame edges)
+  // 1. Subtle radial corner chromatic aberration (kept tight so it never creates double-image ghosting)
   vec3 base;
   if (uCa > 0.001) {
-    vec2 caOff = centered * r2 * uTexel * (6.5 * uCa * uStrength);
+    vec2 caOff = centered * r2 * uTexel * (3.2 * uCa * uStrength);
     base.r = texture2D(uTex, clamp(vUv + caOff, 0.0, 1.0)).r;
     base.g = texture2D(uTex, vUv).g;
     base.b = texture2D(uTex, clamp(vUv - caOff, 0.0, 1.0)).b;
@@ -52,39 +52,26 @@ void main() {
     base = texture2D(uTex, vUv).rgb;
   }
 
-  // 1b. Subtle global optical micro-soften (DirroDJ cinematics.js CGI soften) so 3D avatar & turntable
-  // match the phone camera's organic lens softness even in the sharp center zone!
-  {
-    vec2 sp = uTexel * (1.35 * uStrength);
-    vec3 micro = (
-      texture2D(uTex, clamp(vUv + vec2( sp.x,  0.0), 0.0, 1.0)).rgb +
-      texture2D(uTex, clamp(vUv + vec2(-sp.x,  0.0), 0.0, 1.0)).rgb +
-      texture2D(uTex, clamp(vUv + vec2( 0.0,  sp.y), 0.0, 1.0)).rgb +
-      texture2D(uTex, clamp(vUv + vec2( 0.0, -sp.y), 0.0, 1.0)).rgb
-    ) * 0.25;
-    base = mix(base, micro, clamp(0.42 * uStrength, 0.0, 0.48));
-  }
+  // 1b. Smooth Gaussian optical soften + Radial DoF (tight 1.2..3.2 px radius so edges soften cleanly with ZERO double images!)
+  float dofAmt = smoothstep(0.14, 0.62, r2) * uStrength;
+  vec2 sp1 = uTexel * (1.1 + dofAmt * 1.4);
+  vec2 sp2 = uTexel * (2.0 + dofAmt * 2.4);
+  vec3 soft =
+    base * 0.24 +
+    (texture2D(uTex, clamp(vUv + vec2( sp1.x,  0.0), 0.0, 1.0)).rgb +
+     texture2D(uTex, clamp(vUv + vec2(-sp1.x,  0.0), 0.0, 1.0)).rgb +
+     texture2D(uTex, clamp(vUv + vec2( 0.0,  sp1.y), 0.0, 1.0)).rgb +
+     texture2D(uTex, clamp(vUv + vec2( 0.0, -sp1.y), 0.0, 1.0)).rgb) * 0.12 +
+    (texture2D(uTex, clamp(vUv + vec2( sp2.x,  sp2.y), 0.0, 1.0)).rgb +
+     texture2D(uTex, clamp(vUv + vec2(-sp2.x,  sp2.y), 0.0, 1.0)).rgb +
+     texture2D(uTex, clamp(vUv + vec2( sp2.x, -sp2.y), 0.0, 1.0)).rgb +
+     texture2D(uTex, clamp(vUv + vec2(-sp2.x, -sp2.y), 0.0, 1.0)).rgb) * 0.07;
+  base = mix(base, soft, clamp(0.28 * uStrength + dofAmt * 0.65, 0.0, 0.88));
 
-  float dofAmt = smoothstep(0.08, 0.56, r2) * uStrength;
-  if (dofAmt > 0.01) {
-    vec2 dr = uTexel * (10.0 * dofAmt);
-    vec3 blur = (
-      texture2D(uTex, clamp(vUv + vec2( dr.x,  0.0), 0.0, 1.0)).rgb +
-      texture2D(uTex, clamp(vUv + vec2(-dr.x,  0.0), 0.0, 1.0)).rgb +
-      texture2D(uTex, clamp(vUv + vec2( 0.0,  dr.y), 0.0, 1.0)).rgb +
-      texture2D(uTex, clamp(vUv + vec2( 0.0, -dr.y), 0.0, 1.0)).rgb +
-      texture2D(uTex, clamp(vUv + vec2( dr.x,  dr.y) * 0.72, 0.0, 1.0)).rgb +
-      texture2D(uTex, clamp(vUv + vec2(-dr.x,  dr.y) * 0.72, 0.0, 1.0)).rgb +
-      texture2D(uTex, clamp(vUv + vec2( dr.x, -dr.y) * 0.72, 0.0, 1.0)).rgb +
-      texture2D(uTex, clamp(vUv + vec2(-dr.x, -dr.y) * 0.72, 0.0, 1.0)).rgb
-    ) * 0.125;
-    base = mix(base, blur, clamp(dofAmt * 0.85, 0.0, 0.85));
-  }
-
-  // 2. Wide-radius Black Pro-Mist + 35mm Halation bloom (calibrated for live phone camera highlights!)
-  float thresh = mix(0.54, 0.34, uStrength);
-  vec2 r1 = uTexel * 9.0;
-  vec2 r2r = uTexel * 24.0;
+  // 2. Smooth Black Pro-Mist + 35mm Halation bloom (only on genuine bright highlights >= 0.56 so dark beanies/records never ghost!)
+  float thresh = mix(0.72, 0.54, uStrength);
+  vec2 r1 = uTexel * 3.5;
+  vec2 r2r = uTexel * 7.5;
   vec3 bloom =
     (sampleHi(vUv + vec2( r1.x, 0.0), thresh) +
      sampleHi(vUv + vec2(-r1.x, 0.0), thresh) +
@@ -93,14 +80,14 @@ void main() {
     (sampleHi(vUv + vec2( r2r.x,  r2r.y), thresh) +
      sampleHi(vUv + vec2(-r2r.x,  r2r.y), thresh) +
      sampleHi(vUv + vec2( r2r.x, -r2r.y), thresh) +
-     sampleHi(vUv + vec2(-r2r.x, -r2r.y), thresh)) * 0.12;
+     sampleHi(vUv + vec2(-r2r.x, -r2r.y), thresh)) * 0.09;
 
   // Screen-blend highlight halation + dreamy Black Pro-Mist atmospheric veil
-  vec3 halo = bloom * uHaloTint * (uHalo * uStrength * 2.15);
-  vec3 col = 1.0 - (1.0 - base) * (1.0 - clamp(halo, 0.0, 0.94));
+  vec3 halo = bloom * uHaloTint * (uHalo * uStrength * 1.65);
+  vec3 col = 1.0 - (1.0 - base) * (1.0 - clamp(halo, 0.0, 0.90));
   if (uVeil > 0.001) {
-    float vAmt = uVeil * uStrength * 1.45;
-    col = mix(col, max(col * 0.95, bloom * 0.95 + 0.03), clamp(vAmt, 0.0, 0.38));
+    float vAmt = uVeil * uStrength * 1.15;
+    col = mix(col, max(col * 0.96, bloom * 0.85 + 0.022), clamp(vAmt, 0.0, 0.28));
   }
 
   // 3. Optional MIAMI cinema grade (exact DirroDJ cinematics.js formula: teal shadows + pink-magenta highlights)
