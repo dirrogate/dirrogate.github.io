@@ -3991,3 +3991,11 @@ Both BEAT 1 buttons are gone for good (owner: not coming back; deck B's slot is 
 - Owner: lock all `/vlog/` recordings to 24 fps for cinema cadence (matching DirroDJ GOPRO 2 720p24) and lower M33 GPU/CPU load.
 - web/vlog/vlog.js: set `getUserMedia` `frameRate: { ideal: 24 }`, `outCanvas.captureStream(24)`, and gated `loop()` at `1000 / 24` ms (`41.67 ms`) so 60–120 Hz phone displays never waste GPU cycles rendering duplicate frames.
 - Syntax + comment-scan checked. Zero core DirroDJ files touched.
+
+## Gemini_NEON_2026-12-03 #958 Vlog 4-vinyl rack append, Dirrogate slipmat, open eyelids at rest, CGI micro-soften & Swappable Fitted Beanies (`dj_beanie` + `beanie2`) (web/vlog/) (owner, 3 Dec)
+- Owner: (1) `+ MP3` replaced the single vinyl instead of appending up to 4 thumbnails; (2) avatar looked sharper than the camera even with Cinema FX on; (3) use Dirrogate slipmat (`slipmat_right.jpg`); (4) eyelids at rest were almost closed (cap to 10-12% at rest); (5) make `dj_beanie.glb` matte black + dark red band (`512px` WebP) and `beanie2.glb` matte black (`512px` WebP), fit both to avatar head, save review `.blend`, and add a Beanie selector in Setup.
+- web/vlog/decks.js: `addFiles()` now appends newly picked MP3s onto `this.tracks` (up to 4, skipping duplicates & evicting oldest only past 4) instead of wiping the rack on each file pick.
+- web/vlog/gear.js: switched turntable slipmat to `../models/slipmat_right.jpg` (Dirrogate).
+- web/vlog/cinemafx.js: added a 4-tap global optical micro-soften (`0.42 * uStrength`) before Radial DoF so 3D avatar & turntable match the camera's lens softness even in the sharp center.
+- web/vlog/vlog.js + web/vlog/index.html: remapped `eyeBlinkLeft/Right` (`<= 0.34 -> * 0.32`, keeping resting eyelids <= ~11% closed while full blinks still close to 100%) + softened `eyeSquint` (`* 0.55`). Added `Beanie Style` selector (`DEFAULT` / `DJ BEANIE` / `BEANIE 2`) mounting `web/models/props/dj_beanie_vlog.glb` (`90.3 KB`, matte `roughness=0.86`, yellow band recolored dark red) or `web/models/props/beanie2_vlog.glb` (`240.3 KB`, matte knit black `roughness=0.88`) onto `beaniePivot` inside `avatarPivot`. Saved `blender/avatar_photo/beanies_fit_review.blend` for visual inspection in Blender UI.
+- Syntax + comment-scan checked. Zero core DirroDJ files touched.

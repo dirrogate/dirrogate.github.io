@@ -157,21 +157,33 @@ export class VlogDecks {
     arr = arr.slice(0, MAX_VINYLS);
     if (!arr.length) return 0;
 
-    // Clear old URLs
-    for (const t of this.tracks) {
-      if (t.url) URL.revokeObjectURL(t.url);
-      if (t.artUrl) URL.revokeObjectURL(t.artUrl);
+    // If restoring from OPFS (saveToOpfs=false), start fresh; if user picks from +MP3 (saveToOpfs=true),
+    // APPEND onto existing tracks up to MAX_VINYLS (4) so picking 1 file at a time fills all 4 rack slots!
+    if (!saveToOpfs) {
+      for (const t of this.tracks) {
+        if (t.url) URL.revokeObjectURL(t.url);
+        if (t.artUrl) URL.revokeObjectURL(t.artUrl);
+      }
+      this.tracks = [];
     }
-    this.tracks = [];
 
     const dir = saveToOpfs ? await this._opfsDir() : null;
-    if (dir) {
-      try {
-        for await (const [name] of dir.entries()) await dir.removeEntry(name);
-      } catch {}
-    }
+    let addedCount = 0;
 
     for (const file of arr) {
+      // Skip duplicate filename already in rack
+      const existIdx = this.tracks.findIndex(t => t.name === file.name);
+      if (existIdx >= 0) {
+        this.selected = existIdx;
+        continue;
+      }
+      // If rack is already full (4 records), evict the oldest track & remove from OPFS
+      while (this.tracks.length >= MAX_VINYLS) {
+        const old = this.tracks.shift();
+        if (old.url) URL.revokeObjectURL(old.url);
+        if (old.artUrl) URL.revokeObjectURL(old.artUrl);
+        if (dir) { try { await dir.removeEntry(old.name); } catch {} }
+      }
       const ab = await file.arrayBuffer();
       let tag = {};
       try { tag = readID3(ab) || {}; } catch {}
@@ -188,6 +200,8 @@ export class VlogDecks {
         img: pic ? pic.img : null,
         backImg: backPic ? backPic.img : null,
       });
+      addedCount++;
+      this.selected = this.tracks.length - 1;
       if (dir) {
         try {
           const fh = await dir.getFileHandle(file.name, { create: true });
@@ -197,9 +211,9 @@ export class VlogDecks {
         } catch {}
       }
     }
-    this.selected = 0;
+    if (!saveToOpfs) this.selected = 0;
     this.onUpdate();
-    return this.tracks.length;
+    return saveToOpfs ? addedCount : this.tracks.length;
   }
 
   loadToDeck(deckIdx, trackIdx = this.selected) {

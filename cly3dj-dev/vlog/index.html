@@ -171,6 +171,8 @@
   input[type="text"].holo { color: #38bdf8; }
   input[type="range"] { width: 100%; accent-color: var(--cyan); }
   .seg { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .seg.seg3 { grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  .seg.seg3 button { font-size: 11px; padding: 8px 4px; }
   .seg.seg4 { grid-template-columns: repeat(4, 1fr); gap: 6px; }
   .seg.seg4 button { font-size: 10.5px; padding: 8px 3px; }
   .seg button {
@@ -306,6 +308,15 @@
       <div class="seg">
         <button id="avPlate" class="active">CYBERDIRRO PLATE 51</button>
         <button id="avBeanie">CLY3DJ BEANIE 51</button>
+      </div>
+    </div>
+
+    <div class="field">
+      <span>Beanie Style</span>
+      <div class="seg seg3">
+        <button id="bnDefault" class="active">DEFAULT</button>
+        <button id="bnDj">DJ BEANIE</button>
+        <button id="bnTwo">BEANIE 2</button>
       </div>
     </div>
 

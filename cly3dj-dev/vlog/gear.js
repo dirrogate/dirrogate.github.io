@@ -228,7 +228,7 @@ export class TabletopGear {
     g.add(sh);
 
     const u = g.userData;
-    texLoader.load('../models/slipmat_left.jpg', t => {
+    texLoader.load('../models/slipmat_right.jpg', t => {
       t.colorSpace = THREE.SRGBColorSpace;
       if (u.slipmat && u.slipmat.material) {
         u.slipmat.material = new THREE.MeshStandardMaterial({ map: t, roughness: 0.92, metalness: 0.02 });

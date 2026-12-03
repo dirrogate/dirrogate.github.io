@@ -27,6 +27,9 @@ const startAvPlateBtn = document.getElementById('startAvPlate');
 const startAvBeanieBtn = document.getElementById('startAvBeanie');
 const avPlateBtn = document.getElementById('avPlate');
 const avBeanieBtn = document.getElementById('avBeanie');
+const bnDefaultBtn = document.getElementById('bnDefault');
+const bnDjBtn = document.getElementById('bnDj');
+const bnTwoBtn = document.getElementById('bnTwo');
 const startPortBtn = document.getElementById('startPort');
 const startLandBtn = document.getElementById('startLand');
 const fmtPortBtn = document.getElementById('fmtPort');
@@ -81,7 +84,8 @@ function toast(msg, ms = 2400) {
 }
 
 const S = Object.assign({
-  avatar: 'plate',      // 'plate' (cyberdirro_plate.glb) | 'beanie51' (cly3dj_beanie_plate_51.glb)
+  avatar: 'plate',      // 'plate' (cyberdirro_plate_51.glb) | 'beanie51' (cly3dj_beanie_plate_51.glb)
+  beanie: 'default',    // 'default' | 'dj' (dj_beanie_vlog.glb) | 'beanie2' (beanie2_vlog.glb)
   format: 'portrait',   // 'portrait' (720x1280) | 'landscape' (1280x720)
   title: 'GEN X DJs · 33 1/3 · LIVE VLOG',
   holoText: 'TONIGHT LIVE IN THE BOOTH · 33 1/3 RPM',
@@ -162,6 +166,8 @@ const headRig = new THREE.Group();
 scene.add(headRig);
 const avatarPivot = new THREE.Group();
 headRig.add(avatarPivot);
+const beaniePivot = new THREE.Group();
+avatarPivot.add(beaniePivot);
 const glassesPivot = new THREE.Group();
 headRig.add(glassesPivot);
 
@@ -233,18 +239,55 @@ function stepVisorHud(dt) {
   hudTex.needsUpdate = true;
 }
 
-// ---- Load Avatar (CYBERDIRRO PLATE 51 / CLY3DJ BEANIE 51) + VR GLASSES ----
+// ---- Load Avatar (CYBERDIRRO PLATE 51 / CLY3DJ BEANIE 51) + Swappable Beanies + VR GLASSES ----
 const AVATAR_URLS = {
   plate: '../models/avatar/cyberdirro_plate_51.glb',
   beanie51: '../models/avatar/cly3dj_beanie_plate_51.glb',
 };
+const BEANIE_URLS = {
+  dj: '../models/props/dj_beanie_vlog.glb',
+  beanie2: '../models/props/beanie2_vlog.glb',
+};
 const loader = new GLTFLoader();
 if (MeshoptDecoder) loader.setMeshoptDecoder(MeshoptDecoder);
 const avatarCache = {};
+const beanieCache = {};
 let activeAvatarKey = null;
 let avatarHasFull51 = false;
 const internalMeshes = [];   // #947 AvatarCorneas, AvatarEyes, AvatarTeeth, Breastplate_InnerBaffle (hidden whenever opacity < 100%)
 const morphTargets = [];
+
+async function selectBeanie(key) {
+  const k = (key === 'dj' || key === 'beanie2') ? key : 'default';
+  S.beanie = k;
+  bnDefaultBtn.classList.toggle('active', k === 'default');
+  bnDjBtn.classList.toggle('active', k === 'dj');
+  bnTwoBtn.classList.toggle('active', k === 'beanie2');
+  saveState();
+
+  // Hide built-in Cyberdirro_Beanie on CLY3DJ BEANIE 51 when a custom beanie is selected
+  const curAv = activeAvatarKey && avatarCache[activeAvatarKey];
+  if (curAv && curAv.builtinBeanie) {
+    curAv.builtinBeanie.visible = (k === 'default');
+  }
+
+  while (beaniePivot.children.length) beaniePivot.remove(beaniePivot.children[0]);
+  if (k === 'default' || !modelsStarted) return;
+
+  let bRoot = beanieCache[k];
+  if (!bRoot) {
+    try {
+      const gltf = await loader.loadAsync(BEANIE_URLS[k]);
+      bRoot = gltf.scene;
+      bRoot.traverse(o => { if (o.isMesh) o.frustumCulled = false; });
+      beanieCache[k] = bRoot;
+    } catch (e) {
+      console.warn('Beanie load failed:', e);
+      return;
+    }
+  }
+  if (S.beanie === k) beaniePivot.add(bRoot);
+}
 
 async function selectAvatar(key) {
   const k = AVATAR_URLS[key] ? key : 'plate';
@@ -264,7 +307,7 @@ async function selectAvatar(key) {
     const root = avGltf.scene;
     root.updateMatrixWorld(true);
 
-    let headBone = null, leftEye = null, rightEye = null, leftEyeball = null, rightEyeball = null, eyesCombined = null;
+    let headBone = null, leftEye = null, rightEye = null, leftEyeball = null, rightEyeball = null, eyesCombined = null, builtinBeanie = null;
     const internals = [], morphs = [];
     let hasFull51 = false;
     root.traverse(o => {
@@ -277,6 +320,7 @@ async function selectAvatar(key) {
       if (o.isMesh) {
         o.frustumCulled = false;
         if (/cornea|eye|teeth|baffle|tongue|mouth/i.test(o.name)) internals.push(o);
+        if (!builtinBeanie && /beanie/i.test(o.name)) builtinBeanie = o;
         if (!leftEyeball && /lefteyeball/i.test(o.name)) leftEyeball = o;
         if (!rightEyeball && /righteyeball/i.test(o.name)) rightEyeball = o;
         if (!eyesCombined && /^avatareyes$/i.test(o.name)) eyesCombined = o;
@@ -308,17 +352,20 @@ async function selectAvatar(key) {
       eyePos.y += 0.055;
     }
     root.position.sub(eyePos);
-    entry = { root, internals, morphs, hasFull51 };
+    entry = { root, internals, morphs, hasFull51, builtinBeanie };
     avatarCache[k] = entry;
   }
 
-  while (avatarPivot.children.length) avatarPivot.remove(avatarPivot.children[0]);
+  for (const ch of [...avatarPivot.children]) {
+    if (ch !== beaniePivot) avatarPivot.remove(ch);
+  }
   avatarPivot.add(entry.root);
   internalMeshes.length = 0; internalMeshes.push(...entry.internals);
   morphTargets.length = 0; morphTargets.push(...entry.morphs);
   avatarHasFull51 = entry.hasFull51;
   for (const mk in smoothMorphs) delete smoothMorphs[mk];
   activeAvatarKey = k;
+  await selectBeanie(S.beanie);
   applyVisualSettings();
 }
 
@@ -651,6 +698,13 @@ function stepTracking(now, dt) {
             if (lk === 'mouthlowerdownleft' || lk === 'mouthlowerdownright') v *= Math.max(0.15, 1 - rawJaw * 1.15);
             if ((lk === 'mouthclose' || lk === 'mouthpressleft' || lk === 'mouthpressright') && rawJaw > 0.10) {
               v *= Math.max(0, 1 - rawJaw * 3.5);
+            }
+            // Keep eyelids cleanly open at rest (max ~10-12% when looking slightly down at phone), while real blinks still close fully!
+            if (lk === 'eyeblinkleft' || lk === 'eyeblinkright') {
+              const s = cat.score;
+              v = (s <= 0.34) ? (s * 0.32) : (0.11 + ((s - 0.34) / 0.56) * 0.89);
+            } else if (lk === 'eyesquintleft' || lk === 'eyesquintright') {
+              v *= 0.55;
             }
             if (lk === 'jawopen') v = Math.max(v, rms * 0.45);
             setMorph(mName, v, 0.88);
@@ -1010,6 +1064,12 @@ avBeanieBtn.classList.toggle('active', S.avatar === 'beanie51');
 
 startAvPlateBtn.onclick = avPlateBtn.onclick = () => selectAvatar('plate');
 startAvBeanieBtn.onclick = avBeanieBtn.onclick = () => selectAvatar('beanie51');
+bnDefaultBtn.classList.toggle('active', S.beanie === 'default');
+bnDjBtn.classList.toggle('active', S.beanie === 'dj');
+bnTwoBtn.classList.toggle('active', S.beanie === 'beanie2');
+bnDefaultBtn.onclick = () => { selectBeanie('default'); toast('Beanie: DEFAULT', 1400); };
+bnDjBtn.onclick = () => { selectBeanie('dj'); toast('Beanie: DJ BEANIE (Red Band)', 1600); };
+bnTwoBtn.onclick = () => { selectBeanie('beanie2'); toast('Beanie: BEANIE 2 (Matte Black)', 1600); };
 
 function setTitle(val) { S.title = val; startTitle.value = val; visorTitle.value = val; saveState(); }
 startTitle.oninput = () => setTitle(startTitle.value);
@@ -1068,8 +1128,8 @@ vinylInput.onchange = async () => {
   if (!vinylInput.files || !vinylInput.files.length) return;
   const n = await vlogDecks.addFiles(vinylInput.files, true);
   vinylInput.value = '';
-  if (n && gearRig.ready && vlogDecks.tracks[0]) gearRig.showAlbum(vlogDecks.tracks[0]);
-  toast(n ? `Loaded ${n} vinyl${n > 1 ? 's' : ''} — tap peeking record to drop & play!` : 'No MP3 files found', 2600);
+  if (n && gearRig.ready && vlogDecks.tracks[vlogDecks.selected]) gearRig.showAlbum(vlogDecks.tracks[vlogDecks.selected]);
+  toast(n ? `Added ${n} vinyl${n > 1 ? 's' : ''} (${vlogDecks.tracks.length}/4 in rack)` : `Rack has ${vlogDecks.tracks.length}/4 vinyls`, 2400);
 };
 btnPlayA.onclick = () => {
   if (!vlogDecks.decks[0].track) { launchSelectedVinylDrop(); return; }

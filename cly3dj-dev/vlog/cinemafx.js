@@ -52,6 +52,19 @@ void main() {
     base = texture2D(uTex, vUv).rgb;
   }
 
+  // 1b. Subtle global optical micro-soften (DirroDJ cinematics.js CGI soften) so 3D avatar & turntable
+  // match the phone camera's organic lens softness even in the sharp center zone!
+  {
+    vec2 sp = uTexel * (1.35 * uStrength);
+    vec3 micro = (
+      texture2D(uTex, clamp(vUv + vec2( sp.x,  0.0), 0.0, 1.0)).rgb +
+      texture2D(uTex, clamp(vUv + vec2(-sp.x,  0.0), 0.0, 1.0)).rgb +
+      texture2D(uTex, clamp(vUv + vec2( 0.0,  sp.y), 0.0, 1.0)).rgb +
+      texture2D(uTex, clamp(vUv + vec2( 0.0, -sp.y), 0.0, 1.0)).rgb
+    ) * 0.25;
+    base = mix(base, micro, clamp(0.42 * uStrength, 0.0, 0.48));
+  }
+
   float dofAmt = smoothstep(0.08, 0.56, r2) * uStrength;
   if (dofAmt > 0.01) {
     vec2 dr = uTexel * (10.0 * dofAmt);
