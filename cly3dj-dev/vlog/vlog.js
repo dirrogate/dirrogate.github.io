@@ -752,6 +752,7 @@ const ndc = new THREE.Vector2();
 let pinchDist0 = 0, pinchScale0 = 1, dragX0 = 0, dragY0 = 0, tx0 = 0, ty0 = 0;
 let dragTargetObj = null;
 let faderDragging = false, faderStartY = 0, faderStartVol = 72;
+let armDragging = false, armStartX = 0, armStartProg = 0, armCurProg = 0;
 let glassesHit = null, glassesDragging = false, glassesStartY = 0, glassesStartLift = 0;
 let pendingTap = null, maxMovePx = 0, wasPinch = false;
 
@@ -775,6 +776,15 @@ function pickRearTarget(clientX, clientY) {
     faderDragging = true;
     faderStartY = clientY;
     faderStartVol = S.musicVol;
+    return null;
+  }
+  // 1b. Cartridge head push-to-skip: drag cartridge left/right across grooves to skip ahead/back live!
+  if (S.rearGearOn && gearRig.root.visible && gearRig.armHit && gearRig.deck && gearRig.deck.hasVinyl && raycaster.intersectObject(gearRig.armHit, false).length > 0) {
+    armDragging = true;
+    armStartX = clientX;
+    armStartProg = vlogDecks.getProgress();
+    armCurProg = armStartProg;
+    gearRig.setScrubbing(true, armCurProg);
     return null;
   }
   // 2. Check interactive tap zones on the turntable (START/STOP, POWER, peeking vinyl, album cover, platter)
@@ -821,6 +831,7 @@ outCanvas.addEventListener('pointerdown', e => {
   if (drawer.classList.contains('open')) return;
   if (pointers.size === 0) {
     faderDragging = false;
+    armDragging = false;
     glassesDragging = false;
     pendingTap = null;
     maxMovePx = 0;
@@ -839,7 +850,7 @@ outCanvas.addEventListener('pointerdown', e => {
       dragTargetObj = pickRearTarget(e.clientX, e.clientY);
     }
   }
-  if (!dragTargetObj && !faderDragging && !glassesDragging && !pendingTap) return;
+  if (!dragTargetObj && !faderDragging && !armDragging && !glassesDragging && !pendingTap) return;
   outCanvas.setPointerCapture(e.pointerId);
   pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (pointers.size === 1) {
@@ -848,6 +859,7 @@ outCanvas.addEventListener('pointerdown', e => {
   } else if (pointers.size === 2) {
     wasPinch = true;
     faderDragging = false;
+    if (armDragging) { armDragging = false; gearRig.setScrubbing(false); }
     glassesDragging = false;
     pendingTap = null;
     if (dragTargetObj) {
@@ -866,6 +878,14 @@ outCanvas.addEventListener('pointermove', e => {
       // Drag finger UP to push VR glasses up onto forehead/beanie; DOWN to pull back over eyes
       S.glassesLift = THREE.MathUtils.clamp(glassesStartLift + (glassesStartY - e.clientY) / 140, 0, 1);
       applyVisualSettings();
+      return;
+    }
+    if (armDragging) {
+      // Push cartridge LEFT (toward center label) = skip forward; RIGHT = skip back!
+      const deltaProg = (armStartX - e.clientX) / 150;
+      armCurProg = THREE.MathUtils.clamp(armStartProg + deltaProg, 0, 0.98);
+      gearRig.setScrubbing(true, armCurProg);
+      toast(`⏩ ${vlogDecks.getTimeLabel(armCurProg)}`, 700);
       return;
     }
     if (faderDragging) {
@@ -897,6 +917,12 @@ outCanvas.addEventListener('pointermove', e => {
 const endPtr = e => {
   if (!pointers.delete(e.pointerId)) return;
   if (pointers.size === 0) {
+    if (armDragging) {
+      armDragging = false;
+      gearRig.setScrubbing(false);
+      vlogDecks.seekProgress(armCurProg);
+      toast(`Needle drop: ${vlogDecks.getTimeLabel(armCurProg)}`, 1400);
+    }
     if (!wasPinch && !faderDragging && !glassesDragging && pendingTap && maxMovePx < 14) {
       if (pendingTap === 'start') {
         if (!vlogDecks.powerOn) { toast('Power is OFF — tap power knob', 1800); }
@@ -1049,7 +1075,7 @@ function loop(now) {
   } else {
     readMicRms();
     const lvl = vlogDecks.readLevel();
-    if (S.rearGearOn) gearRig.step(dt, motorRate);
+    if (S.rearGearOn) gearRig.step(dt, motorRate, vlogDecks.getProgress());
     if (S.rearHoloOn) holo.step(dt, Math.max(lvl, micRms * 0.7));
     // Pass 1: Opaque turntable + album cover + blob shadows (normal alpha)
     if (S.rearGearOn) {

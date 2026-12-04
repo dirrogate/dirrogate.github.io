@@ -176,10 +176,13 @@ export class TabletopGear {
     this.faderHit = null;
     this.startHit = null;
     this.powerHit = null;
+    this.armHit = null;
     this.coverHit = null;
     this.peekHit = null;
     this.platterHit = null;
     this.powerOn = true;
+    this.scrubbing = false;
+    this.scrubProgress = 0;
 
     // Standing album cover & half-popped vinyl state
     this.standGroup = null;
@@ -277,6 +280,15 @@ export class TabletopGear {
     const armYaw = u.arm && u.arm.userData && u.arm.userData.yaw;
     const armPitch = u.arm && u.arm.userData && u.arm.userData.pitch;
     const baseYaw = armYaw ? armYaw.rotation.y : 0;
+
+    // Generous invisible touch hitbox mounted directly on the cartridge/headshell so user can push it across the vinyl!
+    if (armPitch && u.stylusLocal) {
+      const armHit = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.085, 0.115), new THREE.MeshBasicMaterial({ visible: false }));
+      armHit.position.copy(u.stylusLocal);
+      armHit.position.y += 0.02;
+      armPitch.add(armHit);
+      this.armHit = armHit;
+    }
 
     this.deck = {
       group: g, u, platter: u.platter, disc, discMat, armYaw, armPitch, baseYaw,
@@ -442,7 +454,12 @@ export class TabletopGear {
     if (this.deck) this.deck.playing = !!playing;
   }
 
-  step(dt, motorRate = null) {
+  setScrubbing(active, progress = 0) {
+    this.scrubbing = !!active;
+    this.scrubProgress = THREE.MathUtils.clamp(progress, 0, 1);
+  }
+
+  step(dt, motorRate = null, progress = 0) {
     if (!this.ready) return;
 
     // Smooth front <-> back cover flip
@@ -490,7 +507,7 @@ export class TabletopGear {
       }
     }
 
-    // Platter spin (locked to real deck motorRate for authentic wind-down!) & tonearm tracking
+    // Platter spin (locked to real deck motorRate for authentic wind-down!) & outer-to-inner groove tonearm tracking
     const d = this.deck;
     if (d) {
       if (motorRate !== null) {
@@ -501,10 +518,21 @@ export class TabletopGear {
       }
       if (d.platter) d.platter.rotation.y -= W33 * d.spinRate * dt;
 
-      const wantArm = (d.hasVinyl && (d.playing || d.spinRate > 0.05)) ? 1 : 0;
-      d.armT += (wantArm - d.armT) * Math.min(1, dt * 5);
-      if (d.armYaw) d.armYaw.rotation.y = d.baseYaw - d.armT * 0.48;
-      if (d.armPitch) d.armPitch.rotation.x = (d.armT > 0.1 && d.armT < 0.9) ? -0.10 : 0.01;
+      const onRecord = d.hasVinyl && (d.playing || d.spinRate > 0.015 || this.scrubbing);
+      const wantArm = onRecord ? 1 : 0;
+      d.armT += (wantArm - d.armT) * Math.min(1, dt * 7);
+
+      // Outer lead-in groove = baseYaw - 0.19 rad; inner runout groove = baseYaw - 0.52 rad
+      const p = THREE.MathUtils.clamp(this.scrubbing ? this.scrubProgress : progress, 0, 1);
+      const grooveYaw = d.baseYaw - (0.19 + p * 0.33);
+      if (d.armYaw) {
+        const targetYaw = d.baseYaw + (grooveYaw - d.baseYaw) * d.armT;
+        d.armYaw.rotation.y = this.scrubbing ? grooveYaw : targetYaw;
+      }
+      if (d.armPitch) {
+        const lifted = this.scrubbing || (d.armT > 0.08 && d.armT < 0.92);
+        d.armPitch.rotation.x = lifted ? -0.10 : 0.01;
+      }
     }
   }
 }
