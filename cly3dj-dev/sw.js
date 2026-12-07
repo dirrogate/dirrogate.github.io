@@ -10,7 +10,7 @@
 //    to the saved copies for OFFLINE_HOLD (and refreshes them in the background).
 // Songs and videos are never cached here: streamed songs (/vire-music/, range requests) go straight to the
 // network, and songs imported on the headset live in the app's own storage (OPFS).
-const CACHE = 'vire-app-v409';   // #962 ECHO <> NOISE knob replaces PAN; vlog OPFS takes, wake lock, rec limiter, local MediaPipe
+const CACHE = 'vire-app-v410';   // #962 ECHO <> NOISE knob replaces PAN; vlog OPFS takes, wake lock, rec limiter, local MediaPipe
 // was: const CACHE = 'vire-app-v407';   // #942 HEADSET CAM in FULL VR = virtual 1st-person VR camera (no physical passthrough cam)
 // was: const CACHE = 'vire-app-v406';   // #941 laser right-stick yaw around own centre (no wrist-twist); HEADSET CAM removed from DirroVJdude
 // was: const CACHE = 'vire-app-v405';   // #940 GOPRO 2 720p24 cinema rate + time-based 24 fps gate

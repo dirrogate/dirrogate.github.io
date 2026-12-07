@@ -4041,3 +4041,6 @@ Both BEAT 1 buttons are gone for good (owner: not coming back; deck B's slot is 
 - goprorec.js: GoProRec takes { prefix, label, bitrate }; new pushCanvas(canvas): a VideoFrame straight from the 2D canvas, wall-clock 24 fps gate (slow frames skipped, real timestamps, so the length stays right), letterboxed if the canvas isn't 1280 x 720 (HEADSET CAM). No GPU read-back. Twitch keeps its own adaptive encode and the SHOWTIME! LAYER 960 / 1280 choice (#913); the recording is a separate fixed-rate encode.
 - Takes: SAVE n VIDREC VIDEOS banner on the 2D page after leaving VR; listed with TAKES. Test hook vire._prog.
 - PC pane: 5 s take, 1280 x 720, 5.03 s long (pane hidden, so few frames). Not tried on the Quest: watch the FPS readout while recording (expect ~1.4x the cost of the default shot at 1280 x 720). sw.js v409. No Node restart. Backup backups/pre964/.
+
+## #965 Channel faders start at minimum (owner, 7 Dec)
+- main.js MIXDEF: A.fader and B.fader 0.8 -> 0, so both channel faders sit at the bottom (silent) at every start. The fader values are not saved between sessions, so this is every start. Master, crossfader, LOOP VOL and ACID VOL unchanged. PC pane: A.fader 0 and its gain 0 after a reload. sw.js v410. No Node restart.
