@@ -2621,10 +2621,10 @@ function mixLabel(id) {
       return `${pre}${what.toUpperCase()} ${db <= -39.5 ? 'KILL' : db.toFixed(1) + ' dB'}`;
     }
     case 'filter': return `${pre}Filter ${Math.abs(v - 0.5) < 0.04 ? 'off' : v < 0.5 ? 'low-pass' : 'high-pass'}`;
-    case 'pan': {
-      const p = (v - 0.5) * 2; const t = decks[ch === 'A' ? 0 : 1].track;
-      const s = t && t.split ? (p < -0.95 ? ' (vocal only)' : p > 0.95 ? ' (instrumental only)' : '') : '';
-      return `${pre}Pan ${Math.abs(p) < 0.02 ? 'C' : (p < 0 ? 'L' : 'R') + Math.round(Math.abs(p) * 100)}${s}`;
+    case 'pan': {   // #962 ECHO <> NOISE
+      if (Math.abs(v - 0.5) <= 0.04) return `${pre}Echo / Noise off`;
+      const x = Math.round((Math.abs(v - 0.5) - 0.04) / 0.46 * 10);
+      return `${pre}${v < 0.5 ? 'Echo' : 'Noise'} ${x}`;
     }
     case 'fader': return `${pre}Fader ${Math.round(v * 100)}%`;
     case 'master': return `Master ${Math.round(v * 100)}%`;

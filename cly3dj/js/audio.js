@@ -10,6 +10,7 @@ export const MIC_MAX = 10;   // #334 +20 dB
 const dbToGain = db => Math.pow(10, db / 20);
 
 export class AudioEngine {
+  static ECHO_S = 0.375;   // #962 fixed echo time (owner: fixed, not tempo-synced)
   constructor() {
     this.ctx = null;
     this.state = { time: 0, decks: [{ pos: 0, rate: 0, needle: false, prate: 0, pang: 0, rang: 0 }, { pos: 0, rate: 0, needle: false, prate: 0, pang: 0, rang: 0 }] };
@@ -78,6 +79,26 @@ export class AudioEngine {
       c.hp.connect(c.meter);
       c.hp.connect(c.cue).connect(this.cueBus);
       c.hp.connect(c.fader).connect(c.xf).connect(this.masterBus);
+      // #962 ECHO <> NOISE knob (replaces PAN). Noise: looping white noise through a rising high-pass into the channel before
+      // the EQ (so EQ / FILTER / fader shape it). Echo: send after fader + crossfader into a fixed 375 ms delay with a filtered
+      // feedback loop; the return goes straight to the master, so the tail rings on after the fader is pulled (echo-out).
+      if (!this.noiseBuf) {
+        const n = ctx.sampleRate * 2, b = ctx.createBuffer(2, n, ctx.sampleRate);
+        for (let k = 0; k < 2; k++) { const d = b.getChannelData(k); for (let j = 0; j < n; j++) d[j] = Math.random() * 2 - 1; }
+        this.noiseBuf = b;
+      }
+      c.noise = ctx.createBufferSource(); c.noise.buffer = this.noiseBuf; c.noise.loop = true;
+      c.noiseHp = ctx.createBiquadFilter(); c.noiseHp.type = 'highpass'; c.noiseHp.frequency.value = 300; c.noiseHp.Q.value = 0.7;
+      c.noiseGain = ctx.createGain(); c.noiseGain.gain.value = 0;
+      c.noise.connect(c.noiseHp).connect(c.noiseGain).connect(c.low); c.noise.start();
+      c.echoSend = ctx.createGain(); c.echoSend.gain.value = 0;
+      c.echoDelay = ctx.createDelay(1); c.echoDelay.delayTime.value = AudioEngine.ECHO_S;
+      c.echoHp = ctx.createBiquadFilter(); c.echoHp.type = 'highpass'; c.echoHp.frequency.value = 180;
+      c.echoLp = ctx.createBiquadFilter(); c.echoLp.type = 'lowpass'; c.echoLp.frequency.value = 3200; c.echoLp.Q.value = 0.5;
+      c.echoFb = ctx.createGain(); c.echoFb.gain.value = 0.4;
+      c.xf.connect(c.echoSend).connect(c.echoDelay).connect(c.echoHp).connect(c.echoLp);
+      c.echoLp.connect(c.echoFb).connect(c.echoDelay);
+      c.echoLp.connect(this.masterBus);
       c.level = 0;
       this.ch.push(c);
       this.setFader(i, 0.8);
@@ -138,7 +159,17 @@ export class AudioEngine {
     else if (v > 0.5 + dz) { const x = (v - 0.5 - dz) / (0.5 - dz); this._ramp(c.hp.frequency, 10 * Math.pow(9000 / 10, x)); this._ramp(c.lp.frequency, 22000); }
     else { this._ramp(c.lp.frequency, 22000); this._ramp(c.hp.frequency, 10); }
   }
-  setPan(i, v) { this.deck(i, 'pan', Math.max(-1, Math.min(1, (v - 0.5) * 2))); }
+  // #962 ECHO <> NOISE (the old PAN knob, same id): centre +-4 % = off, left = echo send + feedback, right = noise riser.
+  // At centre the feedback stays at 0.4, so a tail still dies away naturally after the knob is brought back.
+  setPan(i, v) {
+    const c = this.ch[i], dz = 0.04;
+    const e = v < 0.5 - dz ? (0.5 - dz - v) / (0.5 - dz) : 0, n = v > 0.5 + dz ? (v - 0.5 - dz) / (0.5 - dz) : 0;
+    this._ramp(c.echoSend.gain, e > 0 ? 0.3 + 0.7 * e : 0);
+    this._ramp(c.echoFb.gain, 0.4 + 0.32 * e);   // max 0.72 with the low-pass in the loop: always dies out
+    this._ramp(c.noiseGain.gain, 0.22 * n * n);
+    this._ramp(c.noiseHp.frequency, 300 * Math.pow(20, n));   // 300 Hz -> 6 kHz as it is turned up
+    this.deck(i, 'pan', 0);   // the worklet's balance stays centred
+  }
   setFader(i, v) { this._ramp(this.ch[i].fader.gain, v * v); }
   setCue(i, on) { this._ramp(this.ch[i].cue.gain, on ? 1 : 0); }
   // LOOP VOL knob (0..1, default 0.8 = the loop at the level it was sampled; full = +4 dB, 0 = silent)
