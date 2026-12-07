@@ -95,10 +95,25 @@ Runs live in one WebGL pass over both the camera feed and 3D overlays (previewed
 - Tap the **Red Record Button** to start recording at **24 fps** (matches DirroDJ Quest **GOPRO 2 `720p24`** clips for seamless Instagram Reels editing).
 - Tap again to stop — the `.mp4` (or `.webm` fallback) downloads automatically to your phone's **Downloads** folder as `cyberdirro_vlog_<format>_<date>_<time>.mp4`.
 - *(Note: On-screen buttons, sliders, and the album thumbnail tray are never burned into the recorded video — only the camera, 3D overlays, and Cinema FX are recorded!)*
+- The screen stays on while you record. While recording, the take is saved to the phone's own storage every 2 seconds, so a long take doesn't fill the phone's memory and a crash loses at most the last 2 seconds.
+- If you leave the app while recording (screen off, switching apps), the take stops and is kept. Back in the app, a **⬇ SAVE TAKE** button at the top downloads it. The same button appears for a take cut short by a crash. The last 3 takes are kept on the phone.
+- Your voice and the music go through a limiter before they are recorded, so loud moments don't distort.
+
+### 6. Push to Talk (`⚙ SETUP`)
+In a busy club the mic hears the crowd and your own records, and the avatar's mouth moves when you aren't speaking. Push to talk stops that.
+- **OFF:** as before (the mouth follows the mic whenever it hears sound).
+- **LIPS ONLY:** your voice is always recorded; the mouth moves with the mic only while you hold **TALK**.
+- **VOICE TOO:** as LIPS ONLY, and your voice also drops to a quiet room sound (about 18 dB lower) when you aren't holding TALK.
+- **DUCK MUSIC: ON / OFF:** while you talk, the music dips about 8 dB in the recording so your voice comes through. The phone speaker and the monitor are not changed.
+- **TALK button** (left of the bottom bar, never recorded): hold it to talk (it glows green). Double-tap it to keep it on (**TALK ●**), tap once to turn it off. When you let go, the mouth keeps going for about 0.15 s so the last word isn't cut.
+- **Bluetooth remote:** a remote that sends Enter, Space, Volume Up or Play/Pause works too: hold = talk, a quick press = on / off. Many selfie remotes send Volume Up, which Chrome on Android may not pass to the page; try yours.
+- When the camera can see your mouth, the avatar still follows your real mouth movements; push to talk only stops the mic from moving it.
 
 ---
 
 ## Quick Troubleshooting
 - **Audio feedback while using Voice Pitch:** Keep **`MONITOR: OFF`** unless you are wearing wired/Bluetooth headphones.
+- **Face tracking doesn't load:** it now loads from the app itself (no internet needed after the first visit); if it still fails, a message says so and the mouth follows the mic only.
+- **Mouth moving with crowd noise:** turn on Push to Talk (section 6).
 - **Reset everything:** Open `⚙ SETUP` and tap **`Reset Avatar, Gear & Scroller Positions`** (also snaps lifted VR glasses back onto the eyes).
 - **Performance on older phones:** Set Cinema FX to `OFF` or lower strength if you want maximum facial tracking speed in dim light; newer Snapdragon/Dimensity/Apple chips run full Cinema FX + 51-morph tracking effortlessly at locked 24 fps.
