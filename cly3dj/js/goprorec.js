@@ -23,7 +23,8 @@ void main() {
 }`;
 
 export class GoProRec {
-  constructor(engine, { toast = () => {}, onChange = () => {}, inXR = () => false } = {}) {
+  constructor(engine, { toast = () => {}, onChange = () => {}, inXR = () => false, prefix = 'gopro2', label = 'GOPRO 2', bitrate = 4_500_000 } = {}) {
+    this.prefix = prefix; this.label = label; this.bitrate = bitrate;   // #964 the same recorder makes VIDREC's program take
     this.engine = engine; this.toast = toast; this.onChange = onChange; this.inXR = inXR;
     this.on = false; this.busy = false; this.pending = []; this.last = '';
     this.t0 = 0; this.frames = 0; this.name = '';
@@ -58,7 +59,7 @@ export class GoProRec {
       ['avc1.4d0028', 'no-preference'],
       ['avc1.42e028', 'no-preference'],
     ]) {
-      const cfg = { codec, width: W, height: H, bitrate: 4_500_000, framerate: FPS, hardwareAcceleration: hwa, bitrateMode: 'variable', avc: { format: 'avc' } };
+      const cfg = { codec, width: W, height: H, bitrate: this.bitrate, framerate: FPS, hardwareAcceleration: hwa, bitrateMode: 'variable', avc: { format: 'avc' } };
       try { const s = await VideoEncoder.isConfigSupported(cfg); if (s && s.supported) return cfg; } catch {}
     }
     return null;
@@ -78,11 +79,11 @@ export class GoProRec {
     this.busy = true;
     try {
       const vCfg = await this._pickVideo();
-      if (!vCfg) { this.toast('GOPRO 2 REC: hardware H.264 VideoEncoder not available in this browser', 4000); return false; }
+      if (!vCfg) { this.toast(this.label + ' REC: hardware H.264 VideoEncoder not available in this browser', 4000); return false; }
 
       const dir = await this.dir();
       await this.prune(dir);
-      const name = `gopro2_${stamp()}.mp4`;
+      const name = `${this.prefix}_${stamp()}.mp4`;
       const fh = await dir.getFileHandle(name, { create: true });
       const writable = await fh.createWritable();
 
@@ -100,7 +101,7 @@ export class GoProRec {
 
       const ve = new VideoEncoder({
         output: (chunk, meta) => { try { muxer.addVideoChunk(chunk, meta); } catch {} },
-        error: e => { console.warn('GoProRec video err', e); this.toast('GOPRO 2 REC video error: ' + e.message, 4000); }
+        error: e => { console.warn('GoProRec video err', e); this.toast(this.label + ' REC video error: ' + e.message, 4000); }
       });
       ve.configure(vCfg);
 
@@ -149,10 +150,10 @@ export class GoProRec {
       this._ensureBlit();
       this._muxer = muxer; this._ve = ve; this._w = writable;
       this.name = name; this.t0 = performance.now(); this.frames = 0; this.on = true;
-      this.toast('● GOPRO 2 REC started (720p24' + (this._ae ? ' + master audio)' : ')'), 2600);
+      this.toast('● ' + this.label + ' REC started (720p24' + (this._ae ? ' + master audio)' : ')'), 2600);
       return true;
     } catch (e) {
-      this.toast('GOPRO 2 REC could not start: ' + (e.message || e), 4500);
+      this.toast(this.label + ' REC could not start: ' + (e.message || e), 4500);
       return false;
     } finally {
       this.busy = false;
@@ -197,8 +198,29 @@ export class GoProRec {
     renderer.xr.enabled = prevXR;
   }
 
+  // #964 VIDREC on the Quest: the program canvas (what Twitch / DirroTV get, 1280 x 720) straight into the encoder at 24 fps,
+  // timed by the wall clock (a slow frame is skipped, never stretched). No GPU read-back: the 2D canvas is copied by the browser.
+  pushCanvas(src, now = performance.now()) {
+    if (!this.on || !src || !src.width || !this._ve || this._ve.state !== 'configured') return;
+    const step = 1000 / FPS;
+    if (now < (this._nextT || 0)) return;
+    this._nextT = Math.max((this._nextT || now) + step, now - step);
+    if (this._ve.encodeQueueSize > 4) return;
+    let img = src;
+    if (src.width !== W || src.height !== H) {   // HEADSET CAM sizes the canvas to the camera: fit it into 1280 x 720 (letterbox)
+      const c = this._cv || (this._cv = Object.assign(document.createElement('canvas'), { width: W, height: H }));
+      const g = this._cg || (this._cg = c.getContext('2d', { alpha: false }));
+      const k = Math.min(W / src.width, H / src.height), w = src.width * k, h = src.height * k;
+      g.fillStyle = '#000'; g.fillRect(0, 0, W, H); g.drawImage(src, (W - w) / 2, (H - h) / 2, w, h); img = c;
+    }
+    let vf; try { vf = new VideoFrame(img, { timestamp: Math.round((now - this.t0) * 1000), duration: Math.round(1e6 / FPS), alpha: 'discard' }); } catch { return; }
+    try { this._ve.encode(vf, { keyFrame: (this.frames % (FPS * 2)) === 0 }); this.frames++; } catch {}
+    finally { vf.close(); }
+  }
+
   async stop() {
     if (!this.on || this.busy) return;
+    this._nextT = 0;
     this.on = false; this.busy = true; this._aStop = true;
     const durS = Math.max(1, Math.round((performance.now() - this.t0) / 1000));
     const name = this.name;
@@ -218,13 +240,13 @@ export class GoProRec {
       this.last = name;
       if (this.inXR()) {
         this.pending.push(name);
-        this.toast(`GOPRO 2 saved: ${m}:${pad(s)}, ${mb.toFixed(1)} MB. Leave VR, then tap SAVE on the page.`, 5000);
+        this.toast(`${this.label} saved: ${m}:${pad(s)}, ${mb.toFixed(1)} MB. Leave VR, then tap SAVE on the page.`, 5000);
       } else {
-        this.toast(`GOPRO 2 saved: ${m}:${pad(s)}, ${mb.toFixed(1)} MB -> Downloads`, 4000);
+        this.toast(`${this.label} saved: ${m}:${pad(s)}, ${mb.toFixed(1)} MB -> Downloads`, 4000);
         await this.download(name);
       }
     } catch (e) {
-      this.toast('GOPRO 2 REC stop error: ' + (e.message || e), 5000);
+      this.toast(this.label + ' REC stop error: ' + (e.message || e), 5000);
     } finally {
       this.busy = false;
       this.onChange();
@@ -240,16 +262,16 @@ export class GoProRec {
 
   offer() {
     if (!this.pending.length) return;
-    let el = document.getElementById('vire-gopro-takes');
+    let el = document.getElementById('vire-takes-' + this.prefix);
     if (!el) {
-      el = document.createElement('div'); el.id = 'vire-gopro-takes';
-      el.style.cssText = 'position:fixed;left:50%;top:82px;transform:translateX(-50%);z-index:99999;display:flex;gap:10px;align-items:center;padding:12px 14px;background:#141922;border:1px solid #e01b24;border-radius:12px;font:600 18px system-ui,sans-serif;color:#e6e9ef;box-shadow:0 6px 24px rgba(0,0,0,.5)';
+      el = document.createElement('div'); el.id = 'vire-takes-' + this.prefix;
+      el.style.cssText = 'position:fixed;left:50%;top:' + (this.prefix === 'gopro2' ? 82 : 150) + 'px;transform:translateX(-50%);z-index:99999;display:flex;gap:10px;align-items:center;padding:12px 14px;background:#141922;border:1px solid #e01b24;border-radius:12px;font:600 18px system-ui,sans-serif;color:#e6e9ef;box-shadow:0 6px 24px rgba(0,0,0,.5)';
       document.body.appendChild(el);
     }
     const n = this.pending.length;
     el.innerHTML = '';
     const b = document.createElement('button');
-    b.textContent = `SAVE ${n} GOPRO VIDEO${n > 1 ? 'S' : ''} (.MP4)`;
+    b.textContent = `SAVE ${n} ${this.label} VIDEO${n > 1 ? 'S' : ''} (.MP4)`;
     b.style.cssText = 'font:700 20px system-ui,sans-serif;padding:14px 22px;border-radius:10px;border:0;background:#e01b24;color:#fff;cursor:pointer';
     const x = document.createElement('button'); x.textContent = '✕'; x.title = 'Later';
     x.style.cssText = 'font:700 20px system-ui,sans-serif;padding:12px 16px;border-radius:10px;border:0;background:#2a3140;color:#c9ced8;cursor:pointer';
@@ -262,7 +284,7 @@ export class GoProRec {
         await new Promise(r => setTimeout(r, 900));
       }
       el.remove();
-      this.toast(`${ok} GoPro video${ok === 1 ? '' : 's'} sent to Downloads`, 5000);
+      this.toast(`${ok} ${this.label} video${ok === 1 ? '' : 's'} sent to Downloads`, 5000);
     };
     x.onclick = () => el.remove();
     el.append(b, x);
@@ -270,7 +292,7 @@ export class GoProRec {
 
   async prune(dir) {
     const names = [];
-    for await (const [n, h] of dir.entries()) if (h.kind === 'file' && /^gopro2_.*\.mp4$/i.test(n)) names.push(n);
+    for await (const [n, h] of dir.entries()) if (h.kind === 'file' && new RegExp('^' + this.prefix + '_.*\\.mp4$', 'i').test(n)) names.push(n);
     names.sort();
     for (const n of names.slice(0, Math.max(0, names.length - (KEEP - 1)))) { try { await dir.removeEntry(n); } catch {} }
   }

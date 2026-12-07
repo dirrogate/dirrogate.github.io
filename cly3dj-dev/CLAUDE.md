@@ -4044,3 +4044,7 @@ Both BEAT 1 buttons are gone for good (owner: not coming back; deck B's slot is 
 
 ## #965 Channel faders start at minimum (owner, 7 Dec)
 - main.js MIXDEF: A.fader and B.fader 0.8 -> 0, so both channel faders sit at the bottom (silent) at every start. The fader values are not saved between sessions, so this is every start. Master, crossfader, LOOP VOL and ACID VOL unchanged. PC pane: A.fader 0 and its gain 0 after a reload. sw.js v410. No Node restart.
+
+## #966 Docs + release #962 to #965 to cly3dj (owner, 7 Dec)
+- PROJECT.md Status (7 Dec) gets #964 / #965 and the release line; recording section notes the Quest-side VIDREC. User manual (.docx + .pdf): VIDREC on the main bar described with both routes (DirroVJ laptop / Quest on its own, 720p24 MP4 + WAV, GOPRO 2 REC off meanwhile, SAVE VIDREC VIDEOS, TAKES, 2 GB warning), faders start at minimum, GOPRO 2 note. Old copies in backups/pre964/manual_pre964.*. Project doc claude/cly3dj-project.md still not refreshed (PROJECT.md too long for one read).
+- cly3dj = cly3dj-dev again (CLAUDE.md, PROJECT.md, _test/, backups/ stay dev-only). Owner pushes in GitHub Desktop.
