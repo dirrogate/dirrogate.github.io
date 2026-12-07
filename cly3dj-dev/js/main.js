@@ -2188,6 +2188,7 @@ const goproRec = CAMERA_ROLE ? null : new GoProRec(engine, {
 if (gopro2 && goproRec) {
   gopro2.onRecTap = () => {
     if (goproRec.busy) return;
+    if (progRec && progRec.on && !goproRec.on) { toast('GOPRO 2 REC is off while VIDREC records the program', 3000); return; }   // #964
     if (goproRec.on) goproRec.stop();
     else goproRec.start();
   };
@@ -2243,15 +2244,49 @@ renderer.xr.addEventListener('sessionend', () => {
   if (dplFileWant) setTimeout(dplFileOffer, 800);   // #914
   if (masterRec.pending.length) setTimeout(() => masterRec.offer(), 400);
   if (goproRec && goproRec.pending.length) setTimeout(() => goproRec.offer(), 550);
+  if (progRec && progRec.pending.length) setTimeout(() => progRec.offer(), 700);   // #964
 });   // #598 / #795 files stopped in VR go to Downloads once out of it via SAVE buttons on the 2D page
-setInterval(() => { if ((masterRec.on || (vidRec() && vidRec().on)) && !toolsPage && !videoPage) drawMixScreen(); }, 600);   // #753 + VIDREC's time
+setInterval(() => { if ((masterRec.on || vidState().on) && !toolsPage && !videoPage) drawMixScreen(); }, 600);   // #753 + VIDREC's time
 // #753 VIDREC: the tablet starts / stops DirroVJ's PROGRAM REC (the laptop records the Program + sound as .mkv); stop = two taps within 3 s
 let vidArm = 0;
 const vidRec = () => (streamer && streamer.s8 && streamer.s8.pr) || null;
 const vidTime = s => { s = Math.floor(s || 0); const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(s % 60).padStart(2, '0'); };
+// #964 smart VIDREC: DirroVJ linked = the laptop records (as before); not linked = the Quest records the program output itself
+// (the SHOWTIME! picture Twitch / DirroTV get, 1280 x 720, 24 fps, 8 Mbit/s H.264 + master sound, MP4) and REC MASTER's WAV with it.
+// GOPRO 2 REC is off while it runs. Takes go to Downloads like GOPRO 2's (SAVE on the page after leaving VR, or TAKES).
+const progRec = CAMERA_ROLE ? null : new GoProRec(engine, { toast, prefix: 'program', label: 'VIDREC', bitrate: 8_000_000, onChange: () => drawMixScreen(), inXR: () => renderer.xr.isPresenting });
+let progOwn = { wav: false, reh: false };
+function vidState() {   // called from the tablet drawing, maybe before progRec exists
+  try { return vidState2(); } catch { return { on: false }; }
+}
+function vidState2() {
+  if (progRec && (progRec.on || progRec.busy)) return { on: progRec.on, sec: progRec.secs, starting: progRec.busy && !progRec.on, local: true };
+  const P = vidRec(); return P ? { on: !!P.on, sec: P.sec, starting: !!P.starting } : { on: false };
+}
+async function progRecStart() {
+  if (!progRec || progRec.busy) return;
+  try { const e = await navigator.storage.estimate(); if (e.quota && e.quota - e.usage < 2e9) toast(`VIDREC: only ${((e.quota - e.usage) / 1e9).toFixed(1)} GB free (about ${Math.max(0, Math.floor((e.quota - e.usage) / 1.1e9 * 15))} min)`, 4500); } catch {}
+  if (goproRec && goproRec.on) { toast('GOPRO 2 REC stopped: VIDREC takes over', 2500); await goproRec.stop(); }
+  progOwn.reh = !!(streamer && !streamer.active); if (progOwn.reh) streamer.setRehearse(true);   // off air: keep the shot drawing
+  const ok = await progRec.start();
+  if (!ok) { if (progOwn.reh && streamer) streamer.setRehearse(false); progOwn.reh = false; return; }
+  progOwn.wav = !masterRec.on; if (progOwn.wav) masterRec.start();
+  toast('VIDREC: the Quest records the program (720p24) + REC MASTER WAV. Stop = two taps', 3500);
+}
+async function progRecStop() {
+  if (!progRec || !progRec.on) return;
+  await progRec.stop();
+  if (progOwn.wav && masterRec.on) masterRec.stop(); progOwn.wav = false;
+  if (progOwn.reh && streamer && !streamer.live && !monOn) streamer.setRehearse(false); progOwn.reh = false;
+}
 function vidRecTap() {
   const L = streamer && streamer.stuLink, P = vidRec();
-  if (!L) { toast('VIDREC: link DirroVJ first (TWITCH > DIRROVJ): the laptop does the recording', 4000); return; }
+  if (progRec && (progRec.on || progRec.busy)) {
+    if (progRec.busy) return;
+    if (performance.now() - vidArm < 3000) { vidArm = 0; progRecStop(); toast('VIDREC: stopping and saving', 2500); } else vidArm = performance.now();
+    drawMixScreen(); return;
+  }
+  if (!L) { progRecStart(); return; }
   if (P && P.on) { if (performance.now() - vidArm < 3000) { vidArm = 0; L.ctl({ k: 'prec', op: 'stop' }); toast('VIDREC: DirroVJ stops and saves the take', 2500); } else vidArm = performance.now(); drawMixScreen(); return; }
   L.ctl({ k: 'prec', op: 'start' }); toast('VIDREC: DirroVJ records the Program (size from its desk: SETUP > Program recordings)', 3500);
 }   // #598 the running time on the button
@@ -11445,7 +11480,7 @@ function drawMixScreen() {
     SP_HIT.push({ x: vx - 3, y: y - 8, w: vw + 6, h: h + 16, act: () => setMonitor(!monOn) });
     // #537 MR GUI removed from Deck A top bar (unneeded on mixer screen)
     { const S = streamer, bw3 = (W - 40 - 3 * 6) / 4, by3 = H - 96;   // #389 STREAM, CLY3DTV, STUDIO on a row above TOOLS / RESET MIX; #439 + WALL
-      [['VISUALS', cycloState() === 'on', () => setVideoPage(true), false], [twLbl(S).replace('SHOWTIME!', 'SHOW TIME!'), twOn(S), () => setTools('stream'), !S], [(() => { const Pv = vidRec(), armed = Pv && Pv.on && performance.now() - vidArm < 3000; return armed ? 'TAP: STOP' : Pv && Pv.on ? '● ' + vidTime(Pv.sec) : Pv && Pv.starting ? 'REC…' : 'VIDREC'; })(), !!(vidRec() && vidRec().on), vidRecTap, !(S && S.stuLink)], ['SETUP', !!(dirro && dirro.on), () => setTools('setup'), false]].forEach(([l, o, a, dim], i) => {   // #771
+      [['VISUALS', cycloState() === 'on', () => setVideoPage(true), false], [twLbl(S).replace('SHOWTIME!', 'SHOW TIME!'), twOn(S), () => setTools('stream'), !S], [(() => { const Pv = vidState(), armed = Pv.on && performance.now() - vidArm < 3000; return armed ? 'TAP: STOP' : Pv.on ? '● ' + vidTime(Pv.sec) : Pv.starting ? 'REC…' : 'VIDREC'; })(), vidState().on, vidRecTap, false], ['SETUP', !!(dirro && dirro.on), () => setTools('setup'), false]].forEach(([l, o, a, dim], i) => {   // #771
         const bx3 = 20 + i * (bw3 + 6); drawTopBtn(g, bx3, by3, bw3, 36, l, o, dim, 13); if (!dim) SP_HIT.push({ x: bx3 - 3, y: by3 - 4, w: bw3 + 6, h: 44, act: a }); });
     }
     drawTopBtn(g, 20, H - 52, 64, 36, 'DJ TOOLS', false, false, 13);   // #771 was TOOLS
@@ -11478,7 +11513,7 @@ function drawMixScreen() {
     drawResetMix(g, x, y, 88, h); x += 88 + gap;   // #254
     tb('VISUALS', cycloState() === 'on', () => setVideoPage(true), false, 80);   // #771 the bar: VISUALS, SHOWTIME!, PORTALS, DJ TOOLS, SETUP
     tb(twLbl(S), twOn(S), () => setTools('stream'), !S, 104);
-    { const Pv = vidRec(); tb((() => { const Pv = vidRec(), armed = Pv && Pv.on && performance.now() - vidArm < 3000; return armed ? 'TAP: STOP' : Pv && Pv.on ? '● ' + vidTime(Pv.sec) : Pv && Pv.starting ? 'REC…' : 'VIDREC'; })(), !!(Pv && Pv.on) && (performance.now() - vidArm < 3000 || Math.floor(performance.now() / 600) % 2 === 0), vidRecTap, !(S && S.stuLink), 92); }   // #772 VIDREC back on the bar (PORTALS moved to SHOWTIME!)
+    { const Pv = vidState(); tb((() => { const Pv = vidState(), armed = Pv.on && performance.now() - vidArm < 3000; return armed ? 'TAP: STOP' : Pv.on ? '● ' + vidTime(Pv.sec) : Pv.starting ? 'REC…' : 'VIDREC'; })(), Pv.on && (performance.now() - vidArm < 3000 || Math.floor(performance.now() / 600) % 2 === 0), vidRecTap, false, 92); }   // #772 VIDREC back on the bar (PORTALS moved to SHOWTIME!)
     tb('DJ TOOLS', false, () => setTools('dj'), false, 102);
     tb('SETUP', !!(dirro && dirro.on), () => setTools('setup'), false, 68);
     // #771 VIDREC and DIRROVJ moved into SHOWTIME! (SEND TO), CYCLOWALL into VISUALS
@@ -11526,11 +11561,11 @@ function drawRecMaster(g, x, y, w, h, fs = 15) {
   } });
 }
 function drawTakesBtn(g, x, y, w, h, fs = 15) {   // #637 / #796 TAKES: the last recordings (Master WAVs + GOPRO 2 MP4s) in storage to Downloads (in VR: offered on leaving it)
-  const n = masterRec.pending.length + (goproRec ? goproRec.pending.length : 0);
+  const n = masterRec.pending.length + (goproRec ? goproRec.pending.length : 0) + (progRec ? progRec.pending.length : 0);
   g.fillStyle = n ? '#4a2a10' : '#2a3140'; g.fillRect(x, y, w, h);
   g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = n ? '#ffb070' : '#c9ced8';
   btnLabel(g, n ? `TAKES ${n}` : 'TAKES', x, y, w, h, fs); g.textBaseline = 'alphabetic';
-  SP_HIT.push({ x, y: y - 4, w, h: h + 8, act: () => { if (!masterRec.busy) masterRec.saveTakes(goproRec && goproRec.on ? goproRec.name : null).then(drawMixScreen); } });
+  SP_HIT.push({ x, y: y - 4, w, h: h + 8, act: () => { if (!masterRec.busy) masterRec.saveTakes(progRec && progRec.on ? progRec.name : goproRec && goproRec.on ? goproRec.name : null).then(drawMixScreen); } });
 }
 // #210 GEAR HERE (in XR): tap twice within 3 s; a small pin status beside it
 function drawPin(g, x, y, w, h) {
@@ -12045,6 +12080,7 @@ function frameBody() {
   gpScreens();   // #907 the only place the GoPro screens get their picture   // #826 GOPRO 2 out = its selfie screen keeps filming (it froze 3 s after release: only 'aiming' ran the camera)   // #220 (#331 also while the stream shows AVACAM)
   stepArmSleeves();   // #347
   if (streamer) streamer.tick();   // #331
+  if (progRec && progRec.on && streamer) { if (!streamer.active) streamer.setRehearse(true); progRec.pushCanvas(streamer.canvas); }   // #964 VIDREC on the Quest
   const domeSolid = skybox.group.visible && !(portals && (portals.holeN > 0 || portals.revN > 0)) && !(realDepth && realDepth.on && realDepth.ok);
   const prevAuto = renderer.autoClear;
   if (arMode && renderer.xr.isPresenting) {
@@ -13164,6 +13200,6 @@ if (CAMERA_ROLE) {
 }
 window.vire._dl = { domeLightOn, domeLightTick, envLight, night, get key() { return domeLitKey; } };   // #611 / #612 test hook
 window.vire._rec = masterRec;   // #637 test hook
-window.vire._gprec = goproRec;   // #828 test hook
+window.vire._gprec = goproRec; window.vire._prog = progRec;   // #828 test hook
 
 if (window.vire) window.vire._vjdude = { vjdude, sayOpen, vjSaySend, stepSay, holoScr, scroller, acts: DUDE_ACTS, cabinSky, djcam: () => djcam };   // #884 test hook
