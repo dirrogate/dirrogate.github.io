@@ -62,7 +62,7 @@ export class VlogDecks {
 
   setVolume(v) {
     this.volume = Math.max(0, Math.min(1, v));
-    if (this.masterGain) this.masterGain.gain.value = this.volume;
+    if (this.masterGain) this.masterGain.gain.setTargetAtTime(this.volume, this.audioCtx.currentTime, 0.015);   // #962 glide, no zipper clicks
   }
 
   _stopSource() {

@@ -625,7 +625,8 @@ export function makeMixer() {
     // #191 (owner): legends right beside their knob (just outside its dotted scale, toward the centre), so LOW can't be
     // read as belonging to the mic PITCH knob; was centred 36 mm from the knob
     const lx = x < 0 ? x + 0.0195 : x - 0.0195, al = x < 0 ? 'left' : 'right';
-    for (const [t, z] of [['TRIM', -0.142], ['HI', -0.108], ['MID', -0.074], ['LOW', -0.040], ['FILTER', -0.004], ['PAN', 0.030]]) label(t, lx, z, undefined, false, undefined, al);
+    for (const [t, z] of [['TRIM', -0.142], ['HI', -0.108], ['MID', -0.074], ['LOW', -0.040], ['FILTER', -0.004]]) label(t, lx, z, undefined, false, undefined, al);
+    label('Echo◂●▸Noise', lx, 0.030, 0.0026, false, undefined, al);   // #962 the old PAN knob
     label(ch, x, -0.163, 0.006, true);
     const cap = (MIXP ? mixFaderCap : makeFaderCap)(0.0196, 0.011); cap.position.set(x, top, 0.104); g.add(cap);   // wide to the printed scale (owner, 26 Sep): top plate 20 mm, 0.8 mm short of the long ticks
     cap.traverse(o => { if (o.isMesh) o.userData.control = { mixer: true, id: ch + '.fader' }; });

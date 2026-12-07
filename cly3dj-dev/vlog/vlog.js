@@ -107,6 +107,8 @@ const S = Object.assign({
   // Live Cinema FX (Black Pro-Mist, 35mm Halation, Corner CA, MIAMI grade, Grain)
   cinePreset: 'off',    // 'off' | 'mist' | 'miami' | 'halation'
   cineStr: 75,          // 0..100
+  ptt: 'off',           // #963 'off' | 'lips' | 'voice'
+  duck: true,           // #963 music ducks under the voice in the recording while TALK is held
 }, (() => { try { return JSON.parse(localStorage.getItem(STORE_KEY) || '{}'); } catch { return {}; } })());
 
 function saveState() { try { localStorage.setItem(STORE_KEY, JSON.stringify(S)); } catch {} }
@@ -496,7 +498,7 @@ const camVideo = Object.assign(document.createElement('video'), { muted: true, p
 let facing = 'user';
 let videoStream = null, micStream = null;
 let audioCtx = null, analyser = null, micBuf = null, micRms = 0;
-let pitchNode = null, recAudioDest = null, monGain = null;
+let pitchNode = null, recAudioDest = null, recMix = null, monGain = null, voiceGate = null, musicDuck = null;
 let flipping = false;
 
 function syncVoiceAudio() {
@@ -526,6 +528,14 @@ async function startMic() {
   src.connect(analyser);
 
   recAudioDest = audioCtx.createMediaStreamDestination();
+  // #962 voice + music meet on one bus with a limiter before the recording, so loud moments don't clip in the MP4
+  recMix = audioCtx.createGain(); recMix.gain.value = 0.9;
+  const recLim = audioCtx.createDynamicsCompressor();
+  recLim.threshold.value = -6; recLim.knee.value = 4; recLim.ratio.value = 14; recLim.attack.value = 0.003; recLim.release.value = 0.15;
+  recMix.connect(recLim).connect(recAudioDest);
+  // #963 push to talk: the voice reaches the recording through voiceGate, the music through musicDuck
+  voiceGate = audioCtx.createGain(); voiceGate.gain.value = 1; voiceGate.connect(recMix);
+  musicDuck = audioCtx.createGain(); musicDuck.gain.value = 1; musicDuck.connect(recMix);
   monGain = audioCtx.createGain();
   monGain.gain.value = 0;
   monGain.connect(audioCtx.destination);
@@ -534,16 +544,16 @@ async function startMic() {
     await audioCtx.audioWorklet.addModule('./pitch-worklet.js');
     pitchNode = new AudioWorkletNode(audioCtx, 'vlog-pitch', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2] });
     src.connect(pitchNode);
-    pitchNode.connect(recAudioDest);
+    pitchNode.connect(voiceGate);
     pitchNode.connect(monGain);
   } catch (e) {
     console.warn('Pitch worklet unavailable, recording dry mic:', e);
-    src.connect(recAudioDest);
+    src.connect(voiceGate);
     src.connect(monGain);
   }
 
   // Attach local MP3 vinyl decks to the exact same AudioContext + recAudioDest!
-  vlogDecks.attachAudio(audioCtx, recAudioDest);
+  vlogDecks.attachAudio(audioCtx, musicDuck);
   syncVoiceAudio();
 }
 
@@ -555,6 +565,71 @@ function readMicRms() {
   const rms = Math.sqrt(sum / micBuf.length);
   micRms = micRms * 0.65 + Math.min(1, rms * 5.5) * 0.35;
   return micRms;
+}
+
+// #963 PUSH TO TALK. talkGate (0..1) eases in fast (~10 ms) and out after a 150 ms hold, so the last syllable isn't cut.
+// The lips read mic level x gateLips(); the recorded voice and the music duck follow the same gate (audio-side ramps).
+const TALK = { held: false, latched: false, key: false, gate: 0, lastOn: 0, downT: 0, lastTapT: 0, keyDownT: 0 };
+const BED = 0.126;   // VOICE TOO: -18 dB room sound when not talking
+function talking() { return TALK.held || TALK.latched || TALK.key; }
+function gateLips() { return S.ptt === 'off' ? 1 : TALK.gate; }
+function stepTalk(now) {
+  if (talking()) TALK.lastOn = now;
+  const want = S.ptt !== 'off' && (talking() || now - TALK.lastOn < 150) ? 1 : 0;
+  TALK.gate = want ? Math.min(1, TALK.gate + 0.8) : Math.max(0, TALK.gate - 0.35);
+  if (!audioCtx) return;
+  const t = audioCtx.currentTime;
+  const v = S.ptt === 'voice' ? (want ? 1 : BED) : 1;
+  if (voiceGate && Math.abs(voiceGate.gain.value - v) > 0.002) { voiceGate.gain.cancelScheduledValues(t); voiceGate.gain.setTargetAtTime(v, t, want ? 0.004 : 0.06); }
+  const m = S.ptt !== 'off' && S.duck && want ? 0.4 : 1;   // about -8 dB
+  if (musicDuck && Math.abs(musicDuck.gain.value - m) > 0.002) { musicDuck.gain.cancelScheduledValues(t); musicDuck.gain.setTargetAtTime(m, t, want ? 0.02 : 0.09); }
+}
+function syncTalkUI() {
+  const b = document.getElementById('btnTalk'); if (!b) return;
+  b.style.display = S.ptt === 'off' ? 'none' : '';
+  b.classList.toggle('on', talking());
+  b.classList.toggle('latched', TALK.latched);
+  b.textContent = TALK.latched ? 'TALK ●' : 'TALK';
+  for (const [id, v] of [['pttOff', 'off'], ['pttLips', 'lips'], ['pttVoice', 'voice']]) { const e = document.getElementById(id); if (e) e.classList.toggle('active', S.ptt === v); }
+  const d0 = document.getElementById('duckOff'), d1 = document.getElementById('duckOn');
+  if (d0) d0.classList.toggle('active', !S.duck); if (d1) d1.classList.toggle('active', S.duck);
+}
+{
+  const b = document.getElementById('btnTalk');
+  if (b) {
+    b.addEventListener('pointerdown', e => {
+      e.preventDefault(); try { b.setPointerCapture(e.pointerId); } catch {}
+      const now = performance.now();
+      if (TALK.latched) { TALK.latched = false; TALK.held = false; syncTalkUI(); return; }   // tap while latched = off
+      if (now - TALK.lastTapT < 350) { TALK.latched = true; TALK.lastTapT = 0; toast('TALK latched on: tap TALK to stop', 1800); }
+      else TALK.lastTapT = now;
+      TALK.held = true; syncTalkUI();
+    });
+    const up = () => { TALK.held = false; syncTalkUI(); };
+    b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up);
+    b.addEventListener('contextmenu', e => e.preventDefault());
+  }
+  const isTalkKey = e => e.key === 'Enter' || e.key === ' ' || e.key === 'AudioVolumeUp' || e.key === 'MediaPlayPause';
+  window.addEventListener('keydown', e => {
+    if (S.ptt === 'off' || !isTalkKey(e)) return;
+    const tag = (document.activeElement && document.activeElement.tagName) || '';
+    if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+    e.preventDefault();
+    if (e.repeat || TALK.key) return;
+    TALK.key = true; TALK.keyDownT = performance.now(); syncTalkUI();
+  });
+  window.addEventListener('keyup', e => {
+    if (!TALK.key || !isTalkKey(e)) return;
+    TALK.key = false;
+    if (performance.now() - TALK.keyDownT < 250) TALK.latched = !TALK.latched;   // remote that only clicks: quick press = on / off
+    syncTalkUI();
+  });
+  const setPtt = v => { S.ptt = v; if (v === 'off') { TALK.latched = TALK.held = TALK.key = false; } saveState(); syncTalkUI(); };
+  for (const [id, v] of [['pttOff', 'off'], ['pttLips', 'lips'], ['pttVoice', 'voice']]) { const e = document.getElementById(id); if (e) e.onclick = () => { setPtt(v); if (v !== 'off') toast(v === 'lips' ? 'Push to talk: lips move only while TALK is held' : 'Push to talk: voice + lips only while TALK is held', 2600); }; }
+  const d0 = document.getElementById('duckOff'), d1 = document.getElementById('duckOn');
+  if (d0) d0.onclick = () => { S.duck = false; saveState(); syncTalkUI(); };
+  if (d1) d1.onclick = () => { S.duck = true; saveState(); syncTalkUI(); };
+  syncTalkUI();
 }
 
 function syncCameraModeUI() {
@@ -600,15 +675,25 @@ const smoothMorphs = {};
 
 async function initFaceTracker() {
   try {
-    const vision = await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14');
-    const fileset = await vision.FilesetResolver.forVisionTasks('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm');
-    faceLandmarker = await vision.FaceLandmarker.createFromOptions(fileset, {
-      baseOptions: { modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task', delegate: 'GPU' },
-      runningMode: 'VIDEO', numFaces: 1, outputFaceBlendshapes: true, outputFacialTransformationMatrixes: true,
-    });
+    // #962 the app's own copy first (vendor/mediapipe, cached for offline use; works with bad club signal), CDN as a fallback
+    const LOCAL = new URL('../vendor/mediapipe/', import.meta.url).href;
+    const CDN = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
+    const opts = (model, delegate) => ({ baseOptions: { modelAssetPath: model, delegate }, runningMode: 'VIDEO', numFaces: 1, outputFaceBlendshapes: true, outputFacialTransformationMatrixes: true });
+    const tryLoad = async (mod, wasm, model) => {
+      const vision = await import(mod);
+      const fileset = await vision.FilesetResolver.forVisionTasks(wasm);
+      try { return await vision.FaceLandmarker.createFromOptions(fileset, opts(model, 'GPU')); }
+      catch { return await vision.FaceLandmarker.createFromOptions(fileset, opts(model, 'CPU')); }
+    };
+    try { faceLandmarker = await tryLoad(LOCAL + 'vision_bundle.mjs', LOCAL + 'wasm', LOCAL + 'face_landmarker.task'); }
+    catch (e1) {
+      console.warn('Local MediaPipe failed, trying the CDN:', e1);
+      faceLandmarker = await tryLoad(CDN, CDN + '/wasm', 'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task');
+    }
     mpReady = true;
   } catch (e) {
     console.warn('MediaPipe unavailable, using Mic Lip-Sync + Manual Lock:', e);
+    toast('Face tracking unavailable: mouth follows the mic only', 4000);
   }
 }
 
@@ -653,7 +738,8 @@ function setMorph(name, val, alpha = 0.6) {
 }
 
 function stepTracking(now, dt) {
-  const rms = readMicRms();
+  stepTalk(now);
+  const rms = readMicRms() * gateLips();   // #963 push to talk: no mouth movement unless TALK is held
   const wantTrack = (facing === 'user' && S.trackMode === 'auto' && mpReady && faceLandmarker && camVideo.readyState >= 2 && !flipping);
 
   if (wantTrack && camVideo.currentTime !== lastVideoT) {
@@ -972,17 +1058,79 @@ function pickMime() {
   return '';
 }
 
-function toggleRec() {
+// #962 takes are written to the phone's private storage (OPFS vlog-rec/<take>/) as 2 s chunk files while recording, so a long
+// take never sits in RAM and a crash / killed tab keeps all but the last 2 s. The finished file is assembled from those
+// chunk files (read from disk, not copied into RAM) for the download. A take without its 'done' marker (crash, or stopped
+// while the app was in the background) shows a SAVE TAKE button. Keeps the last 3 takes.
+const REC_DIR = 'vlog-rec', REC_KEEP = 3;
+let recTake = null, recWrite = Promise.resolve(), recSeq = 0, recMime = '', recRam = null, wakeLock = null;
+async function recRoot() { const r = await navigator.storage.getDirectory(); return r.getDirectoryHandle(REC_DIR, { create: true }); }
+function takeName(t) {
+  const ext = (t.mime && t.mime.includes('mp4')) ? 'mp4' : 'webm';
+  return `cyberdirro_vlog_${t.id}.${ext}`;
+}
+async function takeBlob(dir, mime) {
+  const parts = [];
+  for await (const [n, h] of dir.entries()) if (h.kind === 'file' && /^c\d+$/.test(n)) parts.push([+n.slice(1), await h.getFile()]);
+  parts.sort((x, y) => x[0] - y[0]);
+  return new Blob(parts.map(x => x[1]), { type: mime || 'video/webm' });
+}
+async function takeMeta(dir) { try { return JSON.parse(await (await (await dir.getFileHandle('meta.json')).getFile()).text()); } catch { return null; } }
+async function takeMark(dir, meta) { const w = await (await dir.getFileHandle('meta.json', { create: true })).createWritable(); await w.write(JSON.stringify(meta)); await w.close(); }
+function download(blob, fname) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a'); a.href = url; a.download = fname; a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+async function saveTake(id) {
+  try {
+    const root = await recRoot(), dir = await root.getDirectoryHandle(id), meta = (await takeMeta(dir)) || { id, mime: '' };
+    const blob = await takeBlob(dir, meta.mime);
+    if (!blob.size) { toast('That take is empty', 2500); return; }
+    download(blob, takeName(meta));
+    meta.done = true; await takeMark(dir, meta);
+    toast(`Saved ${takeName(meta)} (${(blob.size / 1e6).toFixed(1)} MB) to Downloads`, 4000);
+  } catch (e) { toast('Save failed: ' + e.message, 4000); }
+  checkTakes();
+}
+async function checkTakes() {   // SAVE TAKE button for unsaved takes; prune old ones
+  let btn = document.getElementById('btnSaveTake');
+  try {
+    const root = await recRoot(), list = [];
+    for await (const [n, h] of root.entries()) if (h.kind === 'directory') list.push([n, await takeMeta(h)]);
+    list.sort((x, y) => x[0] < y[0] ? 1 : -1);
+    for (const [n] of list.slice(REC_KEEP)) if (!recTake || recTake.id !== n) { try { await root.removeEntry(n, { recursive: true }); } catch {} }
+    const open = list.slice(0, REC_KEEP).find(([n, m]) => (!m || !m.done) && (!recTake || recTake.id !== n));
+    if (!open) { if (btn) btn.remove(); return; }
+    if (!btn) {
+      btn = document.createElement('button'); btn.id = 'btnSaveTake';
+      btn.style.cssText = 'position:fixed;left:50%;top:64px;transform:translateX(-50%);z-index:60;padding:10px 16px;border-radius:20px;border:1px solid #ffb020;background:#1d1608;color:#ffcf6a;font:600 14px system-ui';
+      document.body.appendChild(btn);
+    }
+    btn.textContent = '⬇ SAVE TAKE ' + open[0];
+    btn.onclick = () => saveTake(open[0]);
+  } catch { if (btn) btn.remove(); }
+}
+async function lockScreen(on) {
+  try {
+    if (on && 'wakeLock' in navigator && !wakeLock) { wakeLock = await navigator.wakeLock.request('screen'); wakeLock.addEventListener('release', () => { wakeLock = null; }); }
+    if (!on && wakeLock) { await wakeLock.release(); wakeLock = null; }
+  } catch {}
+}
+
+function toggleRec(hidden) {
   if (recording) {
     recording = false;
     btnRec.classList.remove('recording');
+    if (recorder) recorder.vHidden = hidden === true;
     if (recorder && recorder.state !== 'inactive') recorder.stop();
     if (recVideoTrack) { try { recVideoTrack.stop(); } catch {} recVideoTrack = null; }
+    lockScreen(false);
     return;
   }
   try {
     if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
-    const mime = pickMime();
+    const mime = pickMime(); recMime = mime;
     // Use captureStream(0) + manual requestFrame() on a 24.0 fps wall-clock pacer so MediaRecorder
     // never shortens video duration when the phone's GPU dips below 24 fps!
     const vStream = outCanvas.captureStream(0);
@@ -990,20 +1138,46 @@ function toggleRec() {
     const tracks = recVideoTrack ? [recVideoTrack] : [...outCanvas.captureStream(24).getVideoTracks()];
     const aStream = recAudioDest ? recAudioDest.stream : micStream;
     if (aStream) tracks.push(...aStream.getAudioTracks());
-    recChunks = [];
+    const d = new Date(), p = n => String(n).padStart(2, '0');
+    const id = `${S.format}_${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}_${p(d.getHours())}-${p(d.getMinutes())}-${p(d.getSeconds())}`;
+    const take = recTake = { id, mime, dir: null, bytes: 0 };
+    recSeq = 0; recRam = null;
+    recWrite = (async () => {
+      try { take.dir = await (await recRoot()).getDirectoryHandle(id, { create: true }); await takeMark(take.dir, { id, mime }); }
+      catch { take.dir = null; recRam = []; }   // no OPFS: fall back to RAM as before
+    })();
     recorder = new MediaRecorder(new MediaStream(tracks), mime ? { mimeType: mime, videoBitsPerSecond: 6_000_000, audioBitsPerSecond: 160_000 } : { videoBitsPerSecond: 6_000_000 });
-    recorder.ondataavailable = e => { if (e.data && e.data.size > 0) recChunks.push(e.data); };
-    recorder.onstop = () => {
-      const ext = (mime && mime.includes('mp4')) ? 'mp4' : 'webm';
-      const blob = new Blob(recChunks, { type: mime || 'video/webm' });
-      const d = new Date(), p = n => String(n).padStart(2, '0');
-      const fname = `cyberdirro_vlog_${S.format}_${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}_${p(d.getHours())}-${p(d.getMinutes())}-${p(d.getSeconds())}.${ext}`;
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a'); a.href = url; a.download = fname; a.click();
-      setTimeout(() => URL.revokeObjectURL(url), 10000);
-      toast(`Saved ${fname} (${(blob.size / 1e6).toFixed(1)} MB) to Downloads`, 4000);
+    recorder.ondataavailable = e => {
+      if (!e.data || !e.data.size) return;
+      const blob = e.data, n = recSeq++;
+      take.bytes += blob.size;
+      recWrite = recWrite.then(async () => {
+        if (!take.dir) { if (recRam) recRam.push(blob); return; }
+        try { const w = await (await take.dir.getFileHandle('c' + String(n).padStart(6, '0'), { create: true })).createWritable(); await w.write(blob); await w.close(); }
+        catch (err) { if (!recRam) recRam = []; recRam.push(blob); toast('Storage write failed, keeping the rest in memory', 3000); }
+      });
     };
-    recorder.start(500);
+    recorder.onstop = () => {
+      const hiddenStop = recorder.vHidden;
+      recWrite = recWrite.then(async () => {
+        const fname = takeName(take);
+        try {
+          let blob;
+          if (take.dir) {
+            blob = await takeBlob(take.dir, mime);
+            if (recRam && recRam.length) blob = new Blob([blob, ...recRam], { type: mime || 'video/webm' });
+          } else blob = new Blob(recRam || [], { type: mime || 'video/webm' });
+          recTake = null;
+          if (hiddenStop && take.dir) { toast('Recording stopped (app left). Tap SAVE TAKE to download it.', 5000); checkTakes(); return; }
+          download(blob, fname);
+          if (take.dir) await takeMark(take.dir, { id: take.id, mime, done: true });
+          toast(`Saved ${fname} (${(blob.size / 1e6).toFixed(1)} MB) to Downloads`, 4000);
+        } catch (e) { toast('Save failed: ' + e.message + ' (tap SAVE TAKE)', 5000); }
+        recTake = null; recRam = null; checkTakes();
+      });
+    };
+    recorder.start(2000);
+    lockScreen(true);
     recStartT = performance.now();
     recNextFrameT = recStartT;
     recording = true;
@@ -1012,7 +1186,14 @@ function toggleRec() {
     toast(`● Recording ${W}×${H} 24fps`, 1500);
   } catch (e) { toast('Recording error: ' + e.message, 4000); }
 }
-btnRec.onclick = toggleRec;
+// #962 leaving the app (screen off, switching apps) stops the camera on Android: stop the take cleanly instead of losing it
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && recording) toggleRec(true);
+  else if (!document.hidden) checkTakes();
+});
+try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch {}
+checkTakes();
+btnRec.onclick = () => toggleRec();
 
 // ---- Main Composite Render Loop (24 fps cinema cadence — matches DirroDJ GOPRO 2 & saves M33 GPU/CPU!) ----
 const FRAME_MS = 1000 / 24;   // 41.67 ms
@@ -1073,10 +1254,10 @@ function loop(now) {
     else if (!faceLocked) trackBadge.textContent = `⚠ VOICE DRIVEN (NO FACE LOCK) · ${Math.round(fpsSmooth)} fps`;
     else trackBadge.textContent = `● FACE TRACK 51 · ${Math.round(fpsSmooth)} fps`;
   } else {
-    readMicRms();
+    readMicRms(); stepTalk(now);
     const lvl = vlogDecks.readLevel();
     if (S.rearGearOn) gearRig.step(dt, motorRate, vlogDecks.getProgress());
-    if (S.rearHoloOn) holo.step(dt, Math.max(lvl, micRms * 0.7));
+    if (S.rearHoloOn) holo.step(dt, Math.max(lvl, micRms * gateLips() * 0.7));
     // Pass 1: Opaque turntable + album cover + blob shadows (normal alpha)
     if (S.rearGearOn) {
       gearRig.root.visible = true;

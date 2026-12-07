@@ -147,6 +147,16 @@
     display: flex; align-items: center; justify-content: center;
   }
   .round-btn.active { border-color: var(--amber); color: var(--amber); }
+  /* #963 push to talk: hold = talk, double-tap = latched on, tap again = off. Screen only, never recorded. */
+  .talk-btn {
+    pointer-events: auto; touch-action: none; user-select: none; -webkit-user-select: none;
+    width: 62px; height: 62px; border-radius: 50%;
+    background: rgba(10, 14, 22, 0.78); backdrop-filter: blur(8px);
+    border: 2px solid rgba(255,255,255,0.28); color: #cfd6df;
+    font-size: 12px; font-weight: 800; letter-spacing: 0.06em; cursor: pointer;
+  }
+  .talk-btn.on { background: rgba(34, 197, 94, 0.9); border-color: #b9ffcf; color: #04130a; box-shadow: 0 0 22px rgba(34,197,94,0.65); }
+  .talk-btn.latched { border-width: 4px; }
 
   /* Setup Drawer */
   #drawer {
@@ -309,6 +319,7 @@
   <div id="trackBadge">● FACE TRACK</div>
 
   <div class="bottom-bar">
+    <button id="btnTalk" class="talk-btn" title="Push to talk: hold, or double-tap to latch" style="display:none;">TALK</button>
     <button id="btnFill" class="round-btn" title="Screen Fill Light for Dark Clubs">☀</button>
     <button id="btnRec" class="rec-btn" title="Record / Stop"></button>
     <button id="btnFlip" class="round-btn" title="Flip Front / Rear Camera">🔄</button>
@@ -363,6 +374,20 @@
     <div class="field">
       <div class="field-row"><span>Music Deck Volume (in Recording)</span><span id="vMusicVol">72%</span></div>
       <input id="musicVol" type="range" min="0" max="100" step="1" value="72" />
+    </div>
+
+    <div class="field">
+      <span>Push to Talk (lips move only while you hold TALK)</span>
+      <div class="seg">
+        <button id="pttOff" class="active">OFF</button>
+        <button id="pttLips">LIPS ONLY</button>
+        <button id="pttVoice">VOICE TOO</button>
+      </div>
+      <div class="seg" style="margin-top:6px;">
+        <button id="duckOff">DUCK MUSIC: OFF</button>
+        <button id="duckOn" class="active">DUCK MUSIC: ON</button>
+      </div>
+      <div style="font-size:11px;opacity:.7;margin-top:4px;">LIPS ONLY: your voice is always recorded, only the mouth waits for TALK. VOICE TOO: your voice drops to a quiet room sound when not talking. DUCK: music dips under your voice in the recording while you talk. Hold TALK, double-tap to keep it on. A Bluetooth remote sending Enter / Space / Volume Up works too: hold = talk, quick press = on / off.</div>
     </div>
 
     <div class="field">
