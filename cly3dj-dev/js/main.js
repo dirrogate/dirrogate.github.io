@@ -773,15 +773,59 @@ function vvSource(t) {
 const vvOverride = [null, null];   // { rec, name }
 function vvStep(d) {   // per frame: open/close the deck's video to match its track, then follow the playhead
   if (vvOverride[d.i] && vvOverride[d.i].rec !== d.record) vvOverride[d.i] = null;
-  const dv = deckVid[d.i], ov = vvOverride[d.i], t = d.record && d.track, want = ov ? 'media:Video/' + ov.name : t ? vvKey(t.name) : null;
+  const dv = deckVid[d.i], ov = vvOverride[d.i], t = d.record && d.track, want = ov ? (ov.off ? null : 'media:Video/' + ov.name) : t ? vvKey(t.name) : null;   // #967 ov.off = the tablet's – chip
   if (want !== dv.want) {
     dv.want = want; dv.close();
-    const srcP = ov ? media.getFile('Video', ov.name) : t ? vvSource(t) : null;
+    const srcP = ov ? (ov.off ? null : media.getFile('Video', ov.name)) : t ? vvSource(t) : null;
     if (srcP) srcP.then(src => { if (src && dv.want === want) { dv.open(want, src); drawMixScreen(); } }).catch(() => {});
     drawMixScreen();
   }
-  if (dv.v) dv.follow(engine.ctx ? engine.pos(d.i) : 0, engine.state.decks[d.i].rate || 0);
+  if (dv.v) {   // #967 clip time: the record's playhead; a clip that ends within 2 s of the song (or after it) holds its last frame, a shorter one loops
+    const p = engine.ctx ? engine.pos(d.i) : 0, V = dv.v.duration || 0, D = d.duration || 0;
+    let vt = p, hold = false;
+    if (V > 0) { if (D && V < D - 2) vt = ((p % V) + V) % V; else if (p >= V - 0.05) { vt = V - 0.05; hold = true; } }
+    dv.follow(vt, engine.state.decks[d.i].rate || 0, hold);
+  }
+  labelVidStep(d, dv);
 }
+// #967 the clip printed on the record's label: flip-book style (top toward the back of the deck, the record turns under
+// it), lit like the paper label, fades in / out over 1/3 s; it belongs to the record on the deck (off the deck = gone)
+const labelVid = [{ mix: 0, rec: null, t: 0 }, { mix: 0, rec: null, t: 0 }];
+const _lvX = new THREE.Vector3(), _lvZ = new THREE.Vector3();
+function labelVidMat(r) { return r && !r.disposed ? (r.sideUp === 'A' ? r.matA : r.matB) : null; }
+function labelVidOff(r) { if (!r || r.disposed) return; for (const m of [r.matA, r.matB]) if (m && m.userData.rec) m.userData.rec.uVidMix.value = 0; r.setPaper(false); }
+function labelVidStep(d, dv) {
+  const L = labelVid[d.i], now = performance.now(), dt = L.t ? Math.min(0.1, (now - L.t) / 1000) : 0; L.t = now;
+  const r = d.record && !d.record.disposed ? d.record : null;
+  if (L.rec !== r) { labelVidOff(L.rec); L.rec = r; L.mix = 0; }
+  if (!r) return;
+  const tgt = dv.v && dv.has ? 1 : 0;
+  L.mix += Math.max(-dt / 0.33, Math.min(dt / 0.33, tgt - L.mix));
+  const m = labelVidMat(r), o = m === r.matA ? r.matB : r.matA;
+  if (o && o.userData.rec) o.userData.rec.uVidMix.value = 0;
+  if (!m || !m.userData.rec) return;
+  const u = m.userData.rec;
+  u.uVidMix.value = L.mix;
+  r.setPaper(L.mix > 0.5);
+  if (L.mix <= 0) return;
+  u.uVid.value = dv.labTex;
+  d.g.updateMatrixWorld();
+  u.uVidX.value.copy(_lvX.setFromMatrixColumn(d.g.matrixWorld, 0).normalize());
+  u.uVidZ.value.copy(_lvZ.setFromMatrixColumn(d.g.matrixWorld, 2).normalize());
+  u.uVidR.value = (r.dims || REC).LABEL;
+}
+// #967 tablet VISUALS > CLIPS: the A / B / – chip on a clip (one deck at a time; – takes it off, the label goes back to its art)
+function clipToDeck(name, i) {
+  for (let k = 0; k < 2; k++) {
+    const d = decks[k], o = vvOverride[k];
+    if (i === k) {
+      if (!d.record) { toast(`No record on ${d.name}: put one on first`, 2200); continue; }
+      vvOverride[k] = { rec: d.record, name };
+    } else if (o && o.name === name && d.record) vvOverride[k] = { rec: d.record, name: null, off: true };
+  }
+  drawMixScreen();
+}
+function clipDeckOf(name) { for (let k = 0; k < 2; k++) { const o = vvOverride[k]; if (o && !o.off && o.name === name && decks[k].record === o.rec) return k; } return -1; }
 // #238 LIVE CAM: the spectator phone's composite (camera + gear) as live video on the LED wall. The phone sends it on
 // the link's video slot only while this mode is on (spect.liveCam); its own copy of the wall shows a LIVE card.
 const liveVideo = document.createElement('video'); liveVideo.muted = true; liveVideo.playsInline = true; liveVideo.autoplay = true;
@@ -6776,7 +6820,18 @@ function drawVideoPage() {
       const s = Math.max(CW / t.width, TH / t.height), sw = CW / s, sh = TH / s;
       g.drawImage(t, (t.width - sw) / 2, (t.height - sh) / 2, sw, sh, cx, cy, CW, TH);
     }
-    drawTypeBadge(g, cx + CW - 30, cy + TH - 22, itF === 'Video' || itF === 'Video pano');   // #224
+    const chip = vpFolder === 'Video' && !it.loopId && VIDEO_EXT.test(it.name);   // #967 A / B / – deck chip
+    if (!chip) drawTypeBadge(g, cx + CW - 30, cy + TH - 22, itF === 'Video' || itF === 'Video pano');   // #224
+    else {
+      const on = clipDeckOf(it.name), sw = 26, sh = 22, x0 = cx + CW - sw * 3 - 4, yy = cy + TH - sh - 4, nm = it.name;
+      ['A', 'B', '–'].forEach((lb, k) => {
+        const x = x0 + k * sw, sel = k === 2 ? on < 0 : on === k;
+        g.fillStyle = sel ? '#1f9d55' : 'rgba(10,14,22,0.82)'; g.fillRect(x, yy, sw - 2, sh);
+        g.strokeStyle = sel ? '#7fe0a8' : '#5a6478'; g.lineWidth = 1.5; g.strokeRect(x + 0.75, yy + 0.75, sw - 3.5, sh - 1.5);
+        g.fillStyle = sel ? '#fff' : '#c8d0de'; g.font = '700 14px system-ui'; g.textAlign = 'center'; g.fillText(lb, x + (sw - 2) / 2, yy + 16);
+        VP_HIT.push({ x: x - 1, y: yy - 4, w: sw, h: sh + 8, act: () => { if (k === 2) clipToDeck(nm, -1); else clipToDeck(nm, k); } });
+      });
+    }
     const on = [vvOverride[0], vvOverride[1]].map(o => o && vpFolder === 'Video' && o.name === it.name);
     const tag = lp ? (ledMode === 'retro' && ledFx.s === 'loop' && ledFx.loop === lp ? 'CYCLOWALL' : 'LOOP') : cur === itF + '/' + it.name ? 'SKY' : on[0] ? 'A' : on[1] ? 'B' : led.name === it.name ? 'CYCLOWALL' : '';
     if (tag) { g.fillStyle = '#40d080'; g.fillRect(cx + 4, cy + 4, 14 + tag.length * 11, 20); g.fillStyle = '#05070c'; g.font = '700 14px system-ui'; g.textAlign = 'left'; g.fillText(tag, cx + 9, cy + 19); }

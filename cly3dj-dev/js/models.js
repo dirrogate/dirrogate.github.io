@@ -284,6 +284,20 @@ export function padCull(o, m = 0.3) {
   if (!g.boundingSphere) g.computeBoundingSphere();
   g.boundingSphere.radius += m; g.userData.padded = true; o.frustumCulled = true;
 }
+// #967 plain-paper label relief, one per label canvas size, shared by every record (never disposed by a record)
+const PAPER = new Map();
+function paperRelief(cv) {
+  if (!cv || cv.width < 256) return null;
+  const k = cv.width + ':' + cv.vireLabelR + ':' + cv.vireHoleFrac;
+  let e = PAPER.get(k);
+  if (!e) {
+    e = { tex: null }; PAPER.set(k, e);
+    const c = document.createElement('canvas'); c.width = c.height = cv.width; c.vireLabelR = cv.vireLabelR; c.vireHoleFrac = cv.vireHoleFrac;
+    const g = c.getContext('2d'); g.fillStyle = '#ddd8cc'; g.fillRect(0, 0, c.width, c.height);
+    labelBumpMapAsync(c, 'paper' + k).then(t => { e.tex = t; }).catch(() => {});
+  }
+  return e.tex;
+}
 export class Record3D {
   constructor(rec) {
     this.rec = rec;
@@ -345,8 +359,14 @@ export class Record3D {
     for (const side of ['A', 'B']) {
       const mat = side === 'A' ? this.matA : this.matB;
       if (on && !this.bump[side] && !this.bumpPending?.[side]) this.buildBump(side);   // #149: arrives a moment later
-      mat.normalMap = on ? (this.bump[side] || null) : null; mat.needsUpdate = true;   // #100: normal map (strength baked in, K = 4)
+      mat.normalMap = on ? this._relief(side) : null; mat.needsUpdate = true;   // #100: normal map (strength baked in, K = 4)
     }
+  }
+  // #967 a clip printed on the label: the paper's relief (grain, pressing ring, edge, hole lip) without the old art's ink
+  _relief(side) { return this.paperOn ? (paperRelief(this.labelCanvas[side]) || this.bump[side] || null) : (this.bump[side] || null); }
+  setPaper(on) {   // called every frame while a deck shows a clip: also picks up the paper map once it has been built
+    this.paperOn = !!on; if (!this.bumpOn) return;
+    for (const side of ['A', 'B']) { const mat = side === 'A' ? this.matA : this.matB, w = this._relief(side); if (mat.normalMap !== w) { mat.normalMap = w; mat.needsUpdate = true; } }
   }
   // #149: label relief built in a worker; a newer label (or dispose) cancels an older build
   buildBump(side) {
@@ -357,7 +377,7 @@ export class Record3D {
       if (this.disposed || gen !== this.bumpGen[side]) { t.dispose(); return; }
       if (this.bump[side]) this.bump[side].dispose();
       this.bump[side] = t;
-      if (this.bumpOn) { const mat = side === 'A' ? this.matA : this.matB; mat.normalMap = t; mat.needsUpdate = true; }
+      if (this.bumpOn) { const mat = side === 'A' ? this.matA : this.matB; mat.normalMap = this._relief(side); mat.needsUpdate = true; }
     });
   }
   // Low detail for records lying around (CLAUDE.md #49; #137: only the label drops to 128 px, no label relief).
