@@ -430,12 +430,16 @@ export function mixerFaceTextures(layout) {
   const c = document.createElement('canvas'); c.width = CW; c.height = CH;
   const g = c.getContext('2d'); const img = g.createImageData(CW, CH); const d = img.data;
   let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  /* #979 two-tone face: black anodised centre panel (layout.zone, metres) between brushed silver channel sides */
+  const Z = layout.zone, zr = Z ? Z.r * k : 0, zp0 = Z ? px(Z.x0, Z.z0) : null, zp1 = Z ? px(Z.x1, Z.z1) : null;
+  const inZone = (x, y) => { if (!Z || x < zp0[0] || x > zp1[0] || y < zp0[1] || y > zp1[1]) return false; const dx = Math.max(zp0[0] + zr - x, 0, x - (zp1[0] - zr)), dy = Math.max(zp0[1] + zr - y, 0, y - (zp1[1] - zr)); return dx * dx + dy * dy <= zr * zr; };
   for (let y = 0; y < CH; y++) {
     const row = 148 + (rnd() - 0.5) * 26;
     let v = row;
     for (let x = 0; x < CW; x++) {
       v += (rnd() - 0.5) * 7; v = v * 0.93 + row * 0.07;
-      const i = (y * CW + x) * 4; d[i] = v; d[i + 1] = v + 2; d[i + 2] = v + 6; d[i + 3] = 255;
+      const o = inZone(x, y) ? 26 + (v - 148) * 0.12 : v;
+      const i = (y * CW + x) * 4; d[i] = o; d[i + 1] = o + 2; d[i + 2] = o + 6; d[i + 3] = 255;
     }
   }
   g.putImageData(img, 0, 0);
@@ -446,6 +450,21 @@ export function mixerFaceTextures(layout) {
   // bump: flat panel, slots cut in with a bevel, screws
   const b = document.createElement('canvas'); b.width = CW; b.height = CH;
   const bg = b.getContext('2d'); bg.fillStyle = 'rgb(160,160,160)'; bg.fillRect(0, 0, CW, CH);
+  /* #979 panel joint round the black centre: a fine engraved seam in colour and bump */
+  if (Z) {
+    g.strokeStyle = 'rgba(6,6,8,0.9)'; g.lineWidth = 2; roundRect(g, zp0[0], zp0[1], zp1[0] - zp0[0], zp1[1] - zp0[1], zr); g.stroke();
+    bg.strokeStyle = 'rgb(70,70,70)'; bg.lineWidth = 2; roundRect(bg, zp0[0], zp0[1], zp1[0] - zp0[0], zp1[1] - zp0[1], zr); bg.stroke();
+  }
+  /* #979 contact shadows (baked AO): soft dark ring round every knob and under every button, before the print so legends stay crisp */
+  for (const t of layout.ticks) {
+    const [cx, cy] = px(t.x, t.z), r0 = t.r * k * 0.92, r1 = t.r * k * 1.75;
+    const ag = g.createRadialGradient(cx, cy, r0, cx, cy, r1); ag.addColorStop(0, 'rgba(0,0,0,0.5)'); ag.addColorStop(0.35, 'rgba(0,0,0,0.2)'); ag.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = ag; g.beginPath(); g.arc(cx, cy, r1, 0, Math.PI * 2); g.fill();
+  }
+  for (const p of layout.pads || []) {
+    const [x, y] = px(p.x - p.w / 2, p.z - p.d / 2), w = p.w * k, h = p.d * k;
+    g.save(); g.filter = 'blur(' + Math.round(0.0016 * k) + 'px)'; g.fillStyle = 'rgba(0,0,0,0.45)'; roundRect(g, x - 2, y - 1, w + 4, h + 5, 4); g.fill(); g.restore();
+  }
 
   for (const s of layout.slots) {
     const [x, y] = px(s.x - s.w / 2, s.z - s.d / 2); const w = s.w * k, h = s.d * k;
@@ -458,9 +477,9 @@ export function mixerFaceTextures(layout) {
   }
   // knob tick rings, printed
   // dotted scale like Vinyl Reality's mixer: 11 dots over 300 degrees, larger at the ends and centre
-  g.fillStyle = '#17181b';
   for (const t of layout.ticks) {
     const [cx, cy] = px(t.x, t.z); const rr = (t.r * 1.18 + 0.0035) * k;
+    g.fillStyle = inZone(cx, cy) ? '#c9ccd2' : '#17181b';   /* #979 light print on the black centre */
     for (let a = -150; a <= 150; a += 30) {
       const rad = a * Math.PI / 180, big = Math.abs(a) === 150 || a === 0;
       g.beginPath(); g.arc(cx + Math.sin(rad) * rr, cy - Math.cos(rad) * rr, (big ? 0.00075 : 0.00048) * k, 0, Math.PI * 2); g.fill();
@@ -476,7 +495,7 @@ export function mixerFaceTextures(layout) {
   // legends
   g.textAlign = 'center'; g.textBaseline = 'middle';
   for (const t of layout.texts) {
-    const [x, y] = px(t.x, t.z); g.fillStyle = t.color || '#15161a';
+    const [x, y] = px(t.x, t.z); g.fillStyle = t.color || (inZone(x, y) ? '#d6d8de' : '#15161a');
     g.font = `${t.bold ? 700 : 600} ${Math.round((t.size || 0.0036) * k)}px system-ui, Arial, sans-serif`;
     g.textAlign = t.align || 'center'; g.fillText(t.text, x, y);
   }

@@ -527,7 +527,7 @@ export function makeMixer() {
   const g = new THREE.Group(); const u = {}; g.userData = u;
   const body = rounded(MIX.W, MIX.H - 0.01, MIX.D, 0.01, MAT.black); body.position.y = 0.01; body.castShadow = true; g.add(body);
   const FW = MIX.W - 0.012, FD = MIX.D - 0.012;
-  const layout = { W: FW, D: FD, ticks: [], slots: [], texts: [], faderScales: [] };
+  const layout = { W: FW, D: FD, ticks: [], slots: [], texts: [], faderScales: [], pads: [], zone: { x0: -0.034, x1: 0.034, z0: -0.160, z1: 0.140, r: 0.006 } };   // #979 black centre panel + button pads for the baked shadows
   /* #976 face plate with rounded corners and a 0.6 mm edge bevel instead of a razor-edged box; same footprint, thickness and planar UVs as the box's top */
   const face = new THREE.Mesh((() => {
     const bs = 0.0006, bt = 0.0003, r = 0.005, w = FW - 2 * bs, d = FD - 2 * bs, x = -w / 2, z = -d / 2;
@@ -558,6 +558,7 @@ export function makeMixer() {
   const addButton = (id, w, d, color, text, x, z) => {
     const b = new THREE.Group(); b.position.set(x, top, z); g.add(b);
     b.userData.control = { mixer: true, id }; u.controls[id] = b;
+    layout.pads.push({ x, z, w, d });   // #979
     if (MIXP) { btns.push({ id, w, d, color, text, x, z, g: b }); return b; }
     const rb = makeRubberButton(w, d, color, text); b.add(rb);
     rb.userData.mesh.userData.control = { mixer: true, id };
@@ -725,8 +726,9 @@ diffuseColor.rgb = diffuseColor.rgb * vireHs * 1.5 + vec3(0.45) * smoothstep(0.7
   // brushed aluminium face with printed legends and cut fader slots
   const tex = mixerFaceTextures(layout);
   face.material = new THREE.MeshPhysicalMaterial({ color: 0xf6f8fc, map: tex.map, bumpMap: tex.bumpMap, bumpScale: 2.2, metalness: 0.85, roughness: 0.38, anisotropy: 0.7, clearcoat: 0.05 });
-  face.material.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', 'diffuseColor.rgb *= texture2D(map, vMapUv).r;'); };   // #134: R8 greyscale map
-  face.material.customProgramCacheKey = () => 'vire-mixface';
+  face.material.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', 'float vireFm = texture2D(map, vMapUv).r; diffuseColor.rgb *= vireFm;')   // #134: R8 greyscale map
+    .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n{ float ink = 1.0 - smoothstep(0.02, 0.1, vireFm); metalnessFactor = mix(metalnessFactor, 0.3, ink); roughnessFactor = mix(roughnessFactor, 0.5, ink); }'); };   // #979 black panel and print = satin paint, not metal
+  face.material.customProgramCacheKey = () => 'vire-mixface-979';
 
   // screen on a stand behind the mixer, tilted toward the DJ
   // tilted back 25 deg (owner, #115: 35 was too far; #89 had raised it from 20)
