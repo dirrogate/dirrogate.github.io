@@ -6893,14 +6893,31 @@ function drawVideoPage() {
       const hw = (rw - 8) / 2, y1 = H - 238;
       S.forEach((q, i) => tSlider(g, rx + (i % 2) * (hw + 8), y1 + Math.floor(i / 2) * 44, hw, bh, q[0], q[1], q[2], q[3], !!q[4], 70));
       startSlider(g, rx + hw + 8, y1 + 88, hw, bh, F); endSlider(g, rx, y1 + 132, hw, bh, F);
-    } else {
-      const r1 = by - 2 * bh - 18, r2 = by - bh - 10, w4 = (rw - 24) / 4;
-      for (let i = 0; i < 3; i++) tSlider(g, rx + i * (w4 + 8), r1, w4, bh, S[i][0], S[i][1], S[i][2], S[i][3], false, 92);
-      { const bx4 = rx + 3 * (w4 + 8), hb = (w4 - 5) / 2, dl = settings.domeLight !== false;   // #929 DOME LIGHT and DOME 2D / 3D (same switches as PORTALS SETUP)
-        btn(bx4, r1, hb, bh, dl ? 'DOME LIGHT: ON' : 'DOME LIGHT', dl, () => { settings.domeLight = !dl; saveSettings(); domeLightTick(); toast(settings.domeLight ? 'DOME LIGHT on: the dome lights the scene' : 'DOME LIGHT off: lighting back to Settings', 2000); drawMixScreen(); });
-        btn(bx4 + hb + 5, r1, hb, bh, settings.dome3d ? 'DOME 3D' : 'DOME 2D', !!settings.dome3d, () => { settings.dome3d = !settings.dome3d; saveSettings(); skybox.set3D(settings.dome3d); toast(settings.dome3d ? 'DOME 3D: stereo panoramas in stereo' : 'DOME 2D: one picture for both eyes', 2000); drawMixScreen(); }); }
-      for (let i = 3; i < 5; i++) tSlider(g, rx + (i - 3) * (w4 + 8), r2, w4, bh, S[i][0], S[i][1], S[i][2], S[i][3], !!S[i][4], 62);
-      startSlider(g, rx + 2 * (w4 + 8), r2, w4, bh, F); endSlider(g, rx + 3 * (w4 + 8), r2, w4, bh, F);
+    } else {   // #972 landscape: tap - / + steppers (the sliders were too small to hit), FROM> / <TO stay sliders
+      const sh = 32, ra = 148, rb = 186, rc = 222, w4 = (rw - 24) / 4;
+      const sp = (x, y, w, label, val, dec, inc, dim) => {
+        const bw = 42;
+        btn(x, y, bw, sh, '−', false, dim ? null : dec, dim); btn(x + w - bw, y, bw, sh, '+', false, dim ? null : inc, dim);
+        g.fillStyle = '#0d1422'; g.fillRect(x + bw + 3, y, w - 2 * bw - 6, sh);
+        g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = dim ? '#56627a' : '#8c96a8'; g.font = '700 10px system-ui';
+        fitText2(g, label, x + w / 2, y + 9, w - 2 * bw - 10); g.fillStyle = dim ? '#56627a' : '#fff'; g.font = '700 15px system-ui';
+        fitText2(g, val, x + w / 2, y + 23, w - 2 * bw - 10); g.textBaseline = 'alphabetic';
+      };
+      const step = (arr, cur, d) => arr[clamp(Math.max(0, arr.indexOf(cur)) + d, 0, arr.length - 1)];
+      const cx = i => rx + i * (w4 + 8);
+      sp(cx(0), ra, w4, 'PANO TURN', `${settings.skyTurn}°`, () => setSkyTurn((settings.skyTurn + 355) % 360), () => setSkyTurn((settings.skyTurn + 5) % 360));
+      sp(cx(1), ra, w4, 'EXPOSURE', `${dome.ev > 0 ? '+' : ''}${dome.ev.toFixed(2)}`, () => setDomeEv(dome.ev - 0.25), () => setDomeEv(dome.ev + 0.25));
+      sp(cx(2), ra, w4, 'GAMMA', dome.gam.toFixed(2), () => setDomeGam(dome.gam - 0.05), () => setDomeGam(dome.gam + 0.05));
+      sp(cx(3), ra, w4, 'SHARP', `${Math.round(dome.sharp * 100)}%`, () => setDomeSharp(dome.sharp - 0.05), () => setDomeSharp(dome.sharp + 0.05));
+      sp(cx(0), rb, w4, 'SPEED', rateTxt(pr), () => setRate('panoRate', step(RATES, pr, -1)), () => setRate('panoRate', step(RATES, pr, 1)));
+      const setDle = d => { settings.domeLightSec = step(DL_EVERY, dle, d); saveSettings(); drawMixScreen(); };
+      sp(cx(1), rb, w4, 'LIGHT EVERY', dle ? dle + ' s' : 'ONCE', () => setDle(-1), () => setDle(1), settings.domeLight === false);
+      sp(cx(2), rb, w4, 'PANO HEIGHT', `${(+settings.skyH).toFixed(2)} m`, () => setSkyH(settings.skyH - 0.05), () => setSkyH(settings.skyH + 0.05));
+      { const bx4 = cx(3), hb = (w4 - 5) / 2, dl = settings.domeLight !== false;   // #929 DOME LIGHT and DOME 2D / 3D (same switches as PORTALS SETUP)
+        btn(bx4, rb, hb, sh, dl ? 'DOME LIGHT: ON' : 'DOME LIGHT', dl, () => { settings.domeLight = !dl; saveSettings(); domeLightTick(); toast(settings.domeLight ? 'DOME LIGHT on: the dome lights the scene' : 'DOME LIGHT off: lighting back to Settings', 2000); drawMixScreen(); });
+        btn(bx4 + hb + 5, rb, hb, sh, settings.dome3d ? 'DOME 3D' : 'DOME 2D', !!settings.dome3d, () => { settings.dome3d = !settings.dome3d; saveSettings(); skybox.set3D(settings.dome3d); toast(settings.dome3d ? 'DOME 3D: stereo panoramas in stereo' : 'DOME 2D: one picture for both eyes', 2000); drawMixScreen(); }); }
+      const hw = (rw - 8) / 2;
+      startSlider(g, rx, rc, hw, sh, F); endSlider(g, rx + hw + 8, rc, hw, sh, F);
     }
   }
   if (vpFolder === 'Video') {   // #597 SPEED for the clips (CYCLOWALL / LED wall, SCREEN portals): a row of its own above the buttons
@@ -12838,6 +12855,10 @@ const skySpin = { speed: 0, ang: 0 };
 function setSkyTurn(v) {   // #389 the PANO TURN bar (same as the start page's Pano turn slider)
   settings.skyTurn = clamp(Math.round(v), 0, 359); const el = $('#sSkyTurn'); if (el) { el.value = settings.skyTurn; const t = $('#skyTurnVal'); if (t) t.textContent = settings.skyTurn + '°'; }
   saveSettings(); saveSkyPrefs(); applySky(); drawMixScreen();
+}
+function setSkyH(v) {   // #972 PANO HEIGHT on the tablet (same as the start page's Pano height slider)
+  settings.skyH = clamp(Math.round(v * 20) / 20, 0.5, 3); const el = $('#sSkyH'); if (el) { el.value = settings.skyH; const t = $('#skyHVal'); if (t) t.textContent = settings.skyH.toFixed(2) + ' m'; }
+  saveSettings(); saveSkyPrefs(); skybox.setHeight(settings.skyH); drawMixScreen();
 }
 function setSkySpin(v) { skySpin.speed = clamp(Math.round(v * 4) / 4, 0, 5); try { localStorage.setItem('vire.skySpin', String(skySpin.speed)); } catch {} }
 function applySkyTurn() {
