@@ -389,7 +389,7 @@ export function makeGlbDeck(name) {
   const platterParts = ['table_sm'].map(n => byName(model, n));
   const platterSurfaceY = 16.93 * S + OFF.y;
   u.platter = pivotGroup(g, new THREE.Vector3(DECK.spindle.x, platterSurfaceY, DECK.spindle.z), platterParts);
-  u.platterSurface = platterSurfaceY + 0.0015; // record floats 1.5 mm up so it never z-fights the mat in the headset
+  u.platterSurface = platterSurfaceY + 0.00012; // #977 record flush on the slipmat (mat top = platter + 0.03 mm; was +1.5 mm, a visible gap)
   u.slipmat = []; u.platter.traverse(o => { if (o.isMesh && o.material === MAT.felt) { u.slipmat.push(o); padCull(o); } });   // #440
   // owner's slipmats: left deck (A) and right deck (B)
   {
@@ -600,7 +600,7 @@ export function makeGlbDeck(name) {
   u.restYaw = restYaw;
   const horiz = Math.hypot(needleL.x - pivotL.x, needleL.z - pivotL.z);
   u.stylusLocal = new THREE.Vector3(0, needleL.y - pivotL.y, horiz);          // in pitch-group space at yaw
-  const recordTop = u.platterSurface + 0.0019 + 0.001;   // +1 mm: the stylus read as buried in the vinyl (owner, #59)
+  const recordTop = u.platterSurface + 0.0019 + 0.0004;   // #977 measured: +1 mm (#59) left the stylus tip 0.65 mm above the vinyl; +0.4 mm puts it on the record
   u.armDown = Math.asin((needleL.y - recordTop) / horiz);                      // tilt that puts the stylus on the vinyl
   u.armLift = 0.07;
   u.armLength = horiz;

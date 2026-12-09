@@ -4748,7 +4748,7 @@ async function placeOnDeck(d, rec3d) {
   scene.remove(rec3d.group);
   const D = rec3d.dims || REC;
   if (D === REC && d.spiderOn) { const s = d.spiderOn; d.spiderOn = null; s.on = null; for (const dd of decks) if (!dd.recess) { spiderToRecess(s, dd); break; } toast('45 adapter back in its recess (a 12" needs the bare spindle)', 2200); }   // #260
-  rec3d.group.position.set(DECK.spindle.x, d.g.userData.platterSurface + D.THICK / 2, DECK.spindle.z);
+  rec3d.group.position.set(DECK.spindle.x, d.g.userData.platterSurface + D.THICK / 2 + warpLift(), DECK.spindle.z);   // #977 warpLift: a warped record rides up so its low side never sinks into the mat
   rec3d.group.quaternion.identity(); rec3d.group.scale.setScalar(1);
   d.g.add(rec3d.group);
   for (const m of d.g.userData.slipmat || []) m.visible = D !== REC; // a 12" covers the mat (hidden: no depth fighting); a 7" leaves it showing
@@ -4889,9 +4889,12 @@ function armDrag(d, yaw, lift = 0) {
   a.manualYaw = clamp(yaw, -1.2, 0.25);
   if (!a.dragDown) {
     const r = armRadius(d, a.manualYaw), was = a.prevR; a.prevR = r;
-    // #323 (owner): the arm carried by its finger lift goes anywhere over the record; it lands where it is let go
-    // (armRelease). The #104 auto-drop at the lead-in is off.
-    if (false && d.loaded && d.record && was > DROP_OUT && r <= DROP_OUT && r >= DROP_IN - 0.004) {
+    // #977 (owner): auto-drop back, without breaking #323: holding the stylus over the outer rim / lead-in
+    // (first groove to 6 mm past the edge) for 0.25 s drops it onto the first groove; sweeping across goes on by.
+    const inZone = d.loaded && d.record && r <= D.EDGE + 0.006 && r >= DROP_IN - 0.002, now = performance.now();
+    if (!inZone) a.leadT0 = 0; else if (!a.leadT0) a.leadT0 = now;
+    if (inZone && now - a.leadT0 > 250) {
+      a.leadT0 = 0;
       a.auto = true; a.manual = false;
       a.yaw = a.targetYaw = armYawForRadius(d.g.userData.pivot, DECK.spindle, D.OUT);
       a.parking = false; a.wantDown = true; a.cueTime = radiusToTime(D.OUT, d.duration, D);
@@ -4927,13 +4930,15 @@ function armRelease(d) {
 // #935/#937 Reel FX: optional warped-vinyl surfing + tonearm gimbal pivot + cantilever shock-absorber lag (session-only, OFF at every start)
 let vinylWarpOn = false, vinylWarpLvl = 4;   // #937 1..10 level (1 = 0.00022 subtle, 4 = 0.00088 gentle, 10 = 0.0022 heavy)
 const vinylWarpAmp = () => vinylWarpOn ? vinylWarpLvl * 0.00022 : 0;
+const warpLift = () => 1.35 * vinylWarpAmp();   /* #977 the warp's lowest dip, so a flush record stays above the slipmat */
+function warpRelift() { for (const d of decks) if (d.record && d.record.group.parent === d.g) d.record.group.position.y = d.g.userData.platterSurface + (d.record.dims || REC).THICK / 2 + warpLift(); }
 function setVinylWarpOn(on) {
   vinylWarpOn = !!on;
-  setVinylWarp(vinylWarpAmp());
+  setVinylWarp(vinylWarpAmp()); warpRelift();
 }
 function setVinylWarpLvl(lvl) {
   vinylWarpLvl = clamp(Math.round(lvl), 1, 10);
-  setVinylWarp(vinylWarpAmp());
+  setVinylWarp(vinylWarpAmp()); warpRelift();
 }
 function updateArm(d, dt) {
   const a = d.arm, u = d.g.userData;
@@ -4999,9 +5004,9 @@ function updateArm(d, dt) {
     const ph = stylusAngle(d), sideB = d.record.sideUp === 'B';
     const ang = sideB ? Math.PI - (ph - d.recAngle) : (ph - d.recAngle);
     const rn = Math.min(1, warpR / recD(d).R);
-    const surfY = (sideB ? -1 : 1) * (Math.sin(ang) + 0.35 * Math.sin(2 * ang + 0.9)) * rn * rn * vinylWarpAmp();
+    const surfY = (sideB ? -1 : 1) * (Math.sin(ang) + 0.35 * Math.sin(2 * ang + 0.9)) * rn * rn * vinylWarpAmp() + warpLift();
     const k = 1 - Math.exp(-Math.min(0.05, dt) * 26);
-    a.warpY = (a.warpY || 0) + (surfY - (a.warpY || 0)) * k;
+    a.surfY = surfY; a.warpY = Math.max(surfY, (a.warpY || 0) + (surfY - (a.warpY || 0)) * k);   /* #977 the vinyl pushes the stylus up at once (never cuts in); it only lags falling */
     pitchAdd = -Math.atan2(a.warpY, ARM.L);
     if (cant) cant.rotation.x = clamp(-Math.atan2(surfY - a.warpY, 0.0065) * 1.4, -0.28, 0.28);
   } else {
@@ -13262,7 +13267,8 @@ drawMixScreen();
 // debugging handle
 try { const cn = localStorage.getItem('vire.cardPic'); if (cn && streamer) media.getFile('Images', cn).then(f => { if (f) { streamer.setCardPic(f); cardWallSet(f, false); } }).catch(() => {}); } catch (e) {}   // #445 the CARD picture of last time
 window.vire = { get mprops() { return mprops; } /* #586 test hook */, _cabin: CP /* #918 test hook */, get _dvRemote() { return dvRemote; } /* #735 test hook */, _acid: { cassStyle: st => { CAS3D.style = st; for (const m of CAS3D.meshes.values()) if (m.parent) m.parent.remove(m); CAS3D.meshes.clear(); } /* #690 look comparison hook: 'label' | 'clear' | 'png' */, AK, ACID_KNOBS, acidUI, tick: acidKnobTick, end: acidKnobEnd, acidTape, acidTray, trayPress, trayDrag, trayRelease, CAS3D, cassGrab, cassRelease, acidReelAt, acidReelTurn } /* #608 test hook */, THREE, wfx, ledFx, grab, grabLoop, cardWallSet, cardWall, setWallPx, tapWall, tapClear, wtap, stepWallFx, fxBig, setWallAuto, /* #439 */ mixScreenDrag, mixScreenRelease, mixScreenNudge, mixScreenGrabAt, mixScreenDragging, get fx() { return fx; }, get dirro() { return dirro; }, /* #435 */ skySpin, setSkySpin, /* #379 */ crateWalkStep, _lblOver, _nav: { back: navBack, get hist() { return navHist.length; }, get state() { return navState(); } } /* #363 */, _vpSet: (f, lp) => { vpFolder = f; if (lp) lookPage = lp; toolsPage = null; videoPage = true; vpLoad(); drawMixScreen(); }, _scr: { land: mixScreen.canvas, port: mixScreenP.canvas, setDir: d => { scrDir = d; drawMixScreen(); } } /* #347 test hook */, get streamer() { return streamer; }, setTools, gopro, goproTap, setMonitor, monCanvas, chat, chatPanel, chalkboard, chatPanelTap, facetWall, wallTap, portals, portalsTap, get beat() { return beat; }, dome, setDome, setDomeSize, skybox, get avatar() { return avatar; }, avatars, djcam, djSet, setDjPreset, setDjMirror, setDjAvatar, setDjStyle, perf, perfToggle, get spect() { return spect; }, TABLET, get scrDir() { return scrDir; }, drawMixScreen, tabletHold, tabletRelease, tabletDock, tabletScale, tabletGrab, setPreview, pvLid, get pvLidT() { return pvLidT; }, media, setVideoPage, vpAct, get vp() { return { videoPage, vpFolder, vpItems, vpSel, vvOverride }; }, useSkyMedia, led, deckVid, setLedMode, get ledMode() { return ledMode; }, layoutSleeves, copiesOut, crateDisc, mixScreenPress, mixScreenRelease, bpmMode, tapBeat1, beat1Of, bpmOf, taps, tapRuns, stepTaps, releaseBeat1, clearTaps, loadTapsSidecar, spawnMilk, removeMilk, extraMilk, flyingMilk, placeMilk, milks, releaseMilk, stepMilkCrates, lidGrab, lidRelease, lidSet, lidShut, setMix, neon, setNeonScale, search, setQuery, exitSearch, crateScreenPress, crateScreenRelease, drawCrateScreen, setPiece, pieceOn, lidToggle, lidSt, crateLidOpen, stepLid, milk, milkDrop, armGrab, armDrag, armRelease, pressControl, get micOn() { return micOn; }, stepLoose, testThrow() { const h = held; throwRecord(h); held = null; return h; }, _spin: { SPIN, startSpin, get loose() { return loose; } }, _spider: { spiders, spiderGrabTest, spiderGrab, spiderRelease, spidersHome, stepSpiders, spidersState, spidersApply }, _sleeve: { sleeveGrabTest, sleeveGrab, sleeveSlideTest, sleeveSlideTo, sleevePulled, sleeveReturn, sleeveRelease, sleevesHome, tidyRecords, sleeves, refreshSleeveColliders, get colliders() { return sleeveColliders; }, sleeveFollow, sleeveDepen, sleeveBox, obbPush, obbOf, mkObb, get out() { return sleeveOut; }, selectedSlotPose }, surfaceUnder, supportUnder, stage, cases, crateRig, clampStack, settleStack, stackTops, envLight, deckInst, renderer, loose, releaseHeld, crate, mixer, mixVal, xr, engine, decks, get lib() { return lib; }, crateState, pullSelected, placeOnDeck, doSync, setPitch, setMotor, dropNeedleAt, get held() { return held; }, camera, controls, setCam, skybox, applySky, key, scene, settings };
-window.vire._deck = { pullRecord, placeOnDeck, setMotor, dropNeedleAt, get held() { return held; } };   // #497 test hook: put a record on a deck from the console
+window.vire._deck = { pullRecord, placeOnDeck, setMotor, dropNeedleAt, get held() { return held; } };
+window.vire._warp = { setVinylWarpOn, setVinylWarpLvl, armDrag, armRelease, armYawForRadius, liftNeedle };   /* #977 test hook */   // #497 test hook: put a record on a deck from the console
 window.vire._phase = { gridOf, beatPhase, phaseOff, envCache, gridCache };   // #643 test hook
 window.vire._loop = { loopFix, loopClip, loopCopy, loopPaste, loopUndo, loopUndoDo, loopDeleteBank, looper, loopSlots, loopUI, pressLooper, clearLooper, loopSlotTap, loopRegion, loopNudge, loopSaveBank, loopLoadBank, loopOpenBanks, stepLooper, releaseLooper };   // #470 test hook
 window.vire._art = { art, maker, openArtPage, runArtSearch, openArtRelease, useArt, pressRecord, get plNow() { return plNow; } };
