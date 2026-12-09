@@ -209,7 +209,7 @@ if (uVidMix > 0.0) {   // #967 the clip printed on the label: paper colour, soft
   vec3 vo = vVW - vVC; vec2 vq = vec2(dot(vo, uVidX), -dot(vo, uVidZ)) / (2.0 * uVidR) + 0.5;
   vec3 vc = texture2D(uVid, vq).rgb; float vl = dot(vc, vec3(0.2126, 0.7152, 0.0722));
   vc = mix(vec3(vl), vc, 0.9) * 0.92 + 0.012; vc *= vec3(0.98, 0.97, 0.94);
-  float vm = uVidMix * vlm; vireCol = mix(vireCol, vc, vm); vireLift = vc * 0.05 * vm; }
+  float vm = uVidMix * vlm; vireCol = mix(vireCol, vc, vm); vireLift = vc * 0.015 * vm; }
 { float va = atan(vdp.y, vdp.x);
   for (int i = 0; i < 16; i++) { if (i >= uCueN) break; if (abs(vrn - uCue[i].x) < 2.5 / 1024.0 && abs(va - 1.5707963) < 0.09) vireCol = uCueC[i]; } }
 diffuseColor.rgb *= vireCol;

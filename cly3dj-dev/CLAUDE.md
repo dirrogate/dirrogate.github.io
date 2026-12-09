@@ -4055,3 +4055,7 @@ Both BEAT 1 buttons are gone for good (owner: not coming back; deck B's slot is 
 - Sync: videovinyl.js DeckVideo follows the deck's playhead and rate (pitch, nudge); scratch / back-cue / needle drops seek, with a 72-frame ring (~3 s at 24 fps) for instant backwards frames. Clip shorter than the song (by > 2 s) loops; else it holds its last frame at its end. Platter stopped / needle up = the frame holds.
 - PC pane (RTX 4050): Sun Is Shining test: clip within 0.1 s of the playhead, loop, – fade, needle jump back 1 s. Not tried on the Quest (cost, the Modjo clip's H.264 warning: re-encode that file only if it glitches there). START FROM per file not applied to label video.
 - sw.js v411. No Node restart. cly3dj-dev commit a14ebc9 (owner pushes). Backup backups/pre967/.
+
+## #968 Label video lift 1.5 %; #967 released (owner, 9 Dec)
+- textures.js: the label video's brightness lift 5 % -> 1.5 % (vireLift = vc * 0.015 * vm). sw.js v412.
+- cly3dj = cly3dj-dev again (#967 + #968: js/textures.js, models.js, main.js, videovinyl.js, sw.js). Owner pushes in GitHub Desktop. No Node restart.

@@ -169,9 +169,12 @@ if (uWarp > 0.0) { float vWr = length(position.xz), vWrn = clamp(vWr / max(0.05,
   mat.customProgramCacheKey = () => 'vire-record-edge';
   return mat;
 }
+const VID_BLANK = (() => { const t = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1); t.needsUpdate = true; return t; })();   // #967
 export function recordMaterial(extra = {}) {
   const u = { uStrip: { value: null }, uLabelN: { value: REC.LABEL / REC.R }, uHoleN: { value: 0 }, uCueN: { value: 0 }, uGrv: { value: new THREE.Vector2(0.3, 0.95) }, uGrvK: GRV_K, uWarp: WARP_U, uRecR: { value: REC.R },
-    uCue: { value: Array.from({ length: 16 }, () => new THREE.Vector2()) }, uCueC: { value: Array.from({ length: 16 }, () => new THREE.Color()) } };
+    uCue: { value: Array.from({ length: 16 }, () => new THREE.Vector2()) }, uCueC: { value: Array.from({ length: 16 }, () => new THREE.Color()) },
+    // #967 label video: printed into the label, its top held toward the back of the deck (uVidX / uVidZ = the deck's axes in the world)
+    uVid: { value: VID_BLANK }, uVidMix: { value: 0 }, uVidX: { value: new THREE.Vector3(1, 0, 0) }, uVidZ: { value: new THREE.Vector3(0, 0, 1) }, uVidR: { value: REC.LABEL } };
   const m = new THREE.MeshPhysicalMaterial({ color: 0xffffff, metalness: 0, roughness: 0.86, clearcoat: 0, anisotropy: 0, specularIntensity: 0.15, envMapIntensity: 0.14, ...extra });
   m.userData.rec = u;
   m.onBeforeCompile = sh => {
@@ -189,6 +192,7 @@ if (uWarp > 0.0) { float vWr2 = length(position.xz), vWrn2 = clamp(vWr2 / max(0.
   transformed.y += (sin(vWa2) + 0.35 * sin(2.0 * vWa2 + 0.9)) * vWrn2 * vWrn2 * uWarp; }`)
       .replace('#include <uv_vertex>', '#include <uv_vertex>\nvDiscUv = uv; vVW = (modelMatrix * vec4(position, 1.0)).xyz; vVC = modelMatrix[3].xyz;');
     sh.fragmentShader = sh.fragmentShader.replace('void main() {', `uniform float uGrvK; uniform vec2 uGrv; uniform sampler2D uStrip; uniform float uLabelN; uniform float uHoleN; uniform int uCueN; uniform vec2 uCue[16]; uniform vec3 uCueC[16];
+uniform sampler2D uVid; uniform float uVidMix; uniform vec3 uVidX; uniform vec3 uVidZ; uniform float uVidR;
 varying vec2 vDiscUv; varying vec3 vVW; varying vec3 vVC;
 float vh(float n) { return fract(sin(n * 127.1) * 43758.5453); }
 void main() {`).replace('#include <map_fragment>', `vec2 vdp = vDiscUv - 0.5; float vrn = length(vdp) * 2.0;
@@ -199,6 +203,13 @@ vec3 vireCol = vireStrip.rgb;
 #ifdef USE_MAP
 { vec4 lab = texture2D(map, vMapUv); float aw = fwidth(vrn); vireCol = mix(vireCol, lab.rgb, 1.0 - smoothstep(uLabelN - aw, uLabelN + aw, vrn)); }
 #endif
+vec3 vireLift = vec3(0.0);
+if (uVidMix > 0.0) {   // #967 the clip printed on the label: paper colour, softer contrast, a 5 % lift so it reads in a dark club
+  float vaw = fwidth(vrn), vlm = 1.0 - smoothstep(uLabelN - vaw, uLabelN + vaw, vrn);
+  vec3 vo = vVW - vVC; vec2 vq = vec2(dot(vo, uVidX), -dot(vo, uVidZ)) / (2.0 * uVidR) + 0.5;
+  vec3 vc = texture2D(uVid, vq).rgb; float vl = dot(vc, vec3(0.2126, 0.7152, 0.0722));
+  vc = mix(vec3(vl), vc, 0.9) * 0.92 + 0.012; vc *= vec3(0.98, 0.97, 0.94);
+  float vm = uVidMix * vlm; vireCol = mix(vireCol, vc, vm); vireLift = vc * 0.015 * vm; }
 { float va = atan(vdp.y, vdp.x);
   for (int i = 0; i < 16; i++) { if (i >= uCueN) break; if (abs(vrn - uCue[i].x) < 2.5 / 1024.0 && abs(va - 1.5707963) < 0.09) vireCol = uCueC[i]; } }
 diffuseColor.rgb *= vireCol;
@@ -212,9 +223,9 @@ diffuseColor.rgb *= 1.0 + vRing * vGm * uGrvK;
 vec3 vOff = vVW - vVC; float vWa = atan(vOff.z, vOff.x);
 float vSh = pow(max(cos(2.0 * (vWa - 0.55)), 0.0), 5.0) * (0.55 + 0.45 * vh(vRf * 0.37 + 3.0) * vFade + 0.45 * (1.0 - vFade));
 float vArc = step(0.985, vh(floor(vrn * 520.0) + 91.0)) * smoothstep(0.0, 0.2, fract(atan(vdp.y, vdp.x) * 0.159 + vh(floor(vrn * 520.0))) ) * (1.0 - smoothstep(0.2, 0.45, fract(atan(vdp.y, vdp.x) * 0.159 + vh(floor(vrn * 520.0)))));
-vireGlow = vec3(0.80, 0.84, 0.95) * (vSh * 0.028 + vArc * 0.03 * vFade) * uGrvK * vGm;`).replace('#include <roughnessmap_fragment>', 'float roughnessFactor = roughness * vireStrip.a;').replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vireGlow;');
+vireGlow = vec3(0.80, 0.84, 0.95) * (vSh * 0.028 + vArc * 0.03 * vFade) * uGrvK * vGm;`).replace('#include <roughnessmap_fragment>', 'float roughnessFactor = roughness * vireStrip.a;').replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vireGlow + vireLift;');
   };
-  m.customProgramCacheKey = () => 'vire-record-strip';
+  m.customProgramCacheKey = () => 'vire-record-strip-967';
   return m;
 }
 // put a drawRecordSide() result on a recordMaterial (disposes what it replaces)
