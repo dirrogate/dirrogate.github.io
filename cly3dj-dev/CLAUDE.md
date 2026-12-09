@@ -4094,3 +4094,7 @@ Both BEAT 1 buttons are gone for good (owner: not coming back; deck B's slot is 
 - eyewear.js: VR GLASSES green HUD mirrored to the wearer's left lens (Visor_HUD scale.x -1, texture repeat.x -1 so text still reads). AR GLASSES have no HUD mesh, so nothing moved there.
 - Checked in the PC pane: spindle close-up with a record on deck A, no shader errors. Not tried on the Quest. sw.js v417. No Node restart. Backups backups/pre974/.
 - Next (owner: 'start with the quick, then Blender'): edge bevels (mixer in code, deck top plate in Blender + AO rebake), then the mixer face bake, smoked-glass meter window, knob / fader / lit-button realism.
+
+## #975 Spindle side looks like turned steel, not chalk (owner, 10 Dec)
+- The #974 spindle's side was a smooth mirror cylinder reflecting one flat pale band of the surroundings. deck-glb.js: two tiny canvas textures (4 x 256) on the lathe's v: fine horizontal turned rings on the side only (colour 178..208 grey, roughness 0.10..0.26 alternating); the cap stays bright and smooth. No extra triangles, one material.
+- Tested in the PC pane with the spaceship panorama (factory sky) on the DOME: the side shows thin bands and the ship's lights, no chalky look. Not tried on the Quest. sw.js v418. No Node restart. Backup backups/pre975/.

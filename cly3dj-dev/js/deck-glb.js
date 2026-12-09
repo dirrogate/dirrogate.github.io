@@ -133,7 +133,20 @@ export async function loadDeckTemplate(url) {
       const prof = [[0, z0], [r, z0], [r, z1 - 0.2], [r - 0.03, z1 - 0.12], [r - 0.12, z1 - 0.05], [r * 0.55, z1 - 0.01], [0, z1]].map(([x, y]) => new THREE.Vector2(x, y));
       const gg = new THREE.LatheGeometry(prof, 28); gg.rotateX(Math.PI / 2); gg.translate(PLATTER.x, -PLATTER.z, 0); gg.computeVertexNormals();
       sp.geometry = gg; sp.userData.lathe = true;
-      sp.material = new THREE.MeshStandardMaterial({ name: 'spindle_chrome', color: 0xdfe2e6, metalness: 1, roughness: 0.1 });
+      /* #975 turned-steel look: fine horizontal lathe rings on the side only (lathe v 0.17..0.5), so the side's reflection breaks into thin bands instead of one flat pale band */
+      const tc = document.createElement('canvas'); tc.width = 4; tc.height = 256; const tx = tc.getContext('2d');
+      const rc = document.createElement('canvas'); rc.width = 4; rc.height = 256; const rx = rc.getContext('2d');
+      for (let y = 0; y < 256; y++) {
+        const v = 1 - (y + 0.5) / 256, side = v > 0.17 && v < 0.5;
+        const k = side ? 0.5 + 0.5 * Math.sin(y * 1.9) * Math.sin(y * 0.37 + 1.3) : 0;
+        const c = side ? Math.round(178 + 30 * k + (Math.random() - 0.5) * 10) : 228;
+        tx.fillStyle = 'rgb(' + c + ',' + c + ',' + (c + 4) + ')'; tx.fillRect(0, y, 4, 1);
+        const g = side ? Math.round(255 * (0.1 + 0.16 * (1 - k))) : 26;
+        rx.fillStyle = 'rgb(0,' + g + ',0)'; rx.fillRect(0, y, 4, 1);
+      }
+      const ct = new THREE.CanvasTexture(tc); ct.colorSpace = THREE.SRGBColorSpace; ct.anisotropy = 4;
+      const rt = new THREE.CanvasTexture(rc); rt.anisotropy = 4;
+      sp.material = new THREE.MeshStandardMaterial({ name: 'spindle_chrome', color: 0xffffff, map: ct, roughnessMap: rt, metalness: 1, roughness: 1 });
       applyGSAA(sp.material);
     }
   }
