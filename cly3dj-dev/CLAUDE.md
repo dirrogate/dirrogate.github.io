@@ -4059,3 +4059,9 @@ Both BEAT 1 buttons are gone for good (owner: not coming back; deck B's slot is 
 ## #968 Label video lift 1.5 %; #967 released (owner, 9 Dec)
 - textures.js: the label video's brightness lift 5 % -> 1.5 % (vireLift = vc * 0.015 * vm). sw.js v412.
 - cly3dj = cly3dj-dev again (#967 + #968: js/textures.js, models.js, main.js, videovinyl.js, sw.js). Owner pushes in GitHub Desktop. No Node restart.
+
+## #969 TO DO, not built: USB / internal storage probe page (owner, 9 Dec)
+- Owner saw a USB stick in the Quest 3's port readable a few days ago (worked long ago, broke, may work again). A web page can only get files through the system pickers (input file / webkitdirectory, maybe showOpenFilePicker / showDirectoryPicker); no raw disk access, and WebUSB blocks mass storage.
+- Plan: stand-alone usbtest.html (like depthtest.html, #408), read-only, never writes / deletes / renames, main app untouched; report to copy. Tests: (1) which picker APIs exist + browser / Horizon OS version; (2) pick one file on the USB stick (shown at all? name, size, first bytes); (3) pick a USB folder (count, total size); (4) chunked read speed of a big file (2 GB pano) without copying; (5) play a video and an MP3 straight from USB (blob URL, no OPFS import); (6) the same picks inside an immersive session (#235: the picker didn't open there); (7) folder back after a reload without re-picking (directory handle in IndexedDB + queryPermission); (8) unplug while reading (which error); (9) same picks on internal Download / Music / Movies.
+- Owner needs: a USB stick formatted exFAT or FAT32 with an MP3, a big video and a small folder.
+- Outcomes: play-from-USB works -> 'Play from USB' route for songs / panos (nothing copied); only reading works -> easier USB import; handles persist -> pick the USB crate once, remembered; USB not shown -> nothing to build, record the OS version and retry after updates.
