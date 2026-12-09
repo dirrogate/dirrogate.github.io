@@ -4070,3 +4070,7 @@ Both BEAT 1 buttons are gone for good (owner: not coming back; deck B's slot is 
 ## #970 Label video stops when the needle leaves the vinyl (owner, 9 Dec)
 - main.js vvStep: the clip only runs while the needle touches the record (engine needle on, or the arm being dragged across the grooves). Needle up = the picture freezes on the frame it had (dv.upT), even though the platter and playhead keep turning; needle down again = it jumps to the new place and plays in step. Applies to deck videos generally (label and VideoVinyl).
 - PC pane: needle up, clip held at 11.84 s for 3 s while the playhead ran 13.8 -> 15.3; dropped at 3.9 s, clip at 3.83 s and playing. sw.js v413. No Node restart. Backup backups/pre968/main.pre970.js.
+
+## #971 Label video picture 360 x 360 (owner, 9 Dec)
+- videovinyl.js LAB 256 -> 360: the centre-square crop of the clip is now shrunk to 360 x 360 for the label (a 1280 x 720 clip: middle 720 x 720 -> 360 x 360). Estimated extra cost +0.1 to 0.2 ms a headset frame with both decks (0.52 MB per upload instead of 0.26 MB), +0.35 MB GPU memory per deck. The backwards-scratch ring frames stay 192 x 192 (72 frames). Source clip size matters more: a 1280 x 720 clip costs ~4x a 640 x 360 one to decode.
+- PC pane: label canvas 360, clip plays. sw.js v414. No Node restart. Backup backups/pre968/videovinyl.pre971.js.
