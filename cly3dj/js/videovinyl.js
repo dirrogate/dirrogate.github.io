@@ -14,7 +14,7 @@ export const baseName = p => p.split('/').pop().replace(/\.[^.]+$/, '');
 // #967 the clip printed on the record's label: each new frame is centre-cropped to a square into `lab` (one small
 // canvas texture), and while the record plays forward the last ~3 s of frames are kept small, so a scratch or a
 // back-cue shows the right frame at once (a browser video can't play backwards); a jump further back seeks.
-const LAB = 256, RING = 72, RSZ = 192;
+const LAB = 360, RING = 72, RSZ = 192;   // #971 label picture 360 x 360 (was 256)
 function cropTo(g, src, w, h, S) { const m = Math.min(w, h); if (m > 0) g.drawImage(src, (w - m) / 2, (h - m) / 2, m, m, 0, 0, S, S); }
 export class DeckVideo {
   constructor() {

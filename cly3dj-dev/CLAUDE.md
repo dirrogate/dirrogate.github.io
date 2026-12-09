@@ -4074,3 +4074,4 @@ Both BEAT 1 buttons are gone for good (owner: not coming back; deck B's slot is 
 ## #971 Label video picture 360 x 360 (owner, 9 Dec)
 - videovinyl.js LAB 256 -> 360: the centre-square crop of the clip is now shrunk to 360 x 360 for the label (a 1280 x 720 clip: middle 720 x 720 -> 360 x 360). Estimated extra cost +0.1 to 0.2 ms a headset frame with both decks (0.52 MB per upload instead of 0.26 MB), +0.35 MB GPU memory per deck. The backwards-scratch ring frames stay 192 x 192 (72 frames). Source clip size matters more: a 1280 x 720 clip costs ~4x a 640 x 360 one to decode.
 - PC pane: label canvas 360, clip plays. sw.js v414. No Node restart. Backup backups/pre968/videovinyl.pre971.js.
+- (9 Dec) Released #970 and #971 to cly3dj (js/main.js, js/videovinyl.js, sw.js v414).

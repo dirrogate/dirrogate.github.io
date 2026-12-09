@@ -775,7 +775,7 @@ function vvStep(d) {   // per frame: open/close the deck's video to match its tr
   if (vvOverride[d.i] && vvOverride[d.i].rec !== d.record) vvOverride[d.i] = null;
   const dv = deckVid[d.i], ov = vvOverride[d.i], t = d.record && d.track, want = ov ? (ov.off ? null : 'media:Video/' + ov.name) : t ? vvKey(t.name) : null;   // #967 ov.off = the tablet's – chip
   if (want !== dv.want) {
-    dv.want = want; dv.close();
+    dv.want = want; dv.close(); dv.upT = null;
     const srcP = ov ? (ov.off ? null : media.getFile('Video', ov.name)) : t ? vvSource(t) : null;
     if (srcP) srcP.then(src => { if (src && dv.want === want) { dv.open(want, src); drawMixScreen(); } }).catch(() => {});
     drawMixScreen();
@@ -784,7 +784,9 @@ function vvStep(d) {   // per frame: open/close the deck's video to match its tr
     const p = engine.ctx ? engine.pos(d.i) : 0, V = dv.v.duration || 0, D = d.duration || 0;
     let vt = p, hold = false;
     if (V > 0) { if (D && V < D - 2) vt = ((p % V) + V) % V; else if (p >= V - 0.05) { vt = V - 0.05; hold = true; } }
-    dv.follow(vt, engine.state.decks[d.i].rate || 0, hold);
+    const st = engine.state.decks[d.i], onVinyl = !!((st && st.needle) || (d.arm && d.arm.dragDown));   // #970 needle off the vinyl = the picture stops
+    if (!onVinyl) { if (dv.upT == null) dv.upT = vt; vt = dv.upT; hold = true; } else dv.upT = null;
+    dv.follow(vt, (st && st.rate) || 0, hold);
   }
   labelVidStep(d, dv);
 }
