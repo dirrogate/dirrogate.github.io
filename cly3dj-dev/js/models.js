@@ -675,46 +675,84 @@ export function makeMixer() {
   addKnob('mic.gain', -0.019, -0.038, 0xffffff, 0.0075);
   addKnob('mic.pitch', 0.019, -0.038, 0xff6a5a, 0.0075);
   label('LEVEL · DUCK', -0.019, -0.0235, 0.0022); label('PITCH', 0.019, -0.0235, 0.0024);
-  // meters: 10 LEDs per channel
-  // All 20 drawn as instances (#84; #139 glow cards removed): 1 draw call instead of 40. Each entry keeps the
-  // old interface: meters[c][i].userData.set(v).
+  // meters (#980): one recessed smoked-glass window with both columns of 10 LEDs drawn in its shader. Unlit lenses
+  // stay faintly visible behind the smoke; a lit one gets a hot core and light that bleeds into the glass round it.
+  // dB marks, A / B and LEVEL are printed on the glass. Old interface kept: meters[c][i].userData.set(v).
   u.meters = [[], []];
   {
-    // #139: no glow cards. The caps are not tone-mapped (full saturated LED colour) and carry a hot-spot map
-    // (bright centre, dimmer rim) so each reads as a lit lens; unlit caps keep a dark tint of their colour.
-    const hs = document.createElement('canvas'); hs.width = hs.height = 64;
-    { const h = hs.getContext('2d'), gr = h.createRadialGradient(32, 32, 0, 32, 32, 32);
-      gr.addColorStop(0, '#fff'); gr.addColorStop(0.4, '#d9d9d9'); gr.addColorStop(1, '#5e5e5e'); h.fillStyle = gr; h.fillRect(0, 0, 64, 64); }
-    const hsT = new THREE.CanvasTexture(hs); hsT.colorSpace = THREE.NoColorSpace;   // read as a plain 0..1 intensity
-    const capMat = new THREE.MeshBasicMaterial({ color: 0xffffff, map: hsT, toneMapped: false });
-    // #140 (owner: centre spot +50 %): the hot spot scales the LED colour by 1.5 at the centre (rim unchanged) and,
-    // when lit, adds a small white-hot core, like the die of a real LED seen through its lens
-    capMat.onBeforeCompile = sh => {
-      sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', 'float vireHs = texture2D(map, vMapUv).r;')
-        .replace('#include <color_fragment>', `#include <color_fragment>
-float vireLit = max(max(diffuseColor.r, diffuseColor.g), diffuseColor.b);
-diffuseColor.rgb = diffuseColor.rgb * vireHs * 1.5 + vec3(0.45) * smoothstep(0.75, 1.0, vireHs) * smoothstep(0.3, 1.0, vireLit);`);
-    };
-    capMat.customProgramCacheKey = () => 'vire-meter-led';
-    const n = 20, caps = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.0022, 0.0022, 0.002, 10), capMat, n);
-    caps.raycast = () => {};
-    const M4 = new THREE.Matrix4(), dark = new THREE.Color(0x0a0a0a), tmp = new THREE.Color();
-    let idx = 0;
-    for (let c = 0; c < 2; c++) for (let i = 0; i < 10; i++, idx++) {
-      const col = new THREE.Color(i >= 9 ? 0xff3030 : i >= 7 ? 0xffb020 : 0x30ff60), k = idx;
-      const x = c ? 0.012 : -0.012, z = 0.098 - i * 0.0106;
-      caps.setMatrixAt(k, M4.makeTranslation(x, top + 0.001, z));
-      const set = v => { caps.setColorAt(k, tmp.copy(col).multiplyScalar(0.05 + Math.min(1, v) * 1.0).add(dark)); caps.instanceColor.needsUpdate = true; };
-      set(0); u.meters[c].push({ userData: { set } });
+    const W = 0.038, D = 0.110, ZC = 0.051, LW = 0.0062, LH = 0.0034, LX = 0.012, Z0 = 0.098, DZ = 0.0106;
+    const lz = i => Z0 - i * DZ;
+    // printed legends: a canvas over the window, x -> px, z -> py
+    const cw = 256, ch = Math.round(cw * D / W), cv = document.createElement('canvas'); cv.width = cw; cv.height = ch;
+    { const h = cv.getContext('2d'), px = x => (x / W + 0.5) * cw, py = z => ((z - ZC) / D + 0.5) * ch;
+      h.fillStyle = '#000'; h.fillRect(0, 0, cw, ch);
+      h.fillStyle = '#cfd3da'; h.textAlign = 'center'; h.textBaseline = 'middle';
+      const marks = [[0, '-30'], [3, '-20'], [6, '-10'], [8, '-3'], [9, '0']];
+      h.font = '600 15px system-ui, sans-serif';
+      for (const [i, t] of marks) { h.fillText(t, px(0), py(lz(i))); h.fillRect(px(-0.0072), py(lz(i)) - 0.6, px(-0.0055) - px(-0.0072), 1.2); h.fillRect(px(0.0055), py(lz(i)) - 0.6, px(0.0072) - px(0.0055), 1.2); }
+      h.font = '700 17px system-ui, sans-serif';
+      h.fillText('A', px(-LX), py(0.1045)); h.fillText('B', px(LX), py(0.1045));
+      h.font = '600 13px system-ui, sans-serif'; h.fillText('LEVEL', px(0), py(0.1045));
+      h.font = '600 12px system-ui, sans-serif'; h.fillText('dB', px(0), py(-0.0010));
     }
-    caps.computeBoundingSphere(); g.add(caps);
+    const legT = new THREE.CanvasTexture(cv); legT.colorSpace = THREE.NoColorSpace; legT.anisotropy = 8;
+    const L = new Float32Array(20), cols = [], pos = [];
+    for (let c = 0; c < 2; c++) for (let i = 0; i < 10; i++) {
+      pos.push(new THREE.Vector2(c ? LX : -LX, lz(i)));
+      cols.push(new THREE.Vector3(...(i >= 9 ? [1, 0.12, 0.08] : i >= 7 ? [1, 0.55, 0.06] : [0.12, 1, 0.3])));
+    }
+    const mat = new THREE.ShaderMaterial({
+      uniforms: { uL: { value: L }, uP: { value: pos }, uC: { value: cols }, uLeg: { value: legT },
+        uWD: { value: new THREE.Vector4(W, D, ZC, 0) }, uSz: { value: new THREE.Vector2(LW * 0.5, LH * 0.5) } },
+      vertexShader: `varying vec2 vP; varying vec3 vW; varying vec3 vN;
+void main(){ vP = position.xz; vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; vN = normalize(mat3(modelMatrix) * vec3(0.0, 1.0, 0.0));
+gl_Position = projectionMatrix * viewMatrix * w; }`,
+      fragmentShader: `uniform float uL[20]; uniform vec2 uP[20]; uniform vec3 uC[20]; uniform sampler2D uLeg; uniform vec4 uWD; uniform vec2 uSz;
+varying vec2 vP; varying vec3 vW; varying vec3 vN;
+float sdBox(vec2 p, vec2 b, float r){ vec2 q = abs(p) - b + r; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r; }
+void main(){
+  vec3 col = vec3(0.010, 0.011, 0.013);
+  vec3 glow = vec3(0.0);
+  for (int k = 0; k < 20; k++) {
+    float d = sdBox(vP - uP[k], uSz, 0.0007);
+    float lv = clamp(uL[k], 0.0, 1.5);
+    float lens = 1.0 - smoothstep(-0.00015, 0.00015, d);
+    // unlit lens: a dark tint of its own colour with a faint rim, seen through the smoke
+    col += lens * uC[k] * (0.035 + 0.02 * smoothstep(-0.0012, 0.0, d));
+    // lit: colour across the lens, a hot white core, light bleeding into the glass
+    vec2 c = (vP - uP[k]) / uSz;
+    float core = exp(-dot(c, c) * 1.6);
+    col += lens * lv * (uC[k] * (0.9 + 1.1 * core) + vec3(0.55) * core * core * lv);
+    glow += uC[k] * lv * 0.14 * exp(-max(d, 0.0) / 0.0012);
+  }
+  col += glow;
+  vec2 uv = vec2(vP.x / uWD.x + 0.5, 0.5 - (vP.y - uWD.z) / uWD.y);
+  float ink = texture2D(uLeg, uv).r;
+  col = mix(col, vec3(0.62, 0.64, 0.68) + glow * 0.4, ink * 0.85);
+  // smoked glass: fresnel sheen and a soft diagonal streak that moves with the eye
+  vec3 V = normalize(cameraPosition - vW); float f = pow(1.0 - clamp(dot(V, vN), 0.0, 1.0), 4.0);
+  float streak = smoothstep(0.35, 0.0, abs(uv.x * 0.6 + uv.y - 0.55 - V.x * 0.4)) * 0.035;
+  col += vec3(0.55, 0.6, 0.68) * (0.012 + 0.22 * f) + vec3(streak);
+  float ed = sdBox(vP - vec2(0.0, uWD.z), vec2(uWD.x, uWD.y) * 0.5, 0.0012);
+  col *= mix(0.55, 1.0, smoothstep(0.0, -0.0018, ed));   // darker under the bezel lip
+  gl_FragColor = vec4(col, 1.0);
+  #include <colorspace_fragment>
+}`, toneMapped: false });
+    const geo = new THREE.PlaneGeometry(W, D); geo.rotateX(-Math.PI / 2); geo.translate(0, 0, ZC);
+    const win = new THREE.Mesh(geo, mat); win.position.y = top + 0.0003; win.raycast = () => {}; win.name = 'meterGlass'; g.add(win);
+    // bezel: a raised satin-black frame, so the glass reads as set into the face
+    const bw = 0.0014, bh = 0.0011, bm = MAT.black;
+    for (const [w, d, x, z] of [[W + 2 * bw, bw, 0, ZC - D / 2 - bw / 2], [W + 2 * bw, bw, 0, ZC + D / 2 + bw / 2], [bw, D, -W / 2 - bw / 2, ZC], [bw, D, W / 2 + bw / 2, ZC]]) {
+      const b = box(w, bh, d, bm); b.position.set(x, top + bh / 2, z); b.raycast = () => {}; g.add(b);
+    }
+    for (let k = 0; k < 20; k++) { const c = k < 10 ? 0 : 1; u.meters[c].push({ userData: { set: v => { L[k] = v; } } }); }
   }
   // crossfader
   layout.slots.push({ x: 0, z: 0.155, w: 0.072, d: 0.0035 });
   const xslot = box(0.07, 0.004, 0.0033, MAT.black); xslot.position.set(0, top - 0.0021, 0.155); g.add(xslot);
   label('A', -0.046, 0.155, 0.0045, true); label('B', 0.046, 0.155, 0.0045, true);
   label('MASTER', 0, -0.126, 0.003);
-  label('LEVEL', 0, 0.098, 0.0024);   // #334 (owner): between the front pair of meter LEDs (was under them at 0.113)
+  // #980: LEVEL is printed on the meter glass now
   // #334 (owner) 🎧 MIX: headphone balance between cue and master, above the crossfader (private, never on the master)
   addKnob('hpmix', 0, 0.123, 0xffd040, 0.0072);   // owner: a little higher (was 0.1335)
   label('🎧 MIX', -0.0158, 0.1165, 0.0025, true, undefined, 'right');   // beside the knob: behind it the knob hides it, in front the crossfader cap does

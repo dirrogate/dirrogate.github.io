@@ -4120,3 +4120,9 @@ Both BEAT 1 buttons are gone for good (owner: not coming back; deck B's slot is 
 - models.js face shader: the map's dark areas (black panel, print, slot surrounds) become satin paint, not metal (metalness 0.3, roughness 0.5 where the map is under ~0.1); the silver stays brushed metal. Cache key vire-mixface-979. No fingerprints / smudges (owner). Same texture sizes and draw calls.
 - Checked in the PC pane with the spaceship pano (top-down view with the tablet hidden). Not tried on the Quest. sw.js v422. No Node restart. Backup backups/pre979/.
 - Next: the meters as one recessed smoked-glass window with shader LEDs, then knobs / fader caps / lit buttons.
+
+## #980 Meters: one recessed smoked-glass window, LEDs drawn in its shader (owner, 10 Dec)
+- models.js: the 20 instanced round LED caps are replaced by one glass plane (38 x 110 mm, mixer centre, z -0.004..0.106) with a raised satin-black bezel round it (4 thin boxes, merged with the mixer's black parts). Its ShaderMaterial draws both columns of 10 rounded-rectangle LEDs (6.2 x 3.4 mm, same places as before): unlit lenses stay faintly visible in their own colour through the smoke; a lit lens gets its colour plus a hot white core and a soft glow that bleeds into the glass round it. Printed on the glass (canvas texture): dB marks -30 / -20 / -10 / -3 / 0 with tick lines, dB, A and B over the columns, LEVEL (the face's own LEVEL legend is gone). Fresnel sheen and a soft diagonal streak that moves with the eye; darker under the bezel lip. Not tone-mapped; colorspace_fragment so stream targets stay linear.
+- Interface unchanged: meters[c][i].userData.set(v) now writes a uniform (main.js untouched). Own layout and look, nothing copied from Pioneer.
+- Checked in the PC pane with the spaceship pano, simulated levels. Not tried on the Quest. sw.js v423. No Node restart. Backup backups/pre980/.
+- Next: knobs (AO in the knurl, curvature), fader cap shadows, lit buttons.
