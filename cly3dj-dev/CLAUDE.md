@@ -4066,3 +4066,7 @@ Both BEAT 1 buttons are gone for good (owner: not coming back; deck B's slot is 
 - Owner needs: a USB stick formatted exFAT or FAT32 with an MP3, a big video and a small folder.
 - Outcomes: play-from-USB works -> 'Play from USB' route for songs / panos (nothing copied); only reading works -> easier USB import; handles persist -> pick the USB crate once, remembered; USB not shown -> nothing to build, record the OS version and retry after updates.
 - (9 Dec) Docs for #967 / #968: PROJECT.md Status (9 Dec) + next step 000 (USB probe, #969). User manual (.docx + .pdf, 28 pages): new part "Videos on the record label" after the SKYDOME figure in section 9 (A / B / – chips, flip book, sync, loop / hold, record removed = video gone) with Figure 21 (deck A label video render + the CLIPS chip, renders/fig_label_video_968.jpg, made in the PC pane); later figures renumbered 22 to 30. Old copies in backups/pre968/.
+
+## #970 Label video stops when the needle leaves the vinyl (owner, 9 Dec)
+- main.js vvStep: the clip only runs while the needle touches the record (engine needle on, or the arm being dragged across the grooves). Needle up = the picture freezes on the frame it had (dv.upT), even though the platter and playhead keep turning; needle down again = it jumps to the new place and plays in step. Applies to deck videos generally (label and VideoVinyl).
+- PC pane: needle up, clip held at 11.84 s for 3 s while the playhead ran 13.8 -> 15.3; dropped at 3.9 s, clip at 3.83 s and playing. sw.js v413. No Node restart. Backup backups/pre968/main.pre970.js.

@@ -10,7 +10,8 @@
 //    to the saved copies for OFFLINE_HOLD (and refreshes them in the background).
 // Songs and videos are never cached here: streamed songs (/vire-music/, range requests) go straight to the
 // network, and songs imported on the headset live in the app's own storage (OPFS).
-const CACHE = 'vire-app-v412'; // #968 label video lift 1.5 % (was 5 %)
+const CACHE = 'vire-app-v413'; // #970 label video stops while the needle is off the vinyl
+// was v412: #968 label video lift 1.5 % (was 5 %)
 // was v411: #967 label video (flip book) on deck records, A / B / – chips on CLIPS
 // was: const CACHE = 'vire-app-v410';   // #962 ECHO <> NOISE knob replaces PAN; vlog OPFS takes, wake lock, rec limiter, local MediaPipe
 // was: const CACHE = 'vire-app-v407';   // #942 HEADSET CAM in FULL VR = virtual 1st-person VR camera (no physical passthrough cam)
