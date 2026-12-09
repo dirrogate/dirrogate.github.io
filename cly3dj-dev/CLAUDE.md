@@ -4086,3 +4086,4 @@ Both BEAT 1 buttons are gone for good (owner: not coming back; deck B's slot is 
 - gopro.js: while recording, the viewfinder (back screen and the front selfie screen) no longer gets the red border, and the top REC button and its ring no longer glow or pulse (they keep their idle look). The tiny tally light alone lights red.
 - Grip: a controller GRIP on a GoPro now puts its handle in the fist (gopro.gripOff(): handle centre on the grip origin, handle along the fist's axis = grip -Z leaning 31 deg toward +Y like ctlhands POSE.handle, camera on top, lens away from you), for both GoPros. Bare hands (pinch) and the B laser keep the old hold. xr.js uses it when !st.isHand && btn === 'grip'.
 - Not tried on the Quest: the handle may need nudging so the drawn hand wraps it (the 3D hand sits 5.6 cm out along grip X). sw.js v416. No Node restart. Backup backups/pre973/.
+- (9 Dec) Released #973 to cly3dj (owner OK): js/gopro.js, js/xr.js, sw.js v416.

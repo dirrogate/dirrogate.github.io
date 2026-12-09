@@ -305,7 +305,7 @@ export function setupXR(ctx) {
       }
       if (!((btn === 'grip' || st.isHand) && (pr.hit(P) || (palmP && pr.hit(palmP))))) continue;   // #907 a controller GRIP also counts at the palm: the ball sits on the index tip, ~9 cm past a hand closed round the GoPro handle
       updateAnchor(st); const o = pr.obj; o.updateMatrixWorld();
-      st.direct = { kind: 'gopro', prop: pr, off: pr.penOff ? pr.penOff.clone() : new THREE.Matrix4().copy(st.anchor.matrixWorld).invert().multiply(o.matrixWorld) };   // #395 a marker: held like a pen
+      st.direct = { kind: 'gopro', prop: pr, off: (!st.isHand && btn === 'grip' && pr.gripOff) ? pr.gripOff() : pr.penOff ? pr.penOff.clone() : new THREE.Matrix4().copy(st.anchor.matrixWorld).invert().multiply(o.matrixWorld) };   // #395 a marker: held like a pen
       pr.grab(st); buzz(st, 0.4, 25); return true;
     }
     // #621 ACID cassette deck. A reel: trigger (hands: pinch) grabs it, the wrist twist about the tablet face turns it

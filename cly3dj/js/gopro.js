@@ -44,10 +44,7 @@ void main() {
   vec2 uv = vec2(mirror > 0.5 ? 1.0 - vUv.x : vUv.x, flip > 0.5 ? 1.0 - vUv.y : vUv.y);
   vec4 c = texture2D(map, uv);
   vec3 o = hdr > 0.5 ? srgb(aces(max(c.rgb, 0.0))) : mix(vec3(0.03, 0.04, 0.07), c.rgb, c.a);
-  if (rec > 0.5) {
-    float edge = step(vUv.x, 0.04) + step(0.96, vUv.x) + step(vUv.y, 0.06) + step(0.94, vUv.y);
-    if (edge > 0.5) o = mix(o, vec3(1.0, 0.12, 0.12), 0.88);
-  }
+  /* #973 no red frame on the viewfinder while recording: only the tally light shows it */
   gl_FragColor = vec4(o, 1.0);
 }`;
 
@@ -242,6 +239,13 @@ export class GoPro {
     this.obj.updateMatrixWorld(); const l = this.obj.worldToLocal(_v.copy(P));
     return Math.abs(l.x) < B.w / 2 + 0.03 && l.y > -B.h / 2 - this.handleLen - 0.03 && l.y < B.h / 2 + 0.025 && Math.abs(l.z) < B.d / 2 + 0.03;
   }
+  // #973 a controller GRIP holds it by the handle, in the fist: handle centre on the grip origin, handle along the
+  // fist's axis (grip -Z leaning 31 deg toward +Y, camera on top on the thumb side), lens facing away from you
+  gripOff() {
+    const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -59 * Math.PI / 180);   // the fist's axis leans 31 deg toward grip +Y (ctlhands POSE.handle)
+    const t = new THREE.Vector3(0, -0.05871, 0.0022).applyQuaternion(q).negate();
+    return new THREE.Matrix4().compose(t, q, new THREE.Vector3(1, 1, 1));
+  }
   grab() { this.held = true; }
   hold(world) {
     this.rig.updateMatrixWorld(); _m.copy(this.rig.matrixWorld).invert().multiply(world);
@@ -253,11 +257,8 @@ export class GoPro {
     this.recording = !!on;
     this.vfMat.uniforms.rec.value = this.recording ? 1 : 0;
     if (this.frontVfMat) this.frontVfMat.uniforms.rec.value = this.recording ? 1 : 0;
-    if (this.recBtnMat.emissive) {
-      this.recBtnMat.emissive.setHex(this.recording ? 0xff1818 : 0x380406);
-      this.recBtnMat.emissiveIntensity = this.recording ? 1.8 : 0.7;
-    }
-    this.recRingMat.color.setHex(this.recording ? 0xff2020 : 0x5a0808);
+    if (this.recBtnMat.emissive) { this.recBtnMat.emissive.setHex(0x380406); this.recBtnMat.emissiveIntensity = 0.7; }   // #973 the REC button and its ring never glow: only the tally light shows recording
+    this.recRingMat.color.setHex(0x5a0808);
     this.setTally(this.recording);
     this.updateLed(this.mistLabel, this.dofLabel, 0);
   }
@@ -271,12 +272,6 @@ export class GoPro {
   // per frame: the camera follows the lens, smoothed while held (~0.15 s), exactly when at rest
   tick(dt) {
     if (!this.on) return;
-    if (this.recording) {
-      this._recT += dt * 6;
-      const pulse = 0.5 + 0.5 * Math.sin(this._recT);
-      if (this.recBtnMat.emissive) this.recBtnMat.emissiveIntensity = 1.0 + 1.0 * pulse;
-      this.recRingMat.color.setRGB(0.35 + 0.65 * pulse, 0.03 + 0.08 * pulse, 0.03 + 0.08 * pulse);
-    }
     this.obj.updateMatrixWorld();
     const p = this.obj.localToWorld(_v.copy(this.lensLocal)), q = this.obj.getWorldQuaternion(_q);
     if (!this.smooth || !this.held) { this.sp.copy(p); this.sq.copy(q); this.smooth = true; }
