@@ -189,15 +189,29 @@ export async function loadMixerParts(url) {
   // knob: the pointer (white vertex colour) takes the instance colour and is lit like the old unlit pointer (x 0.85);
   // the rest of the knob ignores the instance colour
   const kmat = fmat.clone(); kmat.name = 'mixparts_knob';
+  // #982: knob realism without textures: darker toward the base (contact occlusion with the face), darker and rougher
+  // in the knurl grooves (read from the normal map's tilt), a satin highlight round the top rim (curvature)
   kmat.onBeforeCompile = s => {
-    const dec = 'varying float vPtr; varying vec3 vInst;\nvoid main() {';
+    const dec = 'varying float vPtr; varying vec3 vInst; varying vec3 vKP;\nvoid main() {';
     s.vertexShader = s.vertexShader.replace('void main() {', dec).replace('#include <color_vertex>',
       THREE.ShaderChunk.color_vertex.replace('vColor.xyz *= instanceColor.xyz;', '') +
-      '\nvPtr = step(0.9, color.r);\n#ifdef USE_INSTANCING_COLOR\nvInst = instanceColor;\n#else\nvInst = vec3(1.0);\n#endif');
-    s.fragmentShader = s.fragmentShader.replace('void main() {', dec).replace('#include <emissivemap_fragment>',
+      '\nvPtr = step(0.9, color.r); vKP = position;\n#ifdef USE_INSTANCING_COLOR\nvInst = instanceColor;\n#else\nvInst = vec3(1.0);\n#endif');
+    s.fragmentShader = s.fragmentShader.replace('void main() {', dec)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+{ float kh = clamp(vKP.y / 0.0175, 0.0, 1.0); float kr = length(vKP.xz) / 0.0105;
+#ifdef USE_NORMALMAP_TANGENTSPACE
+  float cav = clamp((1.0 - mapN.z) * 3.0, 0.0, 1.0);
+#else
+  float cav = 0.0;
+#endif
+  float ao = mix(0.55, 1.0, smoothstep(0.0, 0.45, kh)) * (1.0 - 0.45 * cav * (1.0 - vPtr));
+  diffuseColor.rgb *= ao; roughnessFactor = min(1.0, roughnessFactor + 0.25 * cav);
+  float rim = smoothstep(0.80, 0.97, kr) * smoothstep(0.88, 0.99, kh) * (1.0 - vPtr);
+  diffuseColor.rgb += vec3(0.05) * rim; roughnessFactor = mix(roughnessFactor, 0.32, rim); }`)
+      .replace('#include <emissivemap_fragment>',
       '#include <emissivemap_fragment>\ndiffuseColor.rgb *= 1.0 - vPtr; totalEmissiveRadiance += vPtr * vInst * 0.85;');
   };
-  kmat.customProgramCacheKey = () => 'vire-mixknob';
+  kmat.customProgramCacheKey = () => 'vire-mixknob-982';
   MIXP = { button: btn.geometry, knob: knob.geometry, fader: fader.geometry, fmat, kmat, faderRed: null };
   return MIXP;
 }
@@ -209,7 +223,20 @@ function mixFaderCap(w, d, color) {
   }
   const g = new THREE.Group(), m = new THREE.Mesh(geo, MIXP.fmat);
   m.scale.set(w / CAP_W, 1, d / CAP_D); m.castShadow = true; g.add(m);
+  // #982: a soft contact shadow on the face under the cap; it rides with the cap (real-time shadows are off by default)
+  const sh = new THREE.Mesh(CAPSH.geo || (CAPSH.geo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2)), capShadowMat());
+  sh.scale.set(w * 1.3, 1, d * 1.55); sh.position.y = 0.00025; sh.renderOrder = 1; sh.raycast = () => {}; g.add(sh);
   return g;
+}
+const CAPSH = {};
+function capShadowMat() {
+  if (CAPSH.mat) return CAPSH.mat;
+  const c = document.createElement('canvas'); c.width = c.height = 64; const h = c.getContext('2d');
+  const gr = h.createRadialGradient(32, 32, 4, 32, 32, 32); gr.addColorStop(0, 'rgba(255,255,255,0.85)'); gr.addColorStop(0.55, 'rgba(255,255,255,0.45)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+  h.fillStyle = gr; h.fillRect(0, 0, 64, 64);
+  const t = new THREE.CanvasTexture(c);
+  return (CAPSH.mat = new THREE.MeshBasicMaterial({ color: 0x000000, alphaMap: t, transparent: true, opacity: 0.55, depthWrite: false,
+    blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor }));
 }
 // all mixer buttons as one instanced batch (+ one for the LED leak round them; #139: no glow cards): 2 draw calls for
 // the 7 buttons (were 4 each). Same interface as makeRubberButton on each button's proxy group: set, setColor, press.
@@ -237,15 +264,15 @@ function mixButtons(parent, specs, top) {
   const atlas = new THREE.CanvasTexture(cv); atlas.anisotropy = 4;
   const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, map: atlas, roughness: 0.85, metalness: 0 });
   mat.onBeforeCompile = sh => {
-    sh.vertexShader = sh.vertexShader.replace('void main() {', 'attribute vec2 aCell; attribute vec3 aEmit; varying vec2 vCell; varying vec3 vEmit;\nvoid main() {')
-      .replace('#include <uv_vertex>', '#include <uv_vertex>\nvCell = aCell + vec2(vMapUv.x, 1.0 - vMapUv.y) * vec2(0.5, 0.25); vEmit = aEmit;');
-    sh.fragmentShader = sh.fragmentShader.replace('void main() {', 'varying vec2 vCell; varying vec3 vEmit;\nvoid main() {')
-      .replace('#include <map_fragment>', 'vec2 vireM = texture2D(map, vCell).rg; float vireMk = vireM.r;\ndiffuseColor.rgb *= mix(vec3(0.0103, 0.0097, 0.0123), vec3(0.144, 0.144, 0.167), vireMk);\nvec3 vireGlow = vEmit * (vireMk + 0.45 * vireM.g * (1.0 - vireMk));')
+    sh.vertexShader = sh.vertexShader.replace('void main() {', 'attribute vec2 aCell; attribute vec3 aEmit; varying vec2 vCell; varying vec3 vEmit; varying float vKY;\nvoid main() {')
+      .replace('#include <uv_vertex>', '#include <uv_vertex>\nvCell = aCell + vec2(vMapUv.x, 1.0 - vMapUv.y) * vec2(0.5, 0.25); vEmit = aEmit; vKY = position.y;');
+    sh.fragmentShader = sh.fragmentShader.replace('void main() {', 'varying vec2 vCell; varying vec3 vEmit; varying float vKY;\nvoid main() {')
+      .replace('#include <map_fragment>', 'vec2 vireM = texture2D(map, vCell).rg; float vireMk = vireM.r;\ndiffuseColor.rgb *= mix(vec3(0.0103, 0.0097, 0.0123), vec3(0.144, 0.144, 0.167), vireMk);\nvec3 vireGlow = vEmit * (vireMk + 0.45 * vireM.g * (1.0 - vireMk));\n/* #982: lit = the LED light scatters through the whole rubber cap, brighter toward the top, and the unlit print reads as grey ink */ float vireLv = max(max(vEmit.r, vEmit.g), vEmit.b);\nvireGlow += vEmit * 0.04 * (0.4 + 0.6 * smoothstep(0.0, 0.004, vKY));\ndiffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 1.6, vireMk * (1.0 - smoothstep(0.0, 0.2, vireLv)));')
       .replace('#include <emissivemap_fragment>', '')
       // #139: the LED light is added AFTER tone mapping, so a lit legend keeps its full saturated colour (no fake glow card)
       .replace('#include <tonemapping_fragment>', '#include <tonemapping_fragment>\ngl_FragColor.rgb += vireGlow;');
   };
-  mat.customProgramCacheKey = () => 'vire-mixbtn';
+  mat.customProgramCacheKey = () => 'vire-mixbtn-982';
   const geo = MIXP.button.clone();
   const aCell = new THREE.InstancedBufferAttribute(new Float32Array(n * 2), 2), aEmit = new THREE.InstancedBufferAttribute(new Float32Array(n * 3), 3);
   aEmit.setUsage(THREE.DynamicDrawUsage); geo.setAttribute('aCell', aCell); geo.setAttribute('aEmit', aEmit);

@@ -4133,3 +4133,10 @@ Both BEAT 1 buttons are gone for good (owner: not coming back; deck B's slot is 
 - Glass 32 x 108 mm, near-black, glossy: a broad soft reflection band with a brighter edge down its left side that slides a little with the eye, fresnel at low angles, darker under the lip. Printed: A / B at the top, the dB marks (CLIP at the top) between the columns, dB under each column, LEVEL at the front.
 - Bezel: a bright rounded metal frame (extruded, bevelled, metalness 1, roughness 0.28) replaces the black box frame. Window shortened 2 mm so the 🎧 MIX knob stays clear.
 - PC pane check with the spaceship pano and test levels. Not tried on the Quest. sw.js v424. No Node restart. Backup backups/pre981/.
+
+## #982 Mixer knobs, fader caps, lit buttons (owner, 10 Dec: "do all and don't keep asking")
+- Knobs (models.js loadMixerParts kmat, cache key vire-mixknob-982), shader only: darker toward the base (contact with the face), darker and rougher in the knurl grooves (from the normal map's tilt), a satin highlight round the top rim. Pointer unchanged. No new textures or draw calls.
+- Fader caps (mixFaderCap): a soft contact-shadow quad on the face under each cap (channel faders and crossfader), riding with the cap; one shared 64 px radial texture, alpha-preserving blend (passthrough safe). 3 small extra draws.
+- Lit buttons (mixButtons, cache key vire-mixbtn-982): when lit, a little of the LED colour glows through the whole rubber cap (stronger toward the top, after tone mapping like the legend); unlit legends read as grey print.
+- PC pane check with the spaceship pano (CUE lit, knobs, channel fader). Not tried on the Quest. sw.js v425. No Node restart. Backup backups/pre982/.
+- Mixer realism plan done (#979 to #982).
