@@ -4140,3 +4140,6 @@ Both BEAT 1 buttons are gone for good (owner: not coming back; deck B's slot is 
 - Lit buttons (mixButtons, cache key vire-mixbtn-982): when lit, a little of the LED colour glows through the whole rubber cap (stronger toward the top, after tone mapping like the legend); unlit legends read as grey print.
 - PC pane check with the spaceship pano (CUE lit, knobs, channel fader). Not tried on the Quest. sw.js v425. No Node restart. Backup backups/pre982/.
 - Mixer realism plan done (#979 to #982).
+
+## #983 Meter glass without the metal bezel (owner, 10 Dec)
+- The #981 silver bezel round the meter glass was 672 triangles (extruded rounded frame with bevels); removed. The glass now ends in its own polished edge drawn in its shader (rounded corners cut by discard, a thin grey-white lip that brightens at low angles, slightly darker just inside it), like the DJM-250's acrylic window. Glass back to 2 triangles. PC pane check. sw.js v426. No Node restart. Backup backups/pre983/.

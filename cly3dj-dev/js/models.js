@@ -702,7 +702,7 @@ export function makeMixer() {
   addKnob('mic.gain', -0.019, -0.038, 0xffffff, 0.0075);
   addKnob('mic.pitch', 0.019, -0.038, 0xff6a5a, 0.0075);
   label('LEVEL · DUCK', -0.019, -0.0235, 0.0022); label('PITCH', 0.019, -0.0235, 0.0024);
-  // meters (#980, #981): one recessed glossy-black glass window in a bright metal bezel, with both columns of LEDs
+  // meters (#980, #981): one glossy-black glass window (#983: no bezel, its own polished edge), with both columns of LEDs
   // drawn in its shader. #981 (owner, DJM-250 photo as the reference for the glass): 7 thin, long LED bars per
   // column (4 green, 2 amber, 1 red), dB marks between the columns, a broad glossy reflection band across the glass.
   // Unlit bars stay faintly visible; a lit bar gets a hot core and a glow that bleeds into the glass.
@@ -762,18 +762,15 @@ void main(){
   float vfade = smoothstep(0.0, 0.25, uv.y) * smoothstep(1.0, 0.7, uv.y);
   col += vec3(0.82, 0.85, 0.9) * (band * 0.17 + edge * 0.08) * vfade + vec3(0.6, 0.63, 0.7) * (0.008 + 0.35 * f);
   float ed = sdBox(vP - vec2(0.0, uWD.z), vec2(uWD.x, uWD.y) * 0.5, 0.0035);
-  col *= mix(0.4, 1.0, smoothstep(0.0, -0.0015, ed));
+  if (ed > 0.0) discard;
+  float lip = exp(-pow((ed + 0.00035) / 0.00028, 2.0));
+  col = col * mix(0.55, 1.0, smoothstep(-0.0004, -0.0016, ed)) + vec3(0.42, 0.44, 0.48) * lip * (0.35 + 0.65 * f + 0.3 * vfade);
   gl_FragColor = vec4(col, 1.0);
   #include <colorspace_fragment>
 }`, toneMapped: false });
     const geo = new THREE.PlaneGeometry(W, D); geo.rotateX(-Math.PI / 2); geo.translate(0, 0, ZC);
     const win = new THREE.Mesh(geo, mat); win.position.y = top + 0.0003; win.raycast = () => {}; win.name = 'meterGlass'; g.add(win);
-    // bezel: a bright rounded metal frame, raised 1.1 mm, so the glass sits down in it
-    const rr = (s, w, d, r) => { const x = -w / 2, y = -d / 2; s.moveTo(x + r, y); s.lineTo(x + w - r, y); s.quadraticCurveTo(x + w, y, x + w, y + r); s.lineTo(x + w, y + d - r); s.quadraticCurveTo(x + w, y + d, x + w - r, y + d); s.lineTo(x + r, y + d); s.quadraticCurveTo(x, y + d, x, y + d - r); s.lineTo(x, y + r); s.quadraticCurveTo(x, y, x + r, y); return s; };
-    const bw = 0.0016, sh = rr(new THREE.Shape(), W + 2 * bw, D + 2 * bw, 0.0045); sh.holes.push(rr(new THREE.Path(), W, D, 0.0035));
-    const bg = new THREE.ExtrudeGeometry(sh, { depth: 0.0011, bevelEnabled: true, bevelThickness: 0.0003, bevelSize: 0.0003, bevelSegments: 2, curveSegments: 6 });
-    bg.rotateX(-Math.PI / 2); bg.translate(0, top, ZC);
-    const bez = new THREE.Mesh(bg, new THREE.MeshStandardMaterial({ color: 0xc9ccd2, metalness: 1, roughness: 0.28 })); bez.raycast = () => {}; g.add(bez);
+    // #983 (owner): no metal bezel (672 tris); like the DJM-250 the glass ends in its own polished edge, drawn in the shader
     for (let k = 0; k < 2 * N; k++) { const c = k < N ? 0 : 1, i = k % N; u.meters[c].push({ userData: { db: DB[i], set: v => { L[k] = v; } } }); }
   }
   // crossfader
