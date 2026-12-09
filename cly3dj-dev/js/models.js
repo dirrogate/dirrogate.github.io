@@ -675,31 +675,30 @@ export function makeMixer() {
   addKnob('mic.gain', -0.019, -0.038, 0xffffff, 0.0075);
   addKnob('mic.pitch', 0.019, -0.038, 0xff6a5a, 0.0075);
   label('LEVEL · DUCK', -0.019, -0.0235, 0.0022); label('PITCH', 0.019, -0.0235, 0.0024);
-  // meters (#980): one recessed smoked-glass window with both columns of 10 LEDs drawn in its shader. Unlit lenses
-  // stay faintly visible behind the smoke; a lit one gets a hot core and light that bleeds into the glass round it.
-  // dB marks, A / B and LEVEL are printed on the glass. Old interface kept: meters[c][i].userData.set(v).
+  // meters (#980, #981): one recessed glossy-black glass window in a bright metal bezel, with both columns of LEDs
+  // drawn in its shader. #981 (owner, DJM-250 photo as the reference for the glass): 7 thin, long LED bars per
+  // column (4 green, 2 amber, 1 red), dB marks between the columns, a broad glossy reflection band across the glass.
+  // Unlit bars stay faintly visible; a lit bar gets a hot core and a glow that bleeds into the glass.
+  // Interface kept: meters[c][i].userData.set(v); each entry also carries userData.db (its threshold, read by main.js).
   u.meters = [[], []];
   {
-    const W = 0.038, D = 0.110, ZC = 0.051, LW = 0.0062, LH = 0.0034, LX = 0.012, Z0 = 0.098, DZ = 0.0106;
+    const N = 7, W = 0.032, D = 0.108, ZC = 0.050, LW = 0.0024, LH = 0.0078, LX = 0.0085, Z0 = 0.090, DZ = 0.0128;
+    const DB = [-24, -18, -12, -6, -3, -1, 0], TXT = ['-24', '-18', '-12', '-6', '-3', '-1', 'CLIP'];
     const lz = i => Z0 - i * DZ;
-    // printed legends: a canvas over the window, x -> px, z -> py
     const cw = 256, ch = Math.round(cw * D / W), cv = document.createElement('canvas'); cv.width = cw; cv.height = ch;
     { const h = cv.getContext('2d'), px = x => (x / W + 0.5) * cw, py = z => ((z - ZC) / D + 0.5) * ch;
       h.fillStyle = '#000'; h.fillRect(0, 0, cw, ch);
-      h.fillStyle = '#cfd3da'; h.textAlign = 'center'; h.textBaseline = 'middle';
-      const marks = [[0, '-30'], [3, '-20'], [6, '-10'], [8, '-3'], [9, '0']];
-      h.font = '600 15px system-ui, sans-serif';
-      for (const [i, t] of marks) { h.fillText(t, px(0), py(lz(i))); h.fillRect(px(-0.0072), py(lz(i)) - 0.6, px(-0.0055) - px(-0.0072), 1.2); h.fillRect(px(0.0055), py(lz(i)) - 0.6, px(0.0072) - px(0.0055), 1.2); }
-      h.font = '700 17px system-ui, sans-serif';
-      h.fillText('A', px(-LX), py(0.1045)); h.fillText('B', px(LX), py(0.1045));
-      h.font = '600 13px system-ui, sans-serif'; h.fillText('LEVEL', px(0), py(0.1045));
-      h.font = '600 12px system-ui, sans-serif'; h.fillText('dB', px(0), py(-0.0010));
+      h.fillStyle = '#d4d7dd'; h.textAlign = 'center'; h.textBaseline = 'middle';
+      for (let i = 0; i < N; i++) { h.font = (i === N - 1 ? '700 13px' : '600 16px') + ' system-ui, sans-serif'; h.fillText(TXT[i], px(0), py(lz(i))); }
+      h.font = '700 19px system-ui, sans-serif'; h.fillText('A', px(-LX), py(ZC - D / 2 + 0.0062)); h.fillText('B', px(LX), py(ZC - D / 2 + 0.0062));
+      h.font = '600 14px system-ui, sans-serif'; h.fillText('dB', px(-LX), py(0.0985)); h.fillText('dB', px(LX), py(0.0985));
+      h.font = '600 19px system-ui, sans-serif'; h.fillText('LEVEL', px(0), py(0.1025));
     }
     const legT = new THREE.CanvasTexture(cv); legT.colorSpace = THREE.NoColorSpace; legT.anisotropy = 8;
-    const L = new Float32Array(20), cols = [], pos = [];
-    for (let c = 0; c < 2; c++) for (let i = 0; i < 10; i++) {
+    const L = new Float32Array(2 * N), cols = [], pos = [];
+    for (let c = 0; c < 2; c++) for (let i = 0; i < N; i++) {
       pos.push(new THREE.Vector2(c ? LX : -LX, lz(i)));
-      cols.push(new THREE.Vector3(...(i >= 9 ? [1, 0.12, 0.08] : i >= 7 ? [1, 0.55, 0.06] : [0.12, 1, 0.3])));
+      cols.push(new THREE.Vector3(...(i >= 6 ? [1, 0.1, 0.06] : i >= 4 ? [1, 0.6, 0.05] : [0.35, 1, 0.12])));
     }
     const mat = new THREE.ShaderMaterial({
       uniforms: { uL: { value: L }, uP: { value: pos }, uC: { value: cols }, uLeg: { value: legT },
@@ -707,45 +706,48 @@ export function makeMixer() {
       vertexShader: `varying vec2 vP; varying vec3 vW; varying vec3 vN;
 void main(){ vP = position.xz; vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; vN = normalize(mat3(modelMatrix) * vec3(0.0, 1.0, 0.0));
 gl_Position = projectionMatrix * viewMatrix * w; }`,
-      fragmentShader: `uniform float uL[20]; uniform vec2 uP[20]; uniform vec3 uC[20]; uniform sampler2D uLeg; uniform vec4 uWD; uniform vec2 uSz;
+      fragmentShader: `uniform float uL[14]; uniform vec2 uP[14]; uniform vec3 uC[14]; uniform sampler2D uLeg; uniform vec4 uWD; uniform vec2 uSz;
 varying vec2 vP; varying vec3 vW; varying vec3 vN;
 float sdBox(vec2 p, vec2 b, float r){ vec2 q = abs(p) - b + r; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r; }
 void main(){
-  vec3 col = vec3(0.010, 0.011, 0.013);
+  vec3 col = vec3(0.006, 0.006, 0.007);
   vec3 glow = vec3(0.0);
-  for (int k = 0; k < 20; k++) {
-    float d = sdBox(vP - uP[k], uSz, 0.0007);
+  for (int k = 0; k < 14; k++) {
+    float d = sdBox(vP - uP[k], uSz, 0.0005);
     float lv = clamp(uL[k], 0.0, 1.5);
-    float lens = 1.0 - smoothstep(-0.00015, 0.00015, d);
-    // unlit lens: a dark tint of its own colour with a faint rim, seen through the smoke
-    col += lens * uC[k] * (0.035 + 0.02 * smoothstep(-0.0012, 0.0, d));
-    // lit: colour across the lens, a hot white core, light bleeding into the glass
+    float lens = 1.0 - smoothstep(-0.00012, 0.00012, d);
+    col += lens * uC[k] * (0.03 + 0.02 * smoothstep(-0.0008, 0.0, d));
     vec2 c = (vP - uP[k]) / uSz;
-    float core = exp(-dot(c, c) * 1.6);
-    col += lens * lv * (uC[k] * (0.9 + 1.1 * core) + vec3(0.55) * core * core * lv);
-    glow += uC[k] * lv * 0.14 * exp(-max(d, 0.0) / 0.0012);
+    float core = exp(-(c.x * c.x * 1.2 + c.y * c.y * 0.9));
+    col += lens * lv * (uC[k] * (0.85 + 1.0 * core) + vec3(0.5) * core * core * lv);
+    glow += uC[k] * lv * 0.12 * exp(-max(d, 0.0) / 0.0011);
   }
   col += glow;
   vec2 uv = vec2(vP.x / uWD.x + 0.5, 0.5 - (vP.y - uWD.z) / uWD.y);
   float ink = texture2D(uLeg, uv).r;
-  col = mix(col, vec3(0.62, 0.64, 0.68) + glow * 0.4, ink * 0.85);
-  // smoked glass: fresnel sheen and a soft diagonal streak that moves with the eye
-  vec3 V = normalize(cameraPosition - vW); float f = pow(1.0 - clamp(dot(V, vN), 0.0, 1.0), 4.0);
-  float streak = smoothstep(0.35, 0.0, abs(uv.x * 0.6 + uv.y - 0.55 - V.x * 0.4)) * 0.035;
-  col += vec3(0.55, 0.6, 0.68) * (0.012 + 0.22 * f) + vec3(streak);
-  float ed = sdBox(vP - vec2(0.0, uWD.z), vec2(uWD.x, uWD.y) * 0.5, 0.0012);
-  col *= mix(0.55, 1.0, smoothstep(0.0, -0.0018, ed));   // darker under the bezel lip
+  col = mix(col, vec3(0.70, 0.72, 0.76) + glow * 0.3, ink * 0.9);
+  // glossy black glass: a broad soft reflection band down the left side (the photo's look) that slides a little
+  // with the eye, a thin bright edge on it, and fresnel at low angles
+  vec3 V = normalize(cameraPosition - vW); float f = pow(1.0 - clamp(dot(V, vN), 0.0, 1.0), 5.0);
+  float bx = uv.x + (uv.y - 0.5) * 0.18 - 0.30 + V.x * 0.25;
+  float band = smoothstep(-0.22, 0.0, bx) * (1.0 - smoothstep(0.04, 0.30, bx));
+  float edge = exp(-pow((bx + 0.005) / 0.012, 2.0));
+  float vfade = smoothstep(0.0, 0.25, uv.y) * smoothstep(1.0, 0.7, uv.y);
+  col += vec3(0.82, 0.85, 0.9) * (band * 0.17 + edge * 0.08) * vfade + vec3(0.6, 0.63, 0.7) * (0.008 + 0.35 * f);
+  float ed = sdBox(vP - vec2(0.0, uWD.z), vec2(uWD.x, uWD.y) * 0.5, 0.0035);
+  col *= mix(0.4, 1.0, smoothstep(0.0, -0.0015, ed));
   gl_FragColor = vec4(col, 1.0);
   #include <colorspace_fragment>
 }`, toneMapped: false });
     const geo = new THREE.PlaneGeometry(W, D); geo.rotateX(-Math.PI / 2); geo.translate(0, 0, ZC);
     const win = new THREE.Mesh(geo, mat); win.position.y = top + 0.0003; win.raycast = () => {}; win.name = 'meterGlass'; g.add(win);
-    // bezel: a raised satin-black frame, so the glass reads as set into the face
-    const bw = 0.0014, bh = 0.0011, bm = MAT.black;
-    for (const [w, d, x, z] of [[W + 2 * bw, bw, 0, ZC - D / 2 - bw / 2], [W + 2 * bw, bw, 0, ZC + D / 2 + bw / 2], [bw, D, -W / 2 - bw / 2, ZC], [bw, D, W / 2 + bw / 2, ZC]]) {
-      const b = box(w, bh, d, bm); b.position.set(x, top + bh / 2, z); b.raycast = () => {}; g.add(b);
-    }
-    for (let k = 0; k < 20; k++) { const c = k < 10 ? 0 : 1; u.meters[c].push({ userData: { set: v => { L[k] = v; } } }); }
+    // bezel: a bright rounded metal frame, raised 1.1 mm, so the glass sits down in it
+    const rr = (s, w, d, r) => { const x = -w / 2, y = -d / 2; s.moveTo(x + r, y); s.lineTo(x + w - r, y); s.quadraticCurveTo(x + w, y, x + w, y + r); s.lineTo(x + w, y + d - r); s.quadraticCurveTo(x + w, y + d, x + w - r, y + d); s.lineTo(x + r, y + d); s.quadraticCurveTo(x, y + d, x, y + d - r); s.lineTo(x, y + r); s.quadraticCurveTo(x, y, x + r, y); return s; };
+    const bw = 0.0016, sh = rr(new THREE.Shape(), W + 2 * bw, D + 2 * bw, 0.0045); sh.holes.push(rr(new THREE.Path(), W, D, 0.0035));
+    const bg = new THREE.ExtrudeGeometry(sh, { depth: 0.0011, bevelEnabled: true, bevelThickness: 0.0003, bevelSize: 0.0003, bevelSegments: 2, curveSegments: 6 });
+    bg.rotateX(-Math.PI / 2); bg.translate(0, top, ZC);
+    const bez = new THREE.Mesh(bg, new THREE.MeshStandardMaterial({ color: 0xc9ccd2, metalness: 1, roughness: 0.28 })); bez.raycast = () => {}; g.add(bez);
+    for (let k = 0; k < 2 * N; k++) { const c = k < N ? 0 : 1, i = k % N; u.meters[c].push({ userData: { db: DB[i], set: v => { L[k] = v; } } }); }
   }
   // crossfader
   layout.slots.push({ x: 0, z: 0.155, w: 0.072, d: 0.0035 });

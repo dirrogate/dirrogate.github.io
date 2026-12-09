@@ -11940,7 +11940,7 @@ function frameBody() {
   // meters
   if (engine.ctx) for (let c = 0; c < 2; c++) {
     const lv = engine.level(c); const db = 20 * Math.log10(lv + 1e-6);
-    mixer.userData.meters[c].forEach((l, i) => l.userData.set((db > -30 + i * 3.3 ? 1 : 0.03) * 0.97 * 0.95 * 0.9));   // glow 3%, 5%, then 10% lower (owner, 26 Sep)
+    mixer.userData.meters[c].forEach((l, i) => l.userData.set((db > (l.userData.db ?? -30 + i * 3.3) ? 1 : 0.03) * 0.97 * 0.95 * 0.9));   // glow 3%, 5%, then 10% lower (owner, 26 Sep)
   }
   const mc = mixer.userData.controls;
   mc['A.cue'].userData.set(cueOn[0] ? 1 : 0.06); mc['B.cue'].userData.set(cueOn[1] ? 1 : 0.06);

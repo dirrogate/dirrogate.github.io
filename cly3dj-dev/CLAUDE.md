@@ -4126,3 +4126,10 @@ Both BEAT 1 buttons are gone for good (owner: not coming back; deck B's slot is 
 - Interface unchanged: meters[c][i].userData.set(v) now writes a uniform (main.js untouched). Own layout and look, nothing copied from Pioneer.
 - Checked in the PC pane with the spaceship pano, simulated levels. Not tried on the Quest. sw.js v423. No Node restart. Backup backups/pre980/.
 - Next: knobs (AO in the knurl, curvature), fader cap shadows, lit buttons.
+
+## #981 Meters: thin long bars, glossy glass like the DJM-250 photo (owner, 10 Dec)
+- Owner: LEDs thinner and longer (fewer green ones is fine); the glass should look like the one in his DJM-250 photo.
+- models.js: 7 bars per column, 2.4 x 7.8 mm, pitch 12.8 mm (4 green, 2 amber, 1 red). Thresholds -24 / -18 / -12 / -6 / -3 / -1 / 0 dB carried on each entry (meters[c][i].userData.db); main.js reads them (falls back to the old -30 + i x 3.3 rule).
+- Glass 32 x 108 mm, near-black, glossy: a broad soft reflection band with a brighter edge down its left side that slides a little with the eye, fresnel at low angles, darker under the lip. Printed: A / B at the top, the dB marks (CLIP at the top) between the columns, dB under each column, LEVEL at the front.
+- Bezel: a bright rounded metal frame (extruded, bevelled, metalness 1, roughness 0.28) replaces the black box frame. Window shortened 2 mm so the 🎧 MIX knob stays clear.
+- PC pane check with the spaceship pano and test levels. Not tried on the Quest. sw.js v424. No Node restart. Backup backups/pre981/.
