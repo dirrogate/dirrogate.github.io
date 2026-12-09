@@ -4143,3 +4143,8 @@ Both BEAT 1 buttons are gone for good (owner: not coming back; deck B's slot is 
 
 ## #983 Meter glass without the metal bezel (owner, 10 Dec)
 - The #981 silver bezel round the meter glass was 672 triangles (extruded rounded frame with bevels); removed. The glass now ends in its own polished edge drawn in its shader (rounded corners cut by discard, a thin grey-white lip that brightens at low angles, slightly darker just inside it), like the DJM-250's acrylic window. Glass back to 2 triangles. PC pane check. sw.js v426. No Node restart. Backup backups/pre983/.
+
+## #984 Record sleeves: worn edges, contact shadow in the crate (owner, 10 Dec)
+- main.js softenSleeveEdge(g, S, seed): every jacket picture (the crate's 10 cover planes, sleeves taken out: front and back) gets wear seeded by title / artist, so a jacket always looks the same: a faint broken ring where the record inside rubbed through, lighter rubbed cardboard along the edges (worst at the corners and the open top edge), bruised corners, now and then a scuff; the thin dark anti-shimmer rim stays (lighter). A sleeve taken out reuses the already worn crate picture when it has no art of its own (no double wear). Canvas work only when a jacket is drawn.
+- models.js crateAO(mat, halfH): jackets standing in the record crate (the instanced card jackets, own clone of MAT.sleeve, and the cover planes) get darker toward the crate floor (to 42 % of the ambient light at the bottom) and slightly along their side edges, from the geometry's own height; no per-frame cost. Sleeves out of the crate and milk-crate sleeves unchanged.
+- PC pane check with the spaceship pano. Not tried on the Quest. sw.js v427. No Node restart. Backup backups/pre984/.

@@ -64,7 +64,7 @@ import { FACTORY_TAPES } from './acid-tapes.js';   // #619 DIRROACID micro-casse
 import { setRecordTexSize, setGrooveK } from './textures.js';
 import {
   initMaterials, MAT, tabletBodyMat, TABLET_T, makeDeck, makeButton, makeMixer, makeCrate, makeMilkCrate, loadMilkCrate, loadMilkCrateBaked, upgradeMilkCrate, loadRecordCrateBaked, upgradeRecordCrate, loadMixerParts, initKTX2, loadBaked, MILK_CREDIT, Record3D, armYawForRadius,
-  DECK, MIX, CRATE, MILK, W33, ARM, LID, padCull,
+  DECK, MIX, CRATE, MILK, W33, ARM, LID, padCull, crateAO,
 } from './models.js';
 
 const $ = s => document.querySelector(s);
@@ -3533,14 +3533,47 @@ const crateDisc = (() => {
 // Album jackets on the sleeves nearest the selection only (the rest are plain): ~10 small textures,
 // covers read from each track's ID3 tag in the background (CLAUDE.md #41).
 const COVER_N = 10;
-function softenSleeveEdge(g, S) {
+// #984 (owner): sleeves that have been handled. Seeded per record, so a jacket always wears the same way: a faint
+// ring where the record inside has rubbed through, cardboard showing lighter along the edges (most at the corners and
+// the open edge), a few scuffs; then the old thin dark rim that keeps the edge from shimmering.
+function softenSleeveEdge(g, S, seed = '') {
+  let h = 2166136261; for (const ch of String(seed)) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
+  const rnd = () => ((h = Math.imul(h ^ (h >>> 15), 2246822507) ^ Math.imul(h ^ (h >>> 13), 3266489909)) >>> 0) / 4294967296;
+  const k = S / 256;
+  g.save();
+  // ring wear: broken arcs, lighter where the record's edge pressed
+  g.lineCap = 'round';
+  const rr = S * (0.455 + rnd() * 0.02), cx = S / 2 + (rnd() - 0.5) * 4 * k, cy = S / 2 + (rnd() - 0.5) * 4 * k, ringA = 0.035 + rnd() * 0.05;
+  for (let a = rnd() * 6.28, n = 0; n < 18; n++) {
+    const len = 0.15 + rnd() * 0.35; g.strokeStyle = `rgba(250,244,232,${(ringA * (0.4 + rnd())).toFixed(3)})`; g.lineWidth = (3 + rnd() * 5) * k;
+    g.beginPath(); g.arc(cx, cy, rr + (rnd() - 0.5) * 2 * k, a, a + len); g.stroke(); a += len + rnd() * 0.3;
+  }
+  // edge whitening: short rubbed strokes along all four edges, the top (open) edge and the corners worst
+  const wear = 0.5 + rnd() * 0.6;
+  for (let side = 0; side < 4; side++) for (let i = 0; i < 64; i++) {
+    const t = (i + rnd()) / 64, corner = Math.pow(Math.max(0, 1 - Math.min(t, 1 - t) * 6), 2), top = side === 0 ? 1.4 : 1;
+    const a = Math.min(0.6, (0.06 + 0.32 * corner + 0.12 * rnd()) * wear * top); if (rnd() < 0.35 && corner < 0.1) continue;
+    const d = (0.8 + rnd() * 2.2 + corner * 3) * k, L = (2 + rnd() * 6) * k, u = t * S;
+    g.fillStyle = `rgba(236,229,215,${a.toFixed(3)})`;
+    if (side === 0) g.fillRect(u, 0, L, d); else if (side === 1) g.fillRect(u, S - d, L, d);
+    else if (side === 2) g.fillRect(0, u, d, L); else g.fillRect(S - d, u, d, L);
+  }
+  for (const [x, y] of [[0, 0], [S, 0], [0, S], [S, S]]) {   // soft bruised corners
+    const gr = g.createRadialGradient(x, y, 0, x, y, (8 + rnd() * 8) * k); gr.addColorStop(0, `rgba(238,232,220,${(0.35 * wear).toFixed(3)})`); gr.addColorStop(1, 'rgba(238,232,220,0)');
+    g.fillStyle = gr; g.fillRect(x - 20 * k, y - 20 * k, 40 * k, 40 * k);
+  }
+  for (let n = 0, m = Math.round(rnd() * 3); n < m; n++) {   // a couple of light scuffs
+    g.strokeStyle = `rgba(245,240,228,${(0.05 + rnd() * 0.06).toFixed(3)})`; g.lineWidth = (1 + rnd() * 2) * k;
+    const x0 = rnd() * S, y0 = rnd() * S, ang = rnd() * 3.14, L = (20 + rnd() * 50) * k;
+    g.beginPath(); g.moveTo(x0, y0); g.lineTo(x0 + Math.cos(ang) * L, y0 + Math.sin(ang) * L); g.stroke();
+  }
   const b = Math.max(2, Math.round(S * 0.004));
-  g.save(); g.strokeStyle = 'rgba(18,16,14,0.42)'; g.lineWidth = b * 2; g.strokeRect(0, 0, S, S); g.restore();
+  g.strokeStyle = 'rgba(18,16,14,0.30)'; g.lineWidth = b * 2; g.strokeRect(0, 0, S, S); g.restore();
 }
 const coverPool = Array.from({ length: COVER_N }, () => {
   const c = document.createElement('canvas'); c.width = c.height = 256;
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter;
-  const m = new THREE.Mesh(new THREE.PlaneGeometry(0.312, 0.312), applyGSAA(new THREE.MeshStandardMaterial({ map: t, roughness: 0.78 })));
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(0.312, 0.312), crateAO(applyGSAA(new THREE.MeshStandardMaterial({ map: t, roughness: 0.78 })), 0.156));   // #984
   m.visible = false; m.userData = { canvas: c, tex: t, rec: null, hasArt: false, crateCover: true }; crate.add(m);
   return m;
 });
@@ -3559,7 +3592,7 @@ function drawJacket(mesh, r) {
     g.font = '400 16px system-ui'; g.fillStyle = 'rgba(255,255,255,0.8)'; fitText2(g, r.artist || '', 16, 58, 224);
     if (r.bpm) { g.font = '700 15px system-ui'; g.textAlign = 'right'; g.fillText(`${r.bpm.toFixed(r.bpm % 1 ? 1 : 0)} BPM`, 240, 240); }
   }
-  softenSleeveEdge(g, 256);
+  softenSleeveEdge(g, 256, r.title + '|' + r.artist);
   u.tex.needsUpdate = true;
 }
 // #262 a plain 7" sleeve: kraft paper, the record's label seen through the 89 mm centre hole, the title on top
@@ -3726,17 +3759,18 @@ function drawSleeveArt(sl) {
       sl.mesh.material = [sleeveCard, sleeveCard, sleeveCard, sleeveCard, sl.mats[0], sl.mats[1]];
     }
   }
-  else { const pm = coverPool.find(m => m.userData.rec === r); if (pm) g.drawImage(pm.userData.canvas, 0, 0, 1024, 1024); else { g.fillStyle = '#333'; g.fillRect(0, 0, 1024, 1024); } }
-  softenSleeveEdge(g, 1024);
+  let fromPool = false;
+  if (!art && r.size !== 7) { const pm = coverPool.find(m => m.userData.rec === r); if (pm) { g.drawImage(pm.userData.canvas, 0, 0, 1024, 1024); fromPool = true; } else { g.fillStyle = '#333'; g.fillRect(0, 0, 1024, 1024); } }
+  if (!fromPool) softenSleeveEdge(g, 1024, r.title + '|' + r.artist);   /* the pool picture is already worn */
   sl.tex[0].needsUpdate = true;
   const b = sl.tex[1].image.getContext('2d');   // back: plain card with title and artist, unless the file has a Back cover (#231)
   b.fillStyle = '#d9d2c3'; b.fillRect(0, 0, 1024, 1024); b.fillStyle = '#2b2b2b'; b.textAlign = 'center';
   b.font = '700 60px system-ui'; fitText2Center(b, r.title || '', 512, 480, 880); b.font = '400 52px system-ui'; fitText2Center(b, r.artist || '', 512, 568, 880);
   if (r.size === 7 && !art) drawPlain7(b, 1024, r, true);   // #262 both sides of a paper sleeve
-  softenSleeveEdge(b, 1024);
+  softenSleeveEdge(b, 1024, r.title + '|back');
   sl.tex[1].needsUpdate = true;
   const bb = t && backBlobs.get(t.id);
-  if (bb) createImageBitmap(bb).then(im => { if (sl.gone) return; const k = Math.max(1024 / im.width, 1024 / im.height); b.drawImage(im, 512 - im.width * k / 2, 512 - im.height * k / 2, im.width * k, im.height * k); im.close && im.close(); softenSleeveEdge(b, 1024); sl.tex[1].needsUpdate = true; }).catch(() => {});
+  if (bb) createImageBitmap(bb).then(im => { if (sl.gone) return; const k = Math.max(1024 / im.width, 1024 / im.height); b.drawImage(im, 512 - im.width * k / 2, 512 - im.height * k / 2, im.width * k, im.height * k); im.close && im.close(); softenSleeveEdge(b, 1024, r.title + '|back'); sl.tex[1].needsUpdate = true; }).catch(() => {});
   const lg = sl.tex[2].image.getContext('2d'), la = labelOf(t);   // the record's own label (#231)
   lg.fillStyle = '#c8202c'; lg.fillRect(0, 0, 256, 256);
   if (la) { const k = Math.max(256 / la.width, 256 / la.height); lg.drawImage(la, 128 - la.width * k / 2, 128 - la.height * k / 2, la.width * k, la.height * k); }

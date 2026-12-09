@@ -93,6 +93,21 @@ function knobMats() {
   KM.skirt = new THREE.MeshStandardMaterial({ color: 0x121115, roughness: 0.7, metalness: 0 });
   return KM;
 }
+// #984 contact shadow for jackets standing in a crate: darker toward the floor (the well between the walls and the
+// other sleeves), a little darker along the side edges. Reads the geometry's own height (half height h), so it works
+// on instanced jackets and the cover planes alike; nothing per frame.
+export function crateAO(mat, h) {
+  const prev = mat.onBeforeCompile;
+  mat.onBeforeCompile = (sh, r) => {
+    if (prev) prev(sh, r);
+    sh.vertexShader = sh.vertexShader.replace('void main() {', 'varying vec2 vCrAO;\nvoid main() {').replace('#include <begin_vertex>', '#include <begin_vertex>\nvCrAO = vec2(position.x, position.y) / ' + (2 * h).toFixed(4) + ' + 0.5;');
+    sh.fragmentShader = sh.fragmentShader.replace('void main() {', 'varying vec2 vCrAO;\nvoid main() {').replace('#include <aomap_fragment>',
+      '#include <aomap_fragment>\n{ float crH = smoothstep(0.0, 0.62, vCrAO.y); float crS = smoothstep(0.0, 0.06, min(vCrAO.x, 1.0 - vCrAO.x));\n  float crA = mix(0.42, 1.0, crH) * mix(0.8, 1.0, crS);\n  reflectedLight.indirectDiffuse *= crA; reflectedLight.indirectSpecular *= crA; reflectedLight.directDiffuse *= mix(0.6, 1.0, crA); }');
+  };
+  const key = mat.customProgramCacheKey ? mat.customProgramCacheKey.bind(mat) : () => '';
+  mat.customProgramCacheKey = () => key() + '|crateAO984';
+  return mat;
+}
 export function makeKnob(radius = 0.0105, color = 0xffffff) {
   const m = knobMats(), g = new THREE.Group();
   const skirt = cyl(radius * 1.14, radius * 1.18, 0.0025, m.skirt, 40); skirt.position.y = 0.00125; g.add(skirt);
@@ -1197,7 +1212,7 @@ export function makeCrate() {
 
   // sleeves: instanced, standing on edge, faces toward +z (the DJ)
   const sg = new THREE.BoxGeometry(0.315, 0.315, 0.0014);   // thin card jackets (owner, #70), not frames
-  const sleeves = new THREE.InstancedMesh(sg, MAT.sleeve, CRATE.slots);
+  const sleeves = new THREE.InstancedMesh(sg, crateAO(MAT.sleeve.clone(), 0.1575), CRATE.slots);   // #984 contact shadow in the crate
   sleeves.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   sleeves.castShadow = true; sleeves.userData.crateSleeves = true;
   g.add(sleeves); u.sleeves = sleeves;
