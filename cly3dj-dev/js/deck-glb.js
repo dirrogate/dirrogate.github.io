@@ -124,6 +124,19 @@ export async function loadDeckTemplate(url) {
     parent.remove(lamp);
     root.updateMatrixWorld(true);
   }
+  // #974 the spindle (table_sm_metal_mat_0, 13 mm of 7 mm rod) rebuilt as a lathe with a chamfer and a slight dome, in polished
+  // chrome of its own (it shared the satin steel and read as blue plastic). Raw mesh coords are z-up round (PLATTER.x, -PLATTER.z).
+  {
+    const sp = root.getObjectByName('table_sm_metal_mat_0');
+    if (sp && !sp.userData.lathe) {
+      const r = 0.509, z0 = 16.93, z1 = 18.20;   /* about 9 mm above the platter, ~5.5 mm above a record (owner: half the old height) */
+      const prof = [[0, z0], [r, z0], [r, z1 - 0.2], [r - 0.03, z1 - 0.12], [r - 0.12, z1 - 0.05], [r * 0.55, z1 - 0.01], [0, z1]].map(([x, y]) => new THREE.Vector2(x, y));
+      const gg = new THREE.LatheGeometry(prof, 28); gg.rotateX(Math.PI / 2); gg.translate(PLATTER.x, -PLATTER.z, 0); gg.computeVertexNormals();
+      sp.geometry = gg; sp.userData.lathe = true;
+      sp.material = new THREE.MeshStandardMaterial({ name: 'spindle_chrome', color: 0xdfe2e6, metalness: 1, roughness: 0.1 });
+      applyGSAA(sp.material);
+    }
+  }
   roundPowerKnob(root);
   ensureUV1(root);
   template = root;
@@ -370,6 +383,10 @@ export function makeGlbDeck(name) {
     const tex = new THREE.TextureLoader().load(new URL(`../models/slipmat_${name === 'A' ? 'left' : 'right'}.jpg`, import.meta.url).href);
     tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
     const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, map: tex, roughness: 0.95, metalness: 0 });
+    mat.onBeforeCompile = sh => {   /* #974 soft contact shadow round the spindle on a bare slipmat (the mat UVs are centred on it) */
+      sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\n{ float sr = length(vMapUv - 0.5) * 2.0; diffuseColor.rgb *= mix(0.42, 1.0, smoothstep(0.022, 0.075, sr)); }');
+    };
+    mat.customProgramCacheKey = () => 'vire-slipmat-974';
     for (const o of u.slipmat) o.material = mat;
   }
   u.platter.traverse(o => { if (o.isMesh) o.userData.platterOf = name; });

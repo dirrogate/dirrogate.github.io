@@ -10,7 +10,7 @@
 //    to the saved copies for OFFLINE_HOLD (and refreshes them in the background).
 // Songs and videos are never cached here: streamed songs (/vire-music/, range requests) go straight to the
 // network, and songs imported on the headset live in the app's own storage (OPFS).
-const CACHE = 'vire-app-v416'; // #973 GoPro: no red frame / button glow while recording, held by the handle
+const CACHE = 'vire-app-v417'; // #974 chrome spindle (half height), contact shadows, record key-light spec x0.2, HUD on left lens
 // was v415: #972 PANO steppers + PANO HEIGHT
 // was v414: #971 label video 360 x 360
 // was v413: #970 label video stops while the needle is off the vinyl

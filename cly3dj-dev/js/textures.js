@@ -213,6 +213,7 @@ if (uVidMix > 0.0) {   // #967 the clip printed on the label: paper colour, soft
 { float va = atan(vdp.y, vdp.x);
   for (int i = 0; i < 16; i++) { if (i >= uCueN) break; if (abs(vrn - uCue[i].x) < 2.5 / 1024.0 && abs(va - 1.5707963) < 0.09) vireCol = uCueC[i]; } }
 diffuseColor.rgb *= vireCol;
+if (uHoleN == 0.0) diffuseColor.rgb *= mix(0.42, 1.0, smoothstep(0.024, 0.08, vrn));   /* #974 soft contact shadow round the spindle (12" only) */
 // #451 realistic grooves: hairline rings + fixed sheen wedges + dust; all cheap arithmetic, no textures
 float vGm = smoothstep(uGrv.x - 0.004, uGrv.x + 0.004, vrn) * (1.0 - smoothstep(uGrv.y - 0.004, uGrv.y + 0.004, vrn));
 float vRi = vrn * 340.0, vRf = floor(vRi), vRh = vh(vRf);
@@ -223,9 +224,9 @@ diffuseColor.rgb *= 1.0 + vRing * vGm * uGrvK;
 vec3 vOff = vVW - vVC; float vWa = atan(vOff.z, vOff.x);
 float vSh = pow(max(cos(2.0 * (vWa - 0.55)), 0.0), 5.0) * (0.55 + 0.45 * vh(vRf * 0.37 + 3.0) * vFade + 0.45 * (1.0 - vFade));
 float vArc = step(0.985, vh(floor(vrn * 520.0) + 91.0)) * smoothstep(0.0, 0.2, fract(atan(vdp.y, vdp.x) * 0.159 + vh(floor(vrn * 520.0))) ) * (1.0 - smoothstep(0.2, 0.45, fract(atan(vdp.y, vdp.x) * 0.159 + vh(floor(vrn * 520.0)))));
-vireGlow = vec3(0.80, 0.84, 0.95) * (vSh * 0.028 + vArc * 0.03 * vFade) * uGrvK * vGm;`).replace('#include <roughnessmap_fragment>', 'float roughnessFactor = roughness * vireStrip.a;').replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vireGlow + vireLift;');
+vireGlow = vec3(0.80, 0.84, 0.95) * (vSh * 0.028 + vArc * 0.03 * vFade) * uGrvK * vGm;`).replace('#include <roughnessmap_fragment>', 'float roughnessFactor = roughness * vireStrip.a;').replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vireGlow + vireLift;').replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nreflectedLight.directSpecular *= 0.2;');   /* #974 the key light's pinpoint highlight on vinyl, 80 % off; room / dome reflections stay */
   };
-  m.customProgramCacheKey = () => 'vire-record-strip-967';
+  m.customProgramCacheKey = () => 'vire-record-strip-974';
   return m;
 }
 // put a drawRecordSide() result on a recordMaterial (disposes what it replaces)
