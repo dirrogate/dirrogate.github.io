@@ -4098,3 +4098,7 @@ Both BEAT 1 buttons are gone for good (owner: not coming back; deck B's slot is 
 ## #975 Spindle side looks like turned steel, not chalk (owner, 10 Dec)
 - The #974 spindle's side was a smooth mirror cylinder reflecting one flat pale band of the surroundings. deck-glb.js: two tiny canvas textures (4 x 256) on the lathe's v: fine horizontal turned rings on the side only (colour 178..208 grey, roughness 0.10..0.26 alternating); the cap stays bright and smooth. No extra triangles, one material.
 - Tested in the PC pane with the spaceship panorama (factory sky) on the DOME: the side shows thin bands and the ship's lights, no chalky look. Not tried on the Quest. sw.js v418. No Node restart. Backup backups/pre975/.
+
+## #976 Mixer face plate: rounded corners and a soft edge (owner, 10 Dec)
+- models.js makeMixer: the face plate was a plain 2 mm BoxGeometry (the razor edge in the Quest recordings). Now an ExtrudeGeometry with 5 mm corner radius and a 0.6 mm two-step bevel, same footprint, height and planar UVs (brushed texture, legends and bump unchanged). A few hundred triangles, merged into the mixer's static mesh as before (no extra draw call). The mixer body was already rounded (rounded()). Deck top-plate edges need Blender + an AO rebake (next).
+- Tested in the PC pane with the spaceship panorama: corner rounded, bevel catches a thin highlight, face lights the right way up. Not tried on the Quest. sw.js v419. No Node restart. Backup backups/pre976/.

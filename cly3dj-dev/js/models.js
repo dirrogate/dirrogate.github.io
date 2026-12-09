@@ -528,7 +528,18 @@ export function makeMixer() {
   const body = rounded(MIX.W, MIX.H - 0.01, MIX.D, 0.01, MAT.black); body.position.y = 0.01; body.castShadow = true; g.add(body);
   const FW = MIX.W - 0.012, FD = MIX.D - 0.012;
   const layout = { W: FW, D: FD, ticks: [], slots: [], texts: [], faderScales: [] };
-  const face = box(FW, 0.002, FD, MAT.mixerPanel); face.position.y = MIX.H + 0.004; g.add(face);
+  /* #976 face plate with rounded corners and a 0.6 mm edge bevel instead of a razor-edged box; same footprint, thickness and planar UVs as the box's top */
+  const face = new THREE.Mesh((() => {
+    const bs = 0.0006, bt = 0.0003, r = 0.005, w = FW - 2 * bs, d = FD - 2 * bs, x = -w / 2, z = -d / 2;
+    const sh = new THREE.Shape(); sh.moveTo(x + r, z); sh.lineTo(x + w - r, z); sh.quadraticCurveTo(x + w, z, x + w, z + r);
+    sh.lineTo(x + w, z + d - r); sh.quadraticCurveTo(x + w, z + d, x + w - r, z + d); sh.lineTo(x + r, z + d); sh.quadraticCurveTo(x, z + d, x, z + d - r);
+    sh.lineTo(x, z + r); sh.quadraticCurveTo(x, z, x + r, z);
+    const fg = new THREE.ExtrudeGeometry(sh, { depth: 0.002 - 2 * bt, bevelEnabled: true, bevelThickness: bt, bevelSize: bs, bevelSegments: 2, curveSegments: 4 });
+    fg.rotateX(Math.PI / 2); fg.translate(0, MIX.H + 0.0047, 0);
+    const p = fg.attributes.position, uv = fg.attributes.uv;
+    for (let i = 0; i < p.count; i++) uv.setXY(i, (p.getX(i) + FW / 2) / FW, 1 - (p.getZ(i) + FD / 2) / FD);
+    fg.computeVertexNormals(); return fg;
+  })(), MAT.mixerPanel); g.add(face);
   const top = MIX.H + 0.005; u.top = top;
   u.controls = {};
   // Knobs (#84): each knob is an empty proxy that updateMixVisual turns; all 15 are drawn by three instanced
