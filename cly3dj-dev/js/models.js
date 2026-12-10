@@ -608,6 +608,14 @@ export function makeDeck(name) {
 }
 
 // ---------- mixer ----------
+/* #992 (owner): live look controls for the mixer (DJ TOOLS > MIXER FEEL): meter glass reflection / gloss, knob + fader AO */
+export const MIXLOOK = { uRefl: { value: 2.0 }, uAoS: { value: 0.55 }, uAoW: { value: 0.0005 }, glass: [] };
+export function setMixLook(k, v) {
+  if (k === 'refl') MIXLOOK.uRefl.value = v;
+  else if (k === 'gloss') for (const m of MIXLOOK.glass) m.roughness = 0.4 * (1 - v);
+  else if (k === 'ao') MIXLOOK.uAoS.value = v;
+  else if (k === 'aow') MIXLOOK.uAoW.value = v;
+}
 export const MIX = { W: 0.26, D: 0.353, H: 0.1 };
 export function makeMixer() {
   const g = new THREE.Group(); const u = {}; g.userData = u;
@@ -786,18 +794,21 @@ export function makeMixer() {
       pos.push(new THREE.Vector2(c ? LX : -LX, lz(i)));
       cols.push(new THREE.Vector3(...(i >= 6 ? [1, 0.1, 0.06] : i >= 4 ? [1, 0.6, 0.05] : [0.35, 1, 0.12])));
     }
-    const mat = new THREE.ShaderMaterial({
-      uniforms: { uL: { value: L }, uP: { value: pos }, uC: { value: cols }, uLeg: { value: legT },
-        uWD: { value: new THREE.Vector4(W, D, ZC, 0) }, uSz: { value: new THREE.Vector2(LW * 0.5, LH * 0.5) } },
-      vertexShader: `varying vec2 vP; varying vec3 vW; varying vec3 vN;
-void main(){ vP = position.xz; vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; vN = normalize(mat3(modelMatrix) * vec3(0.0, 1.0, 0.0));
-gl_Position = projectionMatrix * viewMatrix * w; }`,
-      fragmentShader: `uniform float uL[14]; uniform vec2 uP[14]; uniform vec3 uC[14]; uniform sampler2D uLeg; uniform vec4 uWD; uniform vec2 uSz;
-varying vec2 vP; varying vec3 vW; varying vec3 vN;
-float sdBox(vec2 p, vec2 b, float r){ vec2 q = abs(p) - b + r; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r; }
-void main(){
-  vec3 col = vec3(0.006, 0.006, 0.007);
-  vec3 glow = vec3(0.0);
+    /* #992 (owner: no reflection seen on the glass): a real glass material. MeshStandard, black, glossy, so it reflects the
+       scene's environment (dome / studio) and the lights with proper fresnel; the LEDs, legends and edge are drawn as emission.
+       GLASS REFLECT scales its specular (MIXLOOK.uRefl), GLASS GLOSS sets its roughness. */
+    const mu = { uL: { value: L }, uP: { value: pos }, uC: { value: cols }, uLeg: { value: legT },
+      uWD: { value: new THREE.Vector4(W, D, ZC, 0) }, uSz: { value: new THREE.Vector2(LW * 0.5, LH * 0.5) }, uRefl: MIXLOOK.uRefl };
+    const mat = new THREE.MeshStandardMaterial({ color: 0x020202, roughness: 0.06, metalness: 0, transparent: true, toneMapped: false });
+    MIXLOOK.glass.push(mat);
+    mat.onBeforeCompile = sh => { Object.assign(sh.uniforms, mu);
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vP;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvP = position.xz;');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+uniform float uL[14]; uniform vec2 uP[14]; uniform vec3 uC[14]; uniform sampler2D uLeg; uniform vec4 uWD; uniform vec2 uSz; uniform float uRefl;
+varying vec2 vP; float vireEdge;
+float sdBox(vec2 p, vec2 b, float r){ vec2 q = abs(p) - b + r; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r; }`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+{ vec3 col = vec3(0.0); vec3 glow = vec3(0.0);
   for (int k = 0; k < 14; k++) {
     float d = sdBox(vP - uP[k], uSz, 0.0005);
     float lv = clamp(uL[k], 0.0, 1.5);
@@ -812,17 +823,14 @@ void main(){
   vec2 uv = vec2(vP.x / uWD.x + 0.5, 0.5 - (vP.y - uWD.z) / uWD.y);
   float ink = texture2D(uLeg, uv).r;
   col = mix(col, vec3(0.70, 0.72, 0.76) + glow * 0.3, ink * 0.9);
-  // glossy black glass (#985: no reflection streak), fresnel at low angles
-  vec3 V = normalize(cameraPosition - vW); float f = pow(1.0 - clamp(dot(V, vN), 0.0, 1.0), 5.0);
-  float vfade = smoothstep(0.0, 0.25, uv.y) * smoothstep(1.0, 0.7, uv.y);
-  col += vec3(0.6, 0.63, 0.7) * (0.01 + 0.4375 * f);   /* #985 (owner): no reflection streak; #991 25 % more reflective */
   float ed = sdBox(vP - vec2(0.0, uWD.z), vec2(uWD.x, uWD.y) * 0.5, 0.0035);
-  float aEdge = 1.0 - smoothstep(-fwidth(ed), 0.0, ed);   /* #989 antialiased edge instead of a hard discard */
+  float aEdge = 1.0 - smoothstep(-fwidth(ed), 0.0, ed);   /* #989 antialiased edge */
   if (aEdge <= 0.0) discard;
-  col = col * mix(0.55, 1.0, smoothstep(-0.0004, -0.0016, ed));   /* #989 (owner): no bright edge line (jaggies), the edge stays black */
-  gl_FragColor = vec4(col, aEdge);
-  #include <colorspace_fragment>
-}`, toneMapped: false, transparent: true });
+  vireEdge = mix(0.55, 1.0, smoothstep(-0.0004, -0.0016, ed));   /* #989 the edge stays black */
+  totalEmissiveRadiance = col * vireEdge; diffuseColor.a = aEdge; }`)
+      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+reflectedLight.indirectSpecular *= uRefl * vireEdge; reflectedLight.directSpecular *= uRefl * vireEdge;`); };
+    mat.customProgramCacheKey = () => 'vire-meterglass-992';
     const geo = new THREE.PlaneGeometry(W, D); geo.rotateX(-Math.PI / 2); geo.translate(0, 0, ZC);
     const win = new THREE.Mesh(geo, mat); win.position.y = top + 0.0003; win.raycast = () => {}; win.name = 'meterGlass'; g.add(win);
     // #983 (owner): no metal bezel (672 tris); like the DJM-250 the glass ends in its own polished edge, drawn in the shader
@@ -847,7 +855,7 @@ void main(){
   face.material = new THREE.MeshPhysicalMaterial({ color: 0xf6f8fc, map: tex.map, bumpMap: tex.bumpMap, bumpScale: 2.2, metalness: 0.85, roughness: 0.38, anisotropy: 0.7, clearcoat: 0.05 });
   /* #991 (owner): a 0.5 mm ambient-occlusion rim round every knob and fader cap, worked out in the face shader (caps move, so it can't be baked) */
   const AOK = Array.from({ length: 24 }, () => new THREE.Vector3(0, 0, 0)), AOC = Array.from({ length: 4 }, () => new THREE.Vector4(0, 0, 0, 0));
-  const aoU = { uAoK: { value: AOK }, uAoKN: { value: 0 }, uAoC: { value: AOC }, uAoCN: { value: 0 } };
+  const aoU = { uAoK: { value: AOK }, uAoKN: { value: 0 }, uAoC: { value: AOC }, uAoCN: { value: 0 }, uAoS: MIXLOOK.uAoS, uAoW: MIXLOOK.uAoW };   /* #992 strength / width live */
   const aoCaps = () => [['A.fader', 0.0196, 0.011], ['B.fader', 0.0196, 0.011], ['xfader', 0.011, 0.018]].map(([id, w, d]) => [u.controls[id], w, d]).filter(c => c[0]);
   face.onBeforeRender = () => {
     let n = 0; for (const k of knobs) { if (n >= 24) break; AOK[n++].set(k.position.x, k.position.z, k.userData.knob.r * 1.181); }   /* knob skirt = 1.181 r (MixKnob geometry) */ aoU.uAoKN.value = n;
@@ -855,16 +863,16 @@ void main(){
   };
   face.material.onBeforeCompile = sh => { Object.assign(sh.uniforms, aoU);
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vireFp;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvireFp = position.xz;');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vireFp; uniform vec3 uAoK[24]; uniform int uAoKN; uniform vec4 uAoC[4]; uniform int uAoCN;')
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vireFp; uniform vec3 uAoK[24]; uniform int uAoKN; uniform vec4 uAoC[4]; uniform int uAoCN; uniform float uAoS; uniform float uAoW;')
     .replace('#include <map_fragment>', 'float vireFm = texture2D(map, vMapUv).r; diffuseColor.rgb *= vireFm;')   // #134: R8 greyscale map
     .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n{ float ink = 1.0 - smoothstep(0.02, 0.1, vireFm); metalnessFactor = mix(metalnessFactor, 0.3, ink); roughnessFactor = mix(roughnessFactor, 0.5, ink); }')   // #979 black panel and print = satin paint, not metal
     .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
 { float dm = 1.0;
   for (int i = 0; i < 24; i++) { if (i >= uAoKN) break; dm = min(dm, length(vireFp - uAoK[i].xy) - uAoK[i].z); }
   for (int i = 0; i < 4; i++) { if (i >= uAoCN) break; vec2 q = abs(vireFp - uAoC[i].xy) - uAoC[i].zw; dm = min(dm, length(max(q, 0.0)) + min(max(q.x, q.y), 0.0)); }
-  float ao = mix(0.45, 1.0, smoothstep(0.0, 0.0005, dm));
+  float ao = mix(1.0 - uAoS, 1.0, smoothstep(0.0, max(uAoW, 0.00005), dm));
   reflectedLight.indirectDiffuse *= ao; reflectedLight.indirectSpecular *= ao; reflectedLight.directDiffuse *= mix(1.0, ao, 0.6); reflectedLight.directSpecular *= mix(1.0, ao, 0.6); }`); };
-  face.material.customProgramCacheKey = () => 'vire-mixface-991';
+  face.material.customProgramCacheKey = () => 'vire-mixface-992';
 
   // screen on a stand behind the mixer, tilted toward the DJ
   // tilted back 25 deg (owner, #115: 35 was too far; #89 had raised it from 20)

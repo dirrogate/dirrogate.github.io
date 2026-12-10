@@ -64,7 +64,7 @@ import { FACTORY_TAPES } from './acid-tapes.js';   // #619 DIRROACID micro-casse
 import { setRecordTexSize, setGrooveK } from './textures.js';
 import {
   initMaterials, MAT, tabletBodyMat, TABLET_T, makeDeck, makeButton, makeMixer, makeCrate, makeMilkCrate, loadMilkCrate, loadMilkCrateBaked, upgradeMilkCrate, loadRecordCrateBaked, upgradeRecordCrate, loadMixerParts, initKTX2, loadBaked, MILK_CREDIT, Record3D, armYawForRadius,
-  DECK, MIX, CRATE, MILK, W33, ARM, LID, padCull, crateAO, sleevePaper, setPaperSeed,
+  DECK, MIX, CRATE, MILK, W33, ARM, LID, padCull, crateAO, sleevePaper, setPaperSeed, setMixLook,
 } from './models.js';
 
 const $ = s => document.querySelector(s);
@@ -7777,10 +7777,15 @@ const FEEL_DEF = {
 };
 const FEEL = Object.fromEntries(Object.entries(FEEL_DEF).map(([k, r]) => [k, r.v]));
 // #605 MIXER FEEL (DJ TOOLS > MIXER FEEL): knob friction for the controllers / hands (xr.js knob turn); KNOB TWIST is PINCH FIT's kt
-const MIXFEEL_DEF = { kfric: { label: 'KNOB FRICTION', lo: 0, hi: 100, v: 50, unit: '%' } };
+const MIXFEEL_DEF = { kfric: { label: 'KNOB FRICTION', lo: 0, hi: 100, v: 50, unit: '%' },
+  /* #992 (owner): mixer look, live: meter glass reflection and gloss, knob / fader AO strength and width (tenths of a mm) */
+  glass: { label: 'GLASS REFLECT', lo: 0, hi: 400, v: 200, unit: '%' }, gloss: { label: 'GLASS GLOSS', lo: 0, hi: 100, v: 85, unit: '%' },
+  ao: { label: 'KNOB AO', lo: 0, hi: 100, v: 55, unit: '%' }, aow: { label: 'AO WIDTH', lo: 1, hi: 30, v: 5, unit: '' } };
 const MIXFEEL = Object.fromEntries(Object.entries(MIXFEEL_DEF).map(([k, r]) => [k, r.v]));
 try { Object.assign(MIXFEEL, JSON.parse(localStorage.getItem('vire.mixfeel') || '{}')); } catch (e) {}
-function setMixFeel(k, v) { MIXFEEL[k] = v; try { localStorage.setItem('vire.mixfeel', JSON.stringify(MIXFEEL)); } catch (e) {} }
+function setMixFeel(k, v) { MIXFEEL[k] = v; try { localStorage.setItem('vire.mixfeel', JSON.stringify(MIXFEEL)); } catch (e) {} applyMixLook(); }
+function applyMixLook() { setMixLook('refl', MIXFEEL.glass / 100); setMixLook('gloss', MIXFEEL.gloss / 100); setMixLook('ao', MIXFEEL.ao / 100); setMixLook('aow', MIXFEEL.aow / 10000); }   // #992
+applyMixLook();
 try { Object.assign(FEEL, JSON.parse(localStorage.getItem('vire.feel') || '{}')); } catch (e) {}
 // #829 RELEASE TIMING: the delay between the beat the DJ hears and his release reaching the deck. AUTO = the audio
 // output delay the browser reports + ~20 ms of hand pipeline; CALIBRATE (tap the trigger with clicks) measures the lot.
@@ -11183,15 +11188,20 @@ function drawToolsPage() {
     }
     return;
   }
-  if (page === 'mixfeel') {   // #605 MIXER FEEL: knob friction + the knob twist (same value as PINCH FIT's KNOB TWIST)
+  if (page === 'mixfeel') {   // #605 MIXER FEEL: knob friction + knob twist; #992 the mixer's look (glass, AO)
     const y0 = head('MIXER FEEL', 'dj'); let X = null; try { X = xr; } catch (e) {}
-    const r = MIXFEEL_DEF.kfric, v = MIXFEEL.kfric, kt = X && X.handFit && X.handFit.kt != null ? X.handFit.kt : PINCH_FIT_DEF.kt.v, rk = PINCH_FIT_DEF.kt;
-    const fric = (x, y, w, h) => tSlider(g, x, y, w, h, r.label, (v - r.lo) / (r.hi - r.lo), `${v} %`, f => { setMixFeel('kfric', Math.round(r.lo + f * (r.hi - r.lo))); }, false, 170);
-    const twist = (x, y, w, h) => tSlider(g, x, y, w, h, 'KNOB TWIST', (kt - rk.lo) / (rk.hi - rk.lo), `${kt}°`, f => { if (X) X.setHandFit('kt', Math.round(rk.lo + f * (rk.hi - rk.lo))); }, !X, 170);
-    const reset = () => { setMixFeel('kfric', r.v); if (X) X.setHandFit('kt', rk.v); drawMixScreen(); };
-    const txt = 'KNOB FRICTION: how much the knobs resist small movements. From rest your wrist turns a little before a knob lets go, tracking jitter is ignored and the turn is eased. 0 % = as loose as before. KNOB TWIST: wrist turn for a knob from 0 to full (more = finer). No haptics on knobs, only a small click when PAN comes back to the centre.';
-    if (P) { fric(L, y0, R - L, 46); twist(L, y0 + 52, R - L, 46); btn(L, y0 + 108, R - L, 40, 'RESET', false, reset); note(txt, y0 + 168); }
-    else { fric(L, y0, R - L, 34); twist(L, y0 + 40, R - L, 34); btn(L, y0 + 82, 170, 32, 'RESET', false, reset, false, 14); note(txt, y0 + 136); }
+    const kt = X && X.handFit && X.handFit.kt != null ? X.handFit.kt : PINCH_FIT_DEF.kt.v, rk = PINCH_FIT_DEF.kt;
+    const sl = (k, x, y, w, h, lw) => { const r = MIXFEEL_DEF[k], v = MIXFEEL[k];
+      tSlider(g, x, y, w, h, r.label, (v - r.lo) / (r.hi - r.lo), k === 'aow' ? `${(v / 10).toFixed(1)} mm` : `${v} %`, f => { setMixFeel(k, Math.round(r.lo + f * (r.hi - r.lo))); }, false, lw); };
+    const twist = (x, y, w, h, lw) => tSlider(g, x, y, w, h, 'KNOB TWIST', (kt - rk.lo) / (rk.hi - rk.lo), `${kt}°`, f => { if (X) X.setHandFit('kt', Math.round(rk.lo + f * (rk.hi - rk.lo))); }, !X, lw);
+    const reset = () => { for (const k of Object.keys(MIXFEEL_DEF)) setMixFeel(k, MIXFEEL_DEF[k].v); if (X) X.setHandFit('kt', rk.v); drawMixScreen(); };
+    const txt = 'KNOB FRICTION: how much the knobs resist small movements. KNOB TWIST: wrist turn for a knob from 0 to full. GLASS REFLECT / GLOSS: how strongly and how sharply the meter glass mirrors the dome and lights. KNOB AO: how dark the shadow ring round knobs and fader caps is; AO WIDTH: how far it reaches. All saved on this headset.';
+    if (P) { const rows = ['kfric', null, 'glass', 'gloss', 'ao', 'aow']; rows.forEach((k, i) => k ? sl(k, L, y0 + i * 52, R - L, 46, 170) : twist(L, y0 + i * 52, R - L, 46, 170));
+      btn(L, y0 + 316, R - L, 40, 'RESET', false, reset); note(txt, y0 + 372); }
+    else { const hw = (R - L - 12) / 2, c2 = L + hw + 12;
+      sl('kfric', L, y0, hw, 34, 120); twist(L, y0 + 40, hw, 34, 120); sl('ao', L, y0 + 80, hw, 34, 120);
+      sl('glass', c2, y0, hw, 34, 120); sl('gloss', c2, y0 + 40, hw, 34, 120); sl('aow', c2, y0 + 80, hw, 34, 120);
+      btn(L, y0 + 122, 170, 32, 'RESET', false, reset, false, 14); note(txt, y0 + 166); }
     return;
   }
   if (page === 'feel') {   // #423 (owner) TURNTABLE FEEL sliders, preset to the current physics
