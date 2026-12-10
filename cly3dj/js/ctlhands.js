@@ -200,7 +200,7 @@ export function setControllerGhost(ctlRoot, on) {
       if (o.material !== gm) { o.material = gm; o.renderOrder = 2; }
       if (!o.userData._ghostDepth && o.parent) {
         const dp = new THREE.Mesh(o.geometry, GHOST_DEPTH_MAT);
-        dp.userData._isGhostDepth = true; dp.frustumCulled = false; dp.castShadow = false; dp.renderOrder = 1;
+        dp.userData._isGhostDepth = true; dp.frustumCulled = false; dp.castShadow = false; dp.renderOrder = 1001;   /* #991 depth pre-pass after the dome (1000): it used to punch a hand-shaped hole in the dome, so the see-through hand showed black behind it */
         dp.matrixAutoUpdate = true; o.add(dp); o.userData._ghostDepth = dp;
       }
       if (o.userData._ghostDepth) o.userData._ghostDepth.visible = true;
@@ -227,7 +227,7 @@ export function createControllerHand(handed, url, material) {
       if (!h.ghostDepth) {
         const dp = new THREE.SkinnedMesh(h.handMesh.geometry, GHOST_DEPTH_MAT);
         dp.bind(h.handMesh.skeleton, h.handMesh.bindMatrix);
-        dp.frustumCulled = false; dp.castShadow = false; dp.renderOrder = 1;
+        dp.frustumCulled = false; dp.castShadow = false; dp.renderOrder = 1001;   /* #991 depth pre-pass after the dome (1000): it used to punch a hand-shaped hole in the dome, so the see-through hand showed black behind it */
         dp.layers.mask = h.handMesh.layers.mask;
         h.handMesh.parent.add(dp); h.ghostDepth = dp;
       }

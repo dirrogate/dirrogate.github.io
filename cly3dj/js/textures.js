@@ -213,6 +213,7 @@ if (uVidMix > 0.0) {   // #967 the clip printed on the label: paper colour, soft
 { float va = atan(vdp.y, vdp.x);
   for (int i = 0; i < 16; i++) { if (i >= uCueN) break; if (abs(vrn - uCue[i].x) < 2.5 / 1024.0 && abs(va - 1.5707963) < 0.09) vireCol = uCueC[i]; } }
 diffuseColor.rgb *= vireCol;
+if (uHoleN == 0.0) diffuseColor.rgb *= mix(0.42, 1.0, smoothstep(0.024, 0.08, vrn));   /* #974 soft contact shadow round the spindle (12" only) */
 // #451 realistic grooves: hairline rings + fixed sheen wedges + dust; all cheap arithmetic, no textures
 float vGm = smoothstep(uGrv.x - 0.004, uGrv.x + 0.004, vrn) * (1.0 - smoothstep(uGrv.y - 0.004, uGrv.y + 0.004, vrn));
 float vRi = vrn * 340.0, vRf = floor(vRi), vRh = vh(vRf);
@@ -223,9 +224,9 @@ diffuseColor.rgb *= 1.0 + vRing * vGm * uGrvK;
 vec3 vOff = vVW - vVC; float vWa = atan(vOff.z, vOff.x);
 float vSh = pow(max(cos(2.0 * (vWa - 0.55)), 0.0), 5.0) * (0.55 + 0.45 * vh(vRf * 0.37 + 3.0) * vFade + 0.45 * (1.0 - vFade));
 float vArc = step(0.985, vh(floor(vrn * 520.0) + 91.0)) * smoothstep(0.0, 0.2, fract(atan(vdp.y, vdp.x) * 0.159 + vh(floor(vrn * 520.0))) ) * (1.0 - smoothstep(0.2, 0.45, fract(atan(vdp.y, vdp.x) * 0.159 + vh(floor(vrn * 520.0)))));
-vireGlow = vec3(0.80, 0.84, 0.95) * (vSh * 0.028 + vArc * 0.03 * vFade) * uGrvK * vGm;`).replace('#include <roughnessmap_fragment>', 'float roughnessFactor = roughness * vireStrip.a;').replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vireGlow + vireLift;');
+vireGlow = vec3(0.80, 0.84, 0.95) * (vSh * 0.028 + vArc * 0.03 * vFade) * uGrvK * vGm;`).replace('#include <roughnessmap_fragment>', 'float roughnessFactor = roughness * vireStrip.a;').replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vireGlow + vireLift;').replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nreflectedLight.directSpecular *= 0.0;\n{ float vsl = dot(reflectedLight.indirectSpecular, vec3(0.2126, 0.7152, 0.0722)); if (vsl > 0.06) reflectedLight.indirectSpecular *= 0.06 * (1.0 + 0.3 * log(vsl / 0.06)) / vsl; }');   /* #974 the key light's pinpoint highlight on vinyl, 80 % off; #990 (owner: the streak still showed on the GoPro) key highlight fully off, bright dome reflections squeezed by a soft knee so no hot light streak; dim reflections stay */
   };
-  m.customProgramCacheKey = () => 'vire-record-strip-967';
+  m.customProgramCacheKey = () => 'vire-record-strip-990';
   return m;
 }
 // put a drawRecordSide() result on a recordMaterial (disposes what it replaces)
@@ -429,12 +430,16 @@ export function mixerFaceTextures(layout) {
   const c = document.createElement('canvas'); c.width = CW; c.height = CH;
   const g = c.getContext('2d'); const img = g.createImageData(CW, CH); const d = img.data;
   let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  /* #979 two-tone face: black anodised centre panel (layout.zone, metres) between brushed silver channel sides */
+  const Z = layout.zone, zr = Z ? Z.r * k : 0, zp0 = Z ? px(Z.x0, Z.z0) : null, zp1 = Z ? px(Z.x1, Z.z1) : null;
+  const inZone = (x, y) => { if (!Z || x < zp0[0] || x > zp1[0] || y < zp0[1] || y > zp1[1]) return false; const dx = Math.max(zp0[0] + zr - x, 0, x - (zp1[0] - zr)), dy = Math.max(zp0[1] + zr - y, 0, y - (zp1[1] - zr)); return dx * dx + dy * dy <= zr * zr; };
   for (let y = 0; y < CH; y++) {
     const row = 148 + (rnd() - 0.5) * 26;
     let v = row;
     for (let x = 0; x < CW; x++) {
       v += (rnd() - 0.5) * 7; v = v * 0.93 + row * 0.07;
-      const i = (y * CW + x) * 4; d[i] = v; d[i + 1] = v + 2; d[i + 2] = v + 6; d[i + 3] = 255;
+      const o = inZone(x, y) ? 26 + (v - 148) * 0.12 : v;
+      const i = (y * CW + x) * 4; d[i] = o; d[i + 1] = o + 2; d[i + 2] = o + 6; d[i + 3] = 255;
     }
   }
   g.putImageData(img, 0, 0);
@@ -445,7 +450,12 @@ export function mixerFaceTextures(layout) {
   // bump: flat panel, slots cut in with a bevel, screws
   const b = document.createElement('canvas'); b.width = CW; b.height = CH;
   const bg = b.getContext('2d'); bg.fillStyle = 'rgb(160,160,160)'; bg.fillRect(0, 0, CW, CH);
-
+  /* #979 panel joint round the black centre: a fine engraved seam in colour and bump */
+  if (Z) {
+    g.strokeStyle = 'rgba(6,6,8,0.9)'; g.lineWidth = 2; roundRect(g, zp0[0], zp0[1], zp1[0] - zp0[0], zp1[1] - zp0[1], zr); g.stroke();
+    bg.strokeStyle = 'rgb(70,70,70)'; bg.lineWidth = 2; roundRect(bg, zp0[0], zp0[1], zp1[0] - zp0[0], zp1[1] - zp0[1], zr); bg.stroke();
+  }
+  /* #985 (owner): no baked contact shadows round knobs / buttons */
   for (const s of layout.slots) {
     const [x, y] = px(s.x - s.w / 2, s.z - s.d / 2); const w = s.w * k, h = s.d * k;
     // printed dark surround + slot
@@ -457,9 +467,9 @@ export function mixerFaceTextures(layout) {
   }
   // knob tick rings, printed
   // dotted scale like Vinyl Reality's mixer: 11 dots over 300 degrees, larger at the ends and centre
-  g.fillStyle = '#17181b';
   for (const t of layout.ticks) {
     const [cx, cy] = px(t.x, t.z); const rr = (t.r * 1.18 + 0.0035) * k;
+    g.fillStyle = inZone(cx, cy) ? '#c9ccd2' : '#17181b';   /* #979 light print on the black centre */
     for (let a = -150; a <= 150; a += 30) {
       const rad = a * Math.PI / 180, big = Math.abs(a) === 150 || a === 0;
       g.beginPath(); g.arc(cx + Math.sin(rad) * rr, cy - Math.cos(rad) * rr, (big ? 0.00075 : 0.00048) * k, 0, Math.PI * 2); g.fill();
@@ -475,7 +485,7 @@ export function mixerFaceTextures(layout) {
   // legends
   g.textAlign = 'center'; g.textBaseline = 'middle';
   for (const t of layout.texts) {
-    const [x, y] = px(t.x, t.z); g.fillStyle = t.color || '#15161a';
+    const [x, y] = px(t.x, t.z); g.fillStyle = t.color || (inZone(x, y) ? '#d6d8de' : '#15161a');
     g.font = `${t.bold ? 700 : 600} ${Math.round((t.size || 0.0036) * k)}px system-ui, Arial, sans-serif`;
     g.textAlign = t.align || 'center'; g.fillText(t.text, x, y);
   }
@@ -508,12 +518,12 @@ export function satinSteel({ color = 0xc6c9ce, rough = 0.34, repeat = 4, env = 0
   if (!texCache.satinRough) {
     const S = 256, c = document.createElement('canvas'); c.width = c.height = S;
     const g = c.getContext('2d'); const img = g.createImageData(S, S); const d = img.data;
-    for (let y = 0; y < S; y++) { let v = 128 + (Math.random() - 0.5) * 40; for (let x = 0; x < S; x++) { v += (Math.random() - 0.5) * 8; v = v * 0.97 + 128 * 0.03; const i = (y * S + x) * 4; d[i] = d[i + 1] = d[i + 2] = v; d[i + 3] = 255; } }
+    for (let y = 0; y < S; y++) { let v = 128 + (Math.random() - 0.5) * 12; for (let x = 0; x < S; x++) { v += (Math.random() - 0.5) * 3; v = v * 0.97 + 128 * 0.03;   /* #985 (owner): finer, no blotchy scuff-like streaks (was +-20 / +-4) */ const i = (y * S + x) * 4; d[i] = d[i + 1] = d[i + 2] = v; d[i + 3] = 255; } }
     g.putImageData(img, 0, 0);
     const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; texCache.satinRough = t;
   }
   const map = grain.clone(); map.needsUpdate = true; map.repeat.set(repeat, repeat);
   const rmap = texCache.satinRough.clone(); rmap.needsUpdate = true; rmap.repeat.set(repeat, repeat);
-  const P = { color, map, roughnessMap: rmap, roughness: rough * 1.6, metalness: 1, bumpMap: rmap, bumpScale: 0.15, envMapIntensity: env };
+  const P = { color, map, roughnessMap: rmap, roughness: rough * 1.6, metalness: 1, bumpMap: rmap, bumpScale: 0.05, envMapIntensity: env };
   return physical ? new THREE.MeshPhysicalMaterial({ ...P, anisotropy: 0.45 }) : new THREE.MeshStandardMaterial(P);
 }

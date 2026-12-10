@@ -56,7 +56,8 @@ export class Eyewear {
     this.hudCtx = this.hudCanvas.getContext('2d');
     this.hudTex = new THREE.CanvasTexture(this.hudCanvas);
     this.hudTex.colorSpace = THREE.SRGBColorSpace;
-    this.hudTex.flipY = false;   // glTF V=0 is top of image -> match canvas y=0 at top!
+    this.hudTex.flipY = false;
+    this.hudTex.repeat.x = -1; this.hudTex.offset.x = 1;   /* #974 the HUD mesh is mirrored onto the left lens */   // glTF V=0 is top of image -> match canvas y=0 at top!
     this.hudTex.minFilter = THREE.LinearFilter;
     this.hudTex.magFilter = THREE.LinearFilter;
     this.hudTex.generateMipmaps = false;
@@ -139,6 +140,7 @@ export class Eyewear {
         if (/visor_hud/i.test(o.name) || (o.material && /visor_hud/i.test(o.material.name || ''))) {
           o.material = this.hudMat;
           o.renderOrder = 2;
+          o.scale.x *= -1;   /* #974 the HUD moves to the wearer's left lens (mirror of the right); the texture is flipped back so it reads */
           return;
         }
         const mats = Array.isArray(o.material) ? o.material : [o.material];

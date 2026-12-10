@@ -123,14 +123,20 @@ vec3 aces(vec3 c) {
   c *= 1.0 / 0.6; return clamp(O * rrt(I * c), 0.0, 1.0); }
 vec3 srgb(vec3 c) { return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c)); }
 void main() { vec4 g = texture2D(map, vec2(vUv.x, 1.0 - vUv.y)); gl_FragColor = vec4(srgb(aces(g.rgb)), 1.0); }`;   // #735 the GoPro PiP: opaque
-const SHOW_FS = `uniform sampler2D map; varying vec2 vUv;
+const SHOW_FS = `uniform sampler2D map; varying vec2 vUv; uniform float uWarp, uAsp;   /* #990 */
+vec2 lensUv(vec2 uv, float tm, float asp) {   /* #990 GoPro NORMAL lens: equidistant fisheye look from the wider rectilinear render (tm = half-diagonal angle, 0 = off) */
+  if (tm <= 0.0) return uv;
+  vec2 p = (uv - 0.5) * vec2(asp, 1.0); float D = 0.5 * sqrt(asp * asp + 1.0), ro = length(p) / D;
+  if (ro < 1e-5) return uv;
+  return p * (tan(ro * tm) / tan(tm) / ro) / vec2(asp, 1.0) + 0.5; }
+float lensVig(vec2 uv, float tm, float asp) { if (tm <= 0.0) return 1.0; vec2 p = (uv - 0.5) * vec2(asp, 1.0); float ro = length(p) / (0.5 * sqrt(asp * asp + 1.0)); return 1.0 - 0.16 * ro * ro * ro; }
 vec3 rrt(vec3 v) { vec3 a = v * (v + 0.0245786) - 0.000090537; vec3 b = v * (0.983729 * v + 0.4329510) + 0.238081; return a / b; }
 vec3 aces(vec3 c) {
   const mat3 I = mat3(vec3(0.59719, 0.07600, 0.02840), vec3(0.35458, 0.90834, 0.13383), vec3(0.04823, 0.01566, 0.83777));
   const mat3 O = mat3(vec3(1.60475, -0.10208, -0.00327), vec3(-0.53108, 1.10813, -0.07276), vec3(-0.07367, -0.00605, 1.07602));
   c *= 1.0 / 0.6; return clamp(O * rrt(I * c), 0.0, 1.0); }
 vec3 srgb(vec3 c) { return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c)); }
-void main() { vec4 g = texture2D(map, vec2(vUv.x, 1.0 - vUv.y)); float a = clamp(g.a, 0.0, 1.0);
+void main() { vec2 lu = lensUv(vUv, uWarp, uAsp); vec4 g = texture2D(map, vec2(lu.x, 1.0 - lu.y)); g.rgb *= lensVig(vUv, uWarp, uAsp); float a = clamp(g.a, 0.0, 1.0);
   vec3 gc = srgb(aces(g.rgb / max(a, 0.001)));
   vec3 L = srgb(aces(g.rgb)) * (1.0 - smoothstep(0.0, 0.05, a));   // #412 additive light (laser, neon glow) has alpha 0: give it alpha from its brightness so it survives
   vec3 P = min(gc * a + L, 1.0); float A = max(a, max(P.r, max(P.g, P.b)));
@@ -374,7 +380,7 @@ export class Streamer {
       sp.rt = new THREE.WebGLRenderTarget(W, H, { type: half ? THREE.HalfFloatType : THREE.UnsignedByteType, samples: 4 }); sp.rt.vireAces = true;
       sp.out = new THREE.WebGLRenderTarget(W, H, { depthBuffer: false });
       sp.cam = new THREE.PerspectiveCamera(50, W / H, 0.05, 40); sp.cam.updateMatrixWorld = () => {};
-      sp.mat = new THREE.ShaderMaterial({ uniforms: { map: { value: sp.rt.texture } }, vertexShader: COPY_VS, fragmentShader: SHOW_FS, depthTest: false, depthWrite: false });
+      sp.mat = new THREE.ShaderMaterial({ uniforms: { map: { value: sp.rt.texture }, uWarp: { value: 0 }, uAsp: { value: 16 / 9 } }, vertexShader: COPY_VS, fragmentShader: SHOW_FS, depthTest: false, depthWrite: false });
       sp.scene = new THREE.Scene(); const q = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), sp.mat); q.frustumCulled = false; sp.scene.add(q);
       sp.oc = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
       sp.buf = new Uint8Array(W * H * 4); sp.img = new ImageData(new Uint8ClampedArray(sp.buf.buffer), W, H);
@@ -415,7 +421,7 @@ export class Streamer {
       const half = r.extensions.has('EXT_color_buffer_float') || r.extensions.has('EXT_color_buffer_half_float'), pp = this.pp = {};
       pp.rt = new THREE.WebGLRenderTarget(W, H, { type: half ? THREE.HalfFloatType : THREE.UnsignedByteType, samples: 4 }); pp.rt.vireAces = true;
       pp.out = new THREE.WebGLRenderTarget(W, H, { depthBuffer: false });
-      pp.mat = new THREE.ShaderMaterial({ uniforms: { map: { value: pp.rt.texture } }, vertexShader: COPY_VS, fragmentShader: SHOW_FS, depthTest: false, depthWrite: false });
+      pp.mat = new THREE.ShaderMaterial({ uniforms: { map: { value: pp.rt.texture }, uWarp: { value: 0 }, uAsp: { value: 16 / 9 } }, vertexShader: COPY_VS, fragmentShader: SHOW_FS, depthTest: false, depthWrite: false });
       pp.scene = new THREE.Scene(); const q = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), pp.mat); q.frustumCulled = false; pp.scene.add(q);
       pp.oc = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
       pp.buf = new Uint8Array(W * H * 4); pp.img = new ImageData(new Uint8ClampedArray(pp.buf.buffer), W, H);
@@ -915,7 +921,7 @@ export class Streamer {
       ly.rtOpts = { type: ly.rt.texture.type, samples: 4 };   /* #927 the depth-texture target (ly.rtD) is made only when a push-in needs the rack focus */
       ly.out = new THREE.WebGLRenderTarget(W, H, { depthBuffer: false });
       ly.cam = new THREE.PerspectiveCamera(50, W / H, 0.008, 40); ly.cam.updateMatrixWorld = () => {};   // #939 8 mm near plane (was 5 cm) for GoPro macro close-ups
-      ly.mat = new THREE.ShaderMaterial({ uniforms: { map: { value: ly.rt.texture } }, vertexShader: COPY_VS, fragmentShader: SHOW_FS, depthTest: false, depthWrite: false });
+      ly.mat = new THREE.ShaderMaterial({ uniforms: { map: { value: ly.rt.texture }, uWarp: { value: 0 }, uAsp: { value: 16 / 9 } }, vertexShader: COPY_VS, fragmentShader: SHOW_FS, depthTest: false, depthWrite: false });
       ly.scene = new THREE.Scene(); const q = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), ly.mat); q.frustumCulled = false; ly.scene.add(q);
       ly.oc = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
       ly.buf = new Uint8Array(W * H * 4); ly.img = new ImageData(new Uint8ClampedArray(ly.buf.buffer), W, H);
@@ -949,6 +955,7 @@ export class Streamer {
       const needD = false;   // #930 owner: no depth buffer on the push-ins either (black shading on the face during punch in / out); was rack && pf && pf.w > 0.01
       if (needD && !ly.rtD) { ly.rtD = new THREE.WebGLRenderTarget(W, H, ly.rtOpts); ly.rtD.vireAces = true; ly.rtD.depthTexture = new THREE.DepthTexture(W, H); }
       const tgt = needD ? ly.rtD : ly.rt; ly.mat.uniforms.map.value = tgt.texture;
+      ly.mat.uniforms.uWarp.value = (!vrHead && this.env.lensWarp) ? this.env.lensWarp() : 0; ly.mat.uniforms.uAsp.value = W / H;   /* #990 GoPro NORMAL fisheye */
       r.setRenderTarget(tgt); r.clear(); r.render(sc, cam);
       const gpRT = (this.env.cine && this.env.cine.S.mist !== 'off' && this.source === 'show' && O.backdrop === 'dome')
         ? this.env.cine.processGoProRT(r, tgt.texture, W, H, true, true) : null;

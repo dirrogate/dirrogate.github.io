@@ -93,6 +93,78 @@ function knobMats() {
   KM.skirt = new THREE.MeshStandardMaterial({ color: 0x121115, roughness: 0.7, metalness: 0 });
   return KM;
 }
+// #984 contact shadow for jackets standing in a crate: darker toward the floor (the well between the walls and the
+// other sleeves), a little darker along the side edges. Reads the geometry's own height (half height h), so it works
+// on instanced jackets and the cover planes alike; nothing per frame.
+export function crateAO(mat, h) {
+  const prev = mat.onBeforeCompile;
+  mat.onBeforeCompile = (sh, r) => {
+    if (prev) prev(sh, r);
+    sh.vertexShader = sh.vertexShader.replace('void main() {', 'varying vec2 vCrAO;\nvoid main() {').replace('#include <begin_vertex>', '#include <begin_vertex>\nvCrAO = vec2(position.x, position.y) / ' + (2 * h).toFixed(4) + ' + 0.5;');
+    sh.fragmentShader = sh.fragmentShader.replace('void main() {', 'varying vec2 vCrAO;\nvoid main() {').replace('#include <aomap_fragment>',
+      '#include <aomap_fragment>\n{ float crH = smoothstep(0.0, 0.62, vCrAO.y); float crS = 1.0;   /* #986 no side-edge darkening */\n  float crA = mix(0.42, 1.0, crH) * mix(0.8, 1.0, crS);\n  reflectedLight.indirectDiffuse *= crA; reflectedLight.indirectSpecular *= crA; reflectedLight.directDiffuse *= mix(0.6, 1.0, crA); }');
+  };
+  const key = mat.customProgramCacheKey ? mat.customProgramCacheKey.bind(mat) : () => '';
+  mat.customProgramCacheKey = () => key() + '|crateAO986';
+  return mat;
+}
+// #985 (owner) album sleeves as printed card, no painted wear: the owner's aged sleeve photo (img/sleeve_aged.jpg,
+// high-passed) as a soft bump map, turned / flipped per record so neighbours differ, plus a little shader wear:
+// a jagged worn edge (noise-broken distance from the border), bruised corners, a few stress creases near the edges,
+// cross paper fibres, and the photo's light scuffs. Worn areas go a desaturated, yellowed pulp colour, matte
+// (roughness to 0.85) and sit slightly recessed in the bump. One shared 512 texture; a few noise taps a pixel.
+let paperTex = null;
+function paperTexture() {
+  if (!paperTex) { paperTex = new THREE.TextureLoader().load('img/sleeve_aged.jpg'); paperTex.colorSpace = THREE.NoColorSpace; paperTex.wrapS = paperTex.wrapT = THREE.RepeatWrapping; paperTex.anisotropy = 4; }
+  return paperTex;
+}
+function seedOf(str) { let h = 2166136261; for (const ch of String(str)) h = Math.imul(h ^ ch.charCodeAt(0), 16777619); return (h >>> 0) / 4294967296; }
+export function setPaperSeed(mat, seed) {
+  const sd = typeof seed === 'number' ? seed : seedOf(seed), t = mat.bumpMap, U = mat.userData.paperU;
+  if (!t || !U) return;
+  t.rotation = Math.floor(sd * 4) * Math.PI / 2; t.repeat.set((sd * 8 | 0) % 2 ? -1 : 1, 1); U.uPaperSeed.value = sd * 97.0;
+}
+export function sleevePaper(mat, seed = '', { wear = 1, dent = 0.0025, bump = 0.7, rough = 0.82 } = {}) {   /* #997 matte paper (0.45 washed the art out under a bright dome) */
+  const t = paperTexture().clone(); t.center.set(0.5, 0.5);
+  mat.bumpMap = t; mat.bumpScale = bump; mat.roughness = rough;
+  const U = { uPaperSeed: { value: 0 }, uPaperWear: { value: wear }, uPaperDent: { value: dent } };
+  mat.userData.paperU = U; setPaperSeed(mat, seed);
+  const prev = mat.onBeforeCompile;
+  mat.onBeforeCompile = (sh, r) => {
+    if (prev) prev(sh, r);
+    Object.assign(sh.uniforms, U);
+    sh.vertexShader = sh.vertexShader.replace('void main() {', 'uniform float uPaperSeed; varying vec2 vPaperUv; varying float vPaperSeed;\nvoid main() {')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPaperUv = uv; vPaperSeed = uPaperSeed;\n#ifdef USE_INSTANCING\nvPaperSeed += float(gl_InstanceID) * 7.31;\n#endif');
+    const bp = THREE.ShaderChunk.bumpmap_pars_fragment.replace('return vec2( dBx, dBy );',
+      'return vec2( dBx, dBy ) - uPaperDent * vec2( dFdx( vireWear ), dFdy( vireWear ) ) * 60.0 + 0.0006 * vec2( dFdx( vireFib ), dFdy( vireFib ) ) * 60.0;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('void main() {', 'varying vec2 vPaperUv; varying float vPaperSeed;\nvoid main() {')
+      .replace('#include <bumpmap_pars_fragment>', `uniform float uPaperWear; uniform float uPaperDent;
+float vireWear = 0.0, vireFib = 0.0;
+float pvh(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float pvn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(pvh(i), pvh(i + vec2(1.0, 0.0)), f.x), mix(pvh(i + vec2(0.0, 1.0)), pvh(i + vec2(1.0, 1.0)), f.x), f.y); }
+` + bp)
+      .replace('#include <map_fragment>', `#include <map_fragment>
+{ vec2 u = vPaperUv; float s = fract(vPaperSeed * 0.0137) * 91.0;
+  vec2 m2 = min(u, 1.0 - u); float e = min(m2.x, m2.y);
+  float n1 = pvn(u * 38.0 + s), n2 = pvn(u * 150.0 + s * 1.7);
+    /* #987 (owner): no fray cut-out, the sleeve edge stays whole */
+  float corner = (1.0 - smoothstep(0.008, 0.035, length(m2))) * (0.25 + 0.35 * n1);
+  float crease = (1.0 - smoothstep(0.0, 0.09, e)) * smoothstep(0.82, 0.97, pvn(vec2((u.x + u.y) * 6.0 + s, e * 55.0)));
+  float scuff = smoothstep(0.62, 0.9, texture2D(bumpMap, vBumpMapUv).r) * 0.25;
+  vireWear = clamp(corner + crease * 0.4 + scuff, 0.0, 1.0) * uPaperWear;
+  vireFib = 0.5 * pvn(vec2(u.x * 420.0, u.y * 14.0) + s) + 0.5 * pvn(vec2(u.x * 14.0, u.y * 420.0) + s);
+  vec3 lum = vec3(dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114)));
+  vec3 pulp = mix(lum, vec3(0.60, 0.55, 0.44), 0.7);
+  diffuseColor.rgb = mix(diffuseColor.rgb, pulp, vireWear * 0.85) * (0.975 + 0.05 * vireFib); }`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.85, vireWear);');
+  };
+  const key = mat.customProgramCacheKey ? mat.customProgramCacheKey.bind(mat) : () => '';
+  mat.customProgramCacheKey = () => key() + '|paper997';
+  mat.needsUpdate = true;
+  return mat;
+}
 export function makeKnob(radius = 0.0105, color = 0xffffff) {
   const m = knobMats(), g = new THREE.Group();
   const skirt = cyl(radius * 1.14, radius * 1.18, 0.0025, m.skirt, 40); skirt.position.y = 0.00125; g.add(skirt);
@@ -189,15 +261,29 @@ export async function loadMixerParts(url) {
   // knob: the pointer (white vertex colour) takes the instance colour and is lit like the old unlit pointer (x 0.85);
   // the rest of the knob ignores the instance colour
   const kmat = fmat.clone(); kmat.name = 'mixparts_knob';
+  // #982: knob realism without textures: darker toward the base (contact occlusion with the face), darker and rougher
+  // in the knurl grooves (read from the normal map's tilt), a satin highlight round the top rim (curvature)
   kmat.onBeforeCompile = s => {
-    const dec = 'varying float vPtr; varying vec3 vInst;\nvoid main() {';
+    const dec = 'varying float vPtr; varying vec3 vInst; varying vec3 vKP;\nvoid main() {';
     s.vertexShader = s.vertexShader.replace('void main() {', dec).replace('#include <color_vertex>',
       THREE.ShaderChunk.color_vertex.replace('vColor.xyz *= instanceColor.xyz;', '') +
-      '\nvPtr = step(0.9, color.r);\n#ifdef USE_INSTANCING_COLOR\nvInst = instanceColor;\n#else\nvInst = vec3(1.0);\n#endif');
-    s.fragmentShader = s.fragmentShader.replace('void main() {', dec).replace('#include <emissivemap_fragment>',
+      '\nvPtr = step(0.9, color.r); vKP = position;\n#ifdef USE_INSTANCING_COLOR\nvInst = instanceColor;\n#else\nvInst = vec3(1.0);\n#endif');
+    s.fragmentShader = s.fragmentShader.replace('void main() {', dec)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+{ float kh = clamp(vKP.y / 0.0175, 0.0, 1.0); float kr = length(vKP.xz) / 0.0105;
+#ifdef USE_NORMALMAP_TANGENTSPACE
+  float cav = clamp((1.0 - mapN.z) * 3.0, 0.0, 1.0);
+#else
+  float cav = 0.0;
+#endif
+  float ao = 1.0 - 0.45 * cav * (1.0 - vPtr);   /* #985 no base darkening */
+  diffuseColor.rgb *= ao; roughnessFactor = min(1.0, roughnessFactor + 0.25 * cav);
+  float rim = smoothstep(0.80, 0.97, kr) * smoothstep(0.88, 0.99, kh) * (1.0 - vPtr);
+  diffuseColor.rgb += vec3(0.05) * rim; roughnessFactor = mix(roughnessFactor, 0.32, rim); }`)
+      .replace('#include <emissivemap_fragment>',
       '#include <emissivemap_fragment>\ndiffuseColor.rgb *= 1.0 - vPtr; totalEmissiveRadiance += vPtr * vInst * 0.85;');
   };
-  kmat.customProgramCacheKey = () => 'vire-mixknob';
+  kmat.customProgramCacheKey = () => 'vire-mixknob-985';
   MIXP = { button: btn.geometry, knob: knob.geometry, fader: fader.geometry, fmat, kmat, faderRed: null };
   return MIXP;
 }
@@ -237,15 +323,15 @@ function mixButtons(parent, specs, top) {
   const atlas = new THREE.CanvasTexture(cv); atlas.anisotropy = 4;
   const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, map: atlas, roughness: 0.85, metalness: 0 });
   mat.onBeforeCompile = sh => {
-    sh.vertexShader = sh.vertexShader.replace('void main() {', 'attribute vec2 aCell; attribute vec3 aEmit; varying vec2 vCell; varying vec3 vEmit;\nvoid main() {')
-      .replace('#include <uv_vertex>', '#include <uv_vertex>\nvCell = aCell + vec2(vMapUv.x, 1.0 - vMapUv.y) * vec2(0.5, 0.25); vEmit = aEmit;');
-    sh.fragmentShader = sh.fragmentShader.replace('void main() {', 'varying vec2 vCell; varying vec3 vEmit;\nvoid main() {')
-      .replace('#include <map_fragment>', 'vec2 vireM = texture2D(map, vCell).rg; float vireMk = vireM.r;\ndiffuseColor.rgb *= mix(vec3(0.0103, 0.0097, 0.0123), vec3(0.144, 0.144, 0.167), vireMk);\nvec3 vireGlow = vEmit * (vireMk + 0.45 * vireM.g * (1.0 - vireMk));')
+    sh.vertexShader = sh.vertexShader.replace('void main() {', 'attribute vec2 aCell; attribute vec3 aEmit; varying vec2 vCell; varying vec3 vEmit; varying float vKY;\nvoid main() {')
+      .replace('#include <uv_vertex>', '#include <uv_vertex>\nvCell = aCell + vec2(vMapUv.x, 1.0 - vMapUv.y) * vec2(0.5, 0.25); vEmit = aEmit; vKY = position.y;');
+    sh.fragmentShader = sh.fragmentShader.replace('void main() {', 'varying vec2 vCell; varying vec3 vEmit; varying float vKY;\nvoid main() {')
+      .replace('#include <map_fragment>', 'vec2 vireM = texture2D(map, vCell).rg; float vireMk = vireM.r;\ndiffuseColor.rgb *= mix(vec3(0.0103, 0.0097, 0.0123), vec3(0.144, 0.144, 0.167), vireMk);\nvec3 vireGlow = vEmit * (vireMk + 0.45 * vireM.g * (1.0 - vireMk));\n/* #982: lit = the LED light scatters through the whole rubber cap, brighter toward the top, and the unlit print reads as grey ink */ float vireLv = max(max(vEmit.r, vEmit.g), vEmit.b);\nvireGlow += vEmit * 0.04 * (0.4 + 0.6 * smoothstep(0.0, 0.004, vKY));\ndiffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 1.6, vireMk * (1.0 - smoothstep(0.0, 0.2, vireLv)));')
       .replace('#include <emissivemap_fragment>', '')
       // #139: the LED light is added AFTER tone mapping, so a lit legend keeps its full saturated colour (no fake glow card)
       .replace('#include <tonemapping_fragment>', '#include <tonemapping_fragment>\ngl_FragColor.rgb += vireGlow;');
   };
-  mat.customProgramCacheKey = () => 'vire-mixbtn';
+  mat.customProgramCacheKey = () => 'vire-mixbtn-982';
   const geo = MIXP.button.clone();
   const aCell = new THREE.InstancedBufferAttribute(new Float32Array(n * 2), 2), aEmit = new THREE.InstancedBufferAttribute(new Float32Array(n * 3), 3);
   aEmit.setUsage(THREE.DynamicDrawUsage); geo.setAttribute('aCell', aCell); geo.setAttribute('aEmit', aEmit);
@@ -522,13 +608,32 @@ export function makeDeck(name) {
 }
 
 // ---------- mixer ----------
+/* #992 (owner): live look controls for the mixer (DJ TOOLS > MIXER FEEL): meter glass reflection / gloss, knob + fader AO */
+export const MIXLOOK = { uRefl: { value: 2.0 }, uAoS: { value: 0.55 }, uAoW: { value: 0.0005 }, glass: [] };
+export function setMixLook(k, v) {
+  if (k === 'refl') MIXLOOK.uRefl.value = v;
+  else if (k === 'gloss') for (const m of MIXLOOK.glass) m.roughness = 0.4 * (1 - v);
+  else if (k === 'ao') MIXLOOK.uAoS.value = v;
+  else if (k === 'aow') MIXLOOK.uAoW.value = v;
+}
 export const MIX = { W: 0.26, D: 0.353, H: 0.1 };
 export function makeMixer() {
   const g = new THREE.Group(); const u = {}; g.userData = u;
   const body = rounded(MIX.W, MIX.H - 0.01, MIX.D, 0.01, MAT.black); body.position.y = 0.01; body.castShadow = true; g.add(body);
   const FW = MIX.W - 0.012, FD = MIX.D - 0.012;
-  const layout = { W: FW, D: FD, ticks: [], slots: [], texts: [], faderScales: [] };
-  const face = box(FW, 0.002, FD, MAT.mixerPanel); face.position.y = MIX.H + 0.004; g.add(face);
+  const layout = { W: FW, D: FD, ticks: [], slots: [], texts: [], faderScales: [], pads: [], zone: { x0: -0.034, x1: 0.034, z0: -0.160, z1: 0.140, r: 0.006 } };   // #979 black centre panel + button pads for the baked shadows
+  /* #976 face plate with rounded corners and a 0.6 mm edge bevel instead of a razor-edged box; same footprint, thickness and planar UVs as the box's top */
+  const face = new THREE.Mesh((() => {
+    const bs = 0.0006, bt = 0.0003, r = 0.005, w = FW - 2 * bs, d = FD - 2 * bs, x = -w / 2, z = -d / 2;
+    const sh = new THREE.Shape(); sh.moveTo(x + r, z); sh.lineTo(x + w - r, z); sh.quadraticCurveTo(x + w, z, x + w, z + r);
+    sh.lineTo(x + w, z + d - r); sh.quadraticCurveTo(x + w, z + d, x + w - r, z + d); sh.lineTo(x + r, z + d); sh.quadraticCurveTo(x, z + d, x, z + d - r);
+    sh.lineTo(x, z + r); sh.quadraticCurveTo(x, z, x + r, z);
+    const fg = new THREE.ExtrudeGeometry(sh, { depth: 0.002 - 2 * bt, bevelEnabled: true, bevelThickness: bt, bevelSize: bs, bevelSegments: 2, curveSegments: 4 });
+    fg.rotateX(Math.PI / 2); fg.translate(0, MIX.H + 0.0047, 0);
+    const p = fg.attributes.position, uv = fg.attributes.uv;
+    for (let i = 0; i < p.count; i++) uv.setXY(i, (p.getX(i) + FW / 2) / FW, 1 - (p.getZ(i) + FD / 2) / FD);
+    fg.computeVertexNormals(); return fg;
+  })(), MAT.mixerPanel); g.add(face);
   const top = MIX.H + 0.005; u.top = top;
   u.controls = {};
   // Knobs (#84): each knob is an empty proxy that updateMixVisual turns; all 15 are drawn by three instanced
@@ -547,6 +652,7 @@ export function makeMixer() {
   const addButton = (id, w, d, color, text, x, z) => {
     const b = new THREE.Group(); b.position.set(x, top, z); g.add(b);
     b.userData.control = { mixer: true, id }; u.controls[id] = b;
+    layout.pads.push({ x, z, w, d });   // #979
     if (MIXP) { btns.push({ id, w, d, color, text, x, z, g: b }); return b; }
     const rb = makeRubberButton(w, d, color, text); b.add(rb);
     rb.userData.mesh.userData.control = { mixer: true, id };
@@ -663,46 +769,79 @@ export function makeMixer() {
   addKnob('mic.gain', -0.019, -0.038, 0xffffff, 0.0075);
   addKnob('mic.pitch', 0.019, -0.038, 0xff6a5a, 0.0075);
   label('LEVEL · DUCK', -0.019, -0.0235, 0.0022); label('PITCH', 0.019, -0.0235, 0.0024);
-  // meters: 10 LEDs per channel
-  // All 20 drawn as instances (#84; #139 glow cards removed): 1 draw call instead of 40. Each entry keeps the
-  // old interface: meters[c][i].userData.set(v).
+  // meters (#980, #981): one glossy-black glass window (#983: no bezel, its own polished edge), with both columns of LEDs
+  // drawn in its shader. #981 (owner, DJM-250 photo as the reference for the glass): 7 thin, long LED bars per
+  // column (4 green, 2 amber, 1 red), dB marks between the columns, a broad glossy reflection band across the glass.
+  // Unlit bars stay faintly visible; a lit bar gets a hot core and a glow that bleeds into the glass.
+  // Interface kept: meters[c][i].userData.set(v); each entry also carries userData.db (its threshold, read by main.js).
   u.meters = [[], []];
   {
-    // #139: no glow cards. The caps are not tone-mapped (full saturated LED colour) and carry a hot-spot map
-    // (bright centre, dimmer rim) so each reads as a lit lens; unlit caps keep a dark tint of their colour.
-    const hs = document.createElement('canvas'); hs.width = hs.height = 64;
-    { const h = hs.getContext('2d'), gr = h.createRadialGradient(32, 32, 0, 32, 32, 32);
-      gr.addColorStop(0, '#fff'); gr.addColorStop(0.4, '#d9d9d9'); gr.addColorStop(1, '#5e5e5e'); h.fillStyle = gr; h.fillRect(0, 0, 64, 64); }
-    const hsT = new THREE.CanvasTexture(hs); hsT.colorSpace = THREE.NoColorSpace;   // read as a plain 0..1 intensity
-    const capMat = new THREE.MeshBasicMaterial({ color: 0xffffff, map: hsT, toneMapped: false });
-    // #140 (owner: centre spot +50 %): the hot spot scales the LED colour by 1.5 at the centre (rim unchanged) and,
-    // when lit, adds a small white-hot core, like the die of a real LED seen through its lens
-    capMat.onBeforeCompile = sh => {
-      sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', 'float vireHs = texture2D(map, vMapUv).r;')
-        .replace('#include <color_fragment>', `#include <color_fragment>
-float vireLit = max(max(diffuseColor.r, diffuseColor.g), diffuseColor.b);
-diffuseColor.rgb = diffuseColor.rgb * vireHs * 1.5 + vec3(0.45) * smoothstep(0.75, 1.0, vireHs) * smoothstep(0.3, 1.0, vireLit);`);
-    };
-    capMat.customProgramCacheKey = () => 'vire-meter-led';
-    const n = 20, caps = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.0022, 0.0022, 0.002, 10), capMat, n);
-    caps.raycast = () => {};
-    const M4 = new THREE.Matrix4(), dark = new THREE.Color(0x0a0a0a), tmp = new THREE.Color();
-    let idx = 0;
-    for (let c = 0; c < 2; c++) for (let i = 0; i < 10; i++, idx++) {
-      const col = new THREE.Color(i >= 9 ? 0xff3030 : i >= 7 ? 0xffb020 : 0x30ff60), k = idx;
-      const x = c ? 0.012 : -0.012, z = 0.098 - i * 0.0106;
-      caps.setMatrixAt(k, M4.makeTranslation(x, top + 0.001, z));
-      const set = v => { caps.setColorAt(k, tmp.copy(col).multiplyScalar(0.05 + Math.min(1, v) * 1.0).add(dark)); caps.instanceColor.needsUpdate = true; };
-      set(0); u.meters[c].push({ userData: { set } });
+    const N = 7, W = 0.032, D = 0.108, ZC = 0.050, LW = 0.0024, LH = 0.0078, LX = 0.0085, Z0 = 0.090, DZ = 0.0128;
+    const DB = [-24, -18, -12, -6, -3, -1, 0], TXT = ['-24', '-18', '-12', '-6', '-3', '-1', 'CLIP'];
+    const lz = i => Z0 - i * DZ;
+    const cw = 256, ch = Math.round(cw * D / W), cv = document.createElement('canvas'); cv.width = cw; cv.height = ch;
+    { const h = cv.getContext('2d'), px = x => (x / W + 0.5) * cw, py = z => ((z - ZC) / D + 0.5) * ch;
+      h.fillStyle = '#000'; h.fillRect(0, 0, cw, ch);
+      h.fillStyle = '#d4d7dd'; h.textAlign = 'center'; h.textBaseline = 'middle';
+      for (let i = 0; i < N; i++) { h.font = (i === N - 1 ? '700 13px' : '600 16px') + ' system-ui, sans-serif'; h.fillText(TXT[i], px(0), py(lz(i))); }
+      h.font = '700 19px system-ui, sans-serif'; h.fillText('A', px(-LX), py(ZC - D / 2 + 0.0062)); h.fillText('B', px(LX), py(ZC - D / 2 + 0.0062));
+      h.font = '600 14px system-ui, sans-serif'; h.fillText('dB', px(-LX), py(0.0985)); h.fillText('dB', px(LX), py(0.0985));
+      h.font = '600 19px system-ui, sans-serif'; h.fillText('LEVEL', px(0), py(0.1025));
     }
-    caps.computeBoundingSphere(); g.add(caps);
+    const legT = new THREE.CanvasTexture(cv); legT.colorSpace = THREE.NoColorSpace; legT.anisotropy = 8;
+    const L = new Float32Array(2 * N), cols = [], pos = [];
+    for (let c = 0; c < 2; c++) for (let i = 0; i < N; i++) {
+      pos.push(new THREE.Vector2(c ? LX : -LX, lz(i)));
+      cols.push(new THREE.Vector3(...(i >= 6 ? [1, 0.1, 0.06] : i >= 4 ? [1, 0.6, 0.05] : [0.35, 1, 0.12])));
+    }
+    /* #992 (owner: no reflection seen on the glass): a real glass material. MeshStandard, black, glossy, so it reflects the
+       scene's environment (dome / studio) and the lights with proper fresnel; the LEDs, legends and edge are drawn as emission.
+       GLASS REFLECT scales its specular (MIXLOOK.uRefl), GLASS GLOSS sets its roughness. */
+    const mu = { uL: { value: L }, uP: { value: pos }, uC: { value: cols }, uLeg: { value: legT },
+      uWD: { value: new THREE.Vector4(W, D, ZC, 0) }, uSz: { value: new THREE.Vector2(LW * 0.5, LH * 0.5) }, uRefl: MIXLOOK.uRefl };
+    const mat = new THREE.MeshStandardMaterial({ color: 0x020202, roughness: 0.06, metalness: 0, transparent: true, toneMapped: false });
+    MIXLOOK.glass.push(mat);
+    mat.onBeforeCompile = sh => { Object.assign(sh.uniforms, mu);
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vP;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvP = position.xz;');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+uniform float uL[14]; uniform vec2 uP[14]; uniform vec3 uC[14]; uniform sampler2D uLeg; uniform vec4 uWD; uniform vec2 uSz; uniform float uRefl;
+varying vec2 vP; float vireEdge;
+float sdBox(vec2 p, vec2 b, float r){ vec2 q = abs(p) - b + r; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r; }`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+{ vec3 col = vec3(0.0); vec3 glow = vec3(0.0);
+  for (int k = 0; k < 14; k++) {
+    float d = sdBox(vP - uP[k], uSz, 0.0005);
+    float lv = clamp(uL[k], 0.0, 1.5);
+    float lens = 1.0 - smoothstep(-0.00012, 0.00012, d);
+    col += lens * uC[k] * (0.03 + 0.02 * smoothstep(-0.0008, 0.0, d));
+    vec2 c = (vP - uP[k]) / uSz;
+    float core = exp(-(c.x * c.x * 1.2 + c.y * c.y * 0.9));
+    col += lens * lv * (uC[k] * (0.85 + 1.0 * core) + vec3(0.5) * core * core * lv);
+    glow += uC[k] * lv * 0.12 * exp(-max(d, 0.0) / 0.0011);
+  }
+  col += glow;
+  vec2 uv = vec2(vP.x / uWD.x + 0.5, 0.5 - (vP.y - uWD.z) / uWD.y);
+  float ink = texture2D(uLeg, uv).r;
+  col = mix(col, vec3(0.70, 0.72, 0.76) + glow * 0.3, ink * 0.9);
+  float ed = sdBox(vP - vec2(0.0, uWD.z), vec2(uWD.x, uWD.y) * 0.5, 0.0035);
+  float aEdge = 1.0 - smoothstep(-fwidth(ed), 0.0, ed);   /* #989 antialiased edge */
+  if (aEdge <= 0.0) discard;
+  vireEdge = mix(0.55, 1.0, smoothstep(-0.0004, -0.0016, ed));   /* #989 the edge stays black */
+  totalEmissiveRadiance = col * vireEdge; diffuseColor.a = aEdge; }`)
+      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+reflectedLight.indirectSpecular *= uRefl * vireEdge; reflectedLight.directSpecular *= uRefl * vireEdge;`); };
+    mat.customProgramCacheKey = () => 'vire-meterglass-992';
+    const geo = new THREE.PlaneGeometry(W, D); geo.rotateX(-Math.PI / 2); geo.translate(0, 0, ZC);
+    const win = new THREE.Mesh(geo, mat); win.position.y = top + 0.0003; win.raycast = () => {}; win.name = 'meterGlass'; g.add(win);
+    // #983 (owner): no metal bezel (672 tris); like the DJM-250 the glass ends in its own polished edge, drawn in the shader
+    for (let k = 0; k < 2 * N; k++) { const c = k < N ? 0 : 1, i = k % N; u.meters[c].push({ userData: { db: DB[i], set: v => { L[k] = v; } } }); }
   }
   // crossfader
   layout.slots.push({ x: 0, z: 0.155, w: 0.072, d: 0.0035 });
   const xslot = box(0.07, 0.004, 0.0033, MAT.black); xslot.position.set(0, top - 0.0021, 0.155); g.add(xslot);
   label('A', -0.046, 0.155, 0.0045, true); label('B', 0.046, 0.155, 0.0045, true);
   label('MASTER', 0, -0.126, 0.003);
-  label('LEVEL', 0, 0.098, 0.0024);   // #334 (owner): between the front pair of meter LEDs (was under them at 0.113)
+  // #980: LEVEL is printed on the meter glass now
   // #334 (owner) 🎧 MIX: headphone balance between cue and master, above the crossfader (private, never on the master)
   addKnob('hpmix', 0, 0.123, 0xffd040, 0.0072);   // owner: a little higher (was 0.1335)
   label('🎧 MIX', -0.0158, 0.1165, 0.0025, true, undefined, 'right');   // beside the knob: behind it the knob hides it, in front the crossfader cap does
@@ -713,9 +852,27 @@ diffuseColor.rgb = diffuseColor.rgb * vireHs * 1.5 + vec3(0.45) * smoothstep(0.7
 
   // brushed aluminium face with printed legends and cut fader slots
   const tex = mixerFaceTextures(layout);
-  face.material = new THREE.MeshPhysicalMaterial({ color: 0xf6f8fc, map: tex.map, bumpMap: tex.bumpMap, bumpScale: 2.2, metalness: 0.85, roughness: 0.38, anisotropy: 0.7, clearcoat: 0.05 });
-  face.material.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', 'diffuseColor.rgb *= texture2D(map, vMapUv).r;'); };   // #134: R8 greyscale map
-  face.material.customProgramCacheKey = () => 'vire-mixface';
+  face.material = new THREE.MeshPhysicalMaterial({ color: 0xf6f8fc, map: tex.map, bumpMap: tex.bumpMap, bumpScale: 2.2, metalness: 0.85, roughness: 0.38, anisotropy: 0.7, clearcoat: 0.05, clearcoatRoughness: 0.35 });   /* #993 (owner): a mirror-smooth coat put a sharp sun dot on the face; now a soft sheen */
+  /* #991 (owner): a 0.5 mm ambient-occlusion rim round every knob and fader cap, worked out in the face shader (caps move, so it can't be baked) */
+  const AOK = Array.from({ length: 24 }, () => new THREE.Vector3(0, 0, 0)), AOC = Array.from({ length: 4 }, () => new THREE.Vector4(0, 0, 0, 0));
+  const aoU = { uAoK: { value: AOK }, uAoKN: { value: 0 }, uAoC: { value: AOC }, uAoCN: { value: 0 }, uAoS: MIXLOOK.uAoS, uAoW: MIXLOOK.uAoW };   /* #992 strength / width live */
+  const aoCaps = () => [['A.fader', 0.0196, 0.011], ['B.fader', 0.0196, 0.011], ['xfader', 0.011, 0.018]].map(([id, w, d]) => [u.controls[id], w, d]).filter(c => c[0]);
+  face.onBeforeRender = () => {
+    let n = 0; for (const k of knobs) { if (n >= 24) break; AOK[n++].set(k.position.x, k.position.z, k.userData.knob.r * 1.181); }   /* knob skirt = 1.181 r (MixKnob geometry) */ aoU.uAoKN.value = n;
+    n = 0; for (const [c, w, d] of aoCaps()) AOC[n++].set(c.position.x, c.position.z, w / 2, d / 2); aoU.uAoCN.value = n;
+  };
+  face.material.onBeforeCompile = sh => { Object.assign(sh.uniforms, aoU);
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vireFp;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvireFp = position.xz;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vireFp; uniform vec3 uAoK[24]; uniform int uAoKN; uniform vec4 uAoC[4]; uniform int uAoCN; uniform float uAoS; uniform float uAoW;')
+    .replace('#include <map_fragment>', 'float vireFm = texture2D(map, vMapUv).r; diffuseColor.rgb *= vireFm;')   // #134: R8 greyscale map
+    .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n{ float ink = 1.0 - smoothstep(0.02, 0.1, vireFm); metalnessFactor = mix(metalnessFactor, 0.3, ink); roughnessFactor = mix(roughnessFactor, 0.5, ink); }')   // #979 black panel and print = satin paint, not metal
+    .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+{ float dm = 1.0;
+  for (int i = 0; i < 24; i++) { if (i >= uAoKN) break; dm = min(dm, length(vireFp - uAoK[i].xy) - uAoK[i].z); }
+  for (int i = 0; i < 4; i++) { if (i >= uAoCN) break; vec2 q = abs(vireFp - uAoC[i].xy) - uAoC[i].zw; dm = min(dm, length(max(q, 0.0)) + min(max(q.x, q.y), 0.0)); }
+  float ao = mix(1.0 - uAoS, 1.0, smoothstep(0.0, max(uAoW, 0.00005), dm));
+  reflectedLight.indirectDiffuse *= ao; reflectedLight.indirectSpecular *= ao; reflectedLight.directDiffuse *= mix(1.0, ao, 0.6); reflectedLight.directSpecular *= mix(1.0, ao, 0.6); }`); };
+  face.material.customProgramCacheKey = () => 'vire-mixface-992';
 
   // screen on a stand behind the mixer, tilted toward the DJ
   // tilted back 25 deg (owner, #115: 35 was too far; #89 had raised it from 20)
@@ -1120,7 +1277,7 @@ export function makeCrate() {
 
   // sleeves: instanced, standing on edge, faces toward +z (the DJ)
   const sg = new THREE.BoxGeometry(0.315, 0.315, 0.0014);   // thin card jackets (owner, #70), not frames
-  const sleeves = new THREE.InstancedMesh(sg, MAT.sleeve, CRATE.slots);
+  const sleeves = new THREE.InstancedMesh(sg, crateAO(sleevePaper(MAT.sleeve.clone(), 0.37, { rough: 0.8 }), 0.1575), CRATE.slots);   // #984 contact shadow in the crate
   sleeves.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   sleeves.castShadow = true; sleeves.userData.crateSleeves = true;
   g.add(sleeves); u.sleeves = sleeves;

@@ -93,7 +93,41 @@ export async function loadDeckTemplate(url) {
     if (m.name === 'metal_mat1') { m.metalness = 0.9; m.roughness = 0.4; }
     applyGSAA(o.material);
   });
+  /* #988 tonearm realism: the arm tube, gimbal and finger lift are polished silver like a real S-arm (the brushed
+     satin grain read as blotches along the bent tube), and the one-piece cartridge is glossy moulded plastic with a
+     clear coat instead of flat matte. Template materials, so both decks share them (instancing intact). */
+  {
+    const under = (o, names) => { for (let a = o; a; a = a.parent) if (names.includes(a.name)) return true; return false; };
+    let armMetal = null, cart = null;
+    root.traverse(o => {
+      if (!o.isMesh) return;
+      if (under(o, ['arm_msh', 'turner_msh']) && o.material === template_satin) {
+        if (!armMetal) armMetal = applyGSAA(new THREE.MeshPhysicalMaterial({ name: 'arm_polished', color: 0xdadde2, metalness: 1, roughness: 0.15, envMapIntensity: 0.9 }));
+        o.material = armMetal;
+      }
+      if (o.material && o.material.name === 'needle_mat') {
+        if (!cart) { const m0 = o.material; cart = applyGSAA(new THREE.MeshPhysicalMaterial({ name: 'needle_mat', color: m0.color.clone().multiplyScalar(0.82), map: m0.map || null, roughness: 0.34, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.1, envMapIntensity: 0.8 })); }
+        o.material = cart;
+      }
+    });
+  }
   await applyBakedAO(root);
+  /* #985 (owner: smear at both ends of the pitch fader): the #978 bevel left the top plate's flat triangles with normals
+     smoothed toward the slot recess corners, so long bright streaks ran off the slot. Flat faces get their own normal. */
+  {
+    const tp = root.getObjectByName('polySurface6_body_top_mat_0');
+    if (tp) {   /* #989: after applyBakedAO (the template's geometry is still indexed before it, so #985 never ran) */
+      if (tp.geometry.index) tp.geometry = tp.geometry.toNonIndexed();
+      const P = tp.geometry.attributes.position, N = tp.geometry.attributes.normal;
+      const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+      for (let f = 0; f < P.count / 3; f++) {
+        a.fromBufferAttribute(P, 3 * f); b.fromBufferAttribute(P, 3 * f + 1); c.fromBufferAttribute(P, 3 * f + 2);
+        b.sub(a); c.sub(a); b.cross(c).normalize();
+        if (Math.abs(b.z) > 0.995) { const sg = Math.sign(N.getZ(3 * f) + N.getZ(3 * f + 1) + N.getZ(3 * f + 2)) || 1; if (Math.sign(b.z) !== sg) b.negate(); for (let k = 0; k < 3; k++) N.setXYZ(3 * f + k, b.x, b.y, b.z); }
+      }
+      N.needsUpdate = true;
+    }
+  }
   // Slipmat (CLAUDE.md #65): planar UVs across the mat's own disc so a square slipmat image maps straight on
   {
     const sm = root.getObjectByName('table_sm_turn_plade_mat_0');
@@ -123,6 +157,32 @@ export async function loadDeckTemplate(url) {
     parent.add(mk(baseIdx, 'lampBase')); parent.add(mk(tubeIdx, 'lampTube'));
     parent.remove(lamp);
     root.updateMatrixWorld(true);
+  }
+  // #974 the spindle (table_sm_metal_mat_0, 13 mm of 7 mm rod) rebuilt as a lathe with a chamfer and a slight dome, in polished
+  // chrome of its own (it shared the satin steel and read as blue plastic). Raw mesh coords are z-up round (PLATTER.x, -PLATTER.z).
+  {
+    const sp = root.getObjectByName('table_sm_metal_mat_0');
+    if (sp && !sp.userData.lathe) {
+      const r = 0.509, z0 = 16.93, z1 = 18.20;   /* about 9 mm above the platter, ~5.5 mm above a record (owner: half the old height) */
+      const prof = [[0, z0], [r, z0], [r, z1 - 0.2], [r - 0.03, z1 - 0.12], [r - 0.12, z1 - 0.05], [r * 0.55, z1 - 0.01], [0, z1]].map(([x, y]) => new THREE.Vector2(x, y));
+      const gg = new THREE.LatheGeometry(prof, 28); gg.rotateX(Math.PI / 2); gg.translate(PLATTER.x, -PLATTER.z, 0); gg.computeVertexNormals();
+      sp.geometry = gg; sp.userData.lathe = true;
+      /* #975 turned-steel look: fine horizontal lathe rings on the side only (lathe v 0.17..0.5), so the side's reflection breaks into thin bands instead of one flat pale band */
+      const tc = document.createElement('canvas'); tc.width = 4; tc.height = 256; const tx = tc.getContext('2d');
+      const rc = document.createElement('canvas'); rc.width = 4; rc.height = 256; const rx = rc.getContext('2d');
+      for (let y = 0; y < 256; y++) {
+        const v = 1 - (y + 0.5) / 256, side = v > 0.17 && v < 0.5;
+        const k = side ? 0.5 + 0.5 * Math.sin(y * 1.9) * Math.sin(y * 0.37 + 1.3) : 0;
+        const c = side ? Math.round(178 + 30 * k + (Math.random() - 0.5) * 10) : 228;
+        tx.fillStyle = 'rgb(' + c + ',' + c + ',' + (c + 4) + ')'; tx.fillRect(0, y, 4, 1);
+        const g = side ? Math.round(255 * (0.1 + 0.16 * (1 - k))) : 26;
+        rx.fillStyle = 'rgb(0,' + g + ',0)'; rx.fillRect(0, y, 4, 1);
+      }
+      const ct = new THREE.CanvasTexture(tc); ct.colorSpace = THREE.SRGBColorSpace; ct.anisotropy = 4;
+      const rt = new THREE.CanvasTexture(rc); rt.anisotropy = 4;
+      sp.material = new THREE.MeshStandardMaterial({ name: 'spindle_chrome', color: 0xffffff, map: ct, roughnessMap: rt, metalness: 1, roughness: 1 });
+      applyGSAA(sp.material);
+    }
   }
   roundPowerKnob(root);
   ensureUV1(root);
@@ -363,13 +423,17 @@ export function makeGlbDeck(name) {
   const platterParts = ['table_sm'].map(n => byName(model, n));
   const platterSurfaceY = 16.93 * S + OFF.y;
   u.platter = pivotGroup(g, new THREE.Vector3(DECK.spindle.x, platterSurfaceY, DECK.spindle.z), platterParts);
-  u.platterSurface = platterSurfaceY + 0.0015; // record floats 1.5 mm up so it never z-fights the mat in the headset
+  u.platterSurface = platterSurfaceY + 0.00012; // #977 record flush on the slipmat (mat top = platter + 0.03 mm; was +1.5 mm, a visible gap)
   u.slipmat = []; u.platter.traverse(o => { if (o.isMesh && o.material === MAT.felt) { u.slipmat.push(o); padCull(o); } });   // #440
   // owner's slipmats: left deck (A) and right deck (B)
   {
     const tex = new THREE.TextureLoader().load(new URL(`../models/slipmat_${name === 'A' ? 'left' : 'right'}.jpg`, import.meta.url).href);
     tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
     const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, map: tex, roughness: 0.95, metalness: 0 });
+    mat.onBeforeCompile = sh => {   /* #974 soft contact shadow round the spindle on a bare slipmat (the mat UVs are centred on it) */
+      sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\n{ float sr = length(vMapUv - 0.5) * 2.0; diffuseColor.rgb *= mix(0.42, 1.0, smoothstep(0.022, 0.075, sr)); }');
+    };
+    mat.customProgramCacheKey = () => 'vire-slipmat-974';
     for (const o of u.slipmat) o.material = mat;
   }
   u.platter.traverse(o => { if (o.isMesh) o.userData.platterOf = name; });
@@ -570,13 +634,44 @@ export function makeGlbDeck(name) {
   u.restYaw = restYaw;
   const horiz = Math.hypot(needleL.x - pivotL.x, needleL.z - pivotL.z);
   u.stylusLocal = new THREE.Vector3(0, needleL.y - pivotL.y, horiz);          // in pitch-group space at yaw
-  const recordTop = u.platterSurface + 0.0019 + 0.001;   // +1 mm: the stylus read as buried in the vinyl (owner, #59)
+  const recordTop = u.platterSurface + 0.0019 + 0.0004;   // #977 measured: +1 mm (#59) left the stylus tip 0.65 mm above the vinyl; +0.4 mm puts it on the record
   u.armDown = Math.asin((needleL.y - recordTop) / horiz);                      // tilt that puts the stylus on the vinyl
   u.armLift = 0.07;
   u.armLength = horiz;
   // everything still under the model holder never moves: one mesh per material (#84). Platter, arm, buttons,
   // pitch cap, power dial, lamp and LEDs were moved into their own groups above and stay separate.
+  pitch.add(counterweightScale());   // #988 printed tracking-force scale on the counterweight's front ring
   mergeStatic(pitch);   // #154: the arm's own parts sharing a material (arm + turner metal, arm + turner black) move together: one mesh each
   mergeStatic(g, a => a.parent === g && a !== holder);
   return g;
+}
+
+/* #988 the counterweight's front ring printed with a tracking-force scale (0 to 3.5, ticks every 0.1, numbers
+   every 1), as on a real direct-drive arm. One open band 4 mm wide just over the black front ring of the model's
+   counterweight; its axis and centre were measured from the arm's vertices in pitch-group space (the weight's axis
+   leans 6.3 deg off the arm's z). Shared geometry / material, one small canvas. */
+let _cwScale = null;
+function counterweightScale() {
+  if (!_cwScale) {
+    const W = 1024, H = 64, c = document.createElement('canvas'); c.width = W; c.height = H;
+    const g = c.getContext('2d'); g.fillStyle = '#121212'; g.fillRect(0, 0, W, H);
+    g.fillStyle = '#e9e9e6'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = '600 26px sans-serif';
+    const span = W * 0.62, x0 = W * 0.19;   // the scale covers part of the ring, like the real one
+    for (let i = 0; i <= 35; i++) {
+      const x = x0 + span * i / 35, major = i % 10 === 0, half = i % 5 === 0;
+      g.fillRect(x - (major ? 1.6 : 1), 0, major ? 3.2 : 2, major ? 22 : half ? 16 : 10);
+      if (major) g.fillText(String(i / 10), x, 44);
+    }
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; t.center.set(0.5, 0.5); t.rotation = Math.PI;   // reads upright from the DJ's side
+    const mat = new THREE.MeshStandardMaterial({ map: t, roughness: 0.55, metalness: 0.1 });
+    const geo = new THREE.CylinderGeometry(0.01545, 0.01545, 0.004, 48, 1, true);
+    _cwScale = { geo, mat };
+  }
+  const m = new THREE.Mesh(_cwScale.geo, _cwScale.mat);
+  const ax = new THREE.Vector3(0.111, 0, 1).normalize();
+  m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), ax);
+  m.rotateY(6 * Math.PI / 180);   // the printed scale faces up
+  m.position.set(-0.00463, 0, -0.04205);
+  m.name = 'counterweight_scale';
+  return m;
 }

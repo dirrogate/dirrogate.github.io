@@ -7,7 +7,8 @@ import { GLTFLoader } from '../vendor/three/loaders/GLTFLoader.js';
 import { glyph } from './tools.js';
 
 const KEY = 'vire.gopro';
-export const ZOOMS = { wide: { label: 'WIDE', fov: 62 }, normal: { label: 'NORMAL', fov: 46 }, tight: { label: 'TIGHT', fov: 30 } };   // vertical fov at 16:9
+/* #990 NORMAL = the real GoPro look: rendered at 64 deg (vertical, rectilinear) and bent into a fisheye in the camera pass (cinematics / stream lensUv): the middle frames like the old 46 deg, the edges bow out. WIDE and TIGHT stay rectilinear. */
+export const ZOOMS = { wide: { label: 'WIDE', fov: 62 }, normal: { label: 'NORMAL', fov: 64, warp: true }, tight: { label: 'TIGHT', fov: 30 } };   // vertical fov at 16:9
 const B = { w: 0.064, h: 0.046, d: 0.034 };   // body, metres (GoPro-sized)
 
 let _glbPromise = null;
@@ -241,10 +242,9 @@ export class GoPro {
   }
   // #973 a controller GRIP holds it by the handle, in the fist: handle centre on the grip origin, handle along the
   // fist's axis (grip -Z leaning 31 deg toward +Y, camera on top on the thumb side), lens facing away from you
-  gripOff() {
-    const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -59 * Math.PI / 180);   // the fist's axis leans 31 deg toward grip +Y (ctlhands POSE.handle)
-    const t = new THREE.Vector3(0, -0.05871, 0.0022).applyQuaternion(q).negate();
-    return new THREE.Matrix4().compose(t, q, new THREE.Vector3(1, 1, 1));
+  gripOff() {   // #986 the owner's placement from blender/gopro_grip/gopro_grip.blend: handle seated in the controller fist
+    const q = new THREE.Quaternion(-0.606204, -0.001401, 0.003523, 0.7953).normalize();
+    return new THREE.Matrix4().compose(new THREE.Vector3(0.032127, 0.041192, -0.066388), q, new THREE.Vector3(1, 1, 1));
   }
   grab() { this.held = true; }
   hold(world) {

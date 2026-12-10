@@ -64,7 +64,7 @@ import { FACTORY_TAPES } from './acid-tapes.js';   // #619 DIRROACID micro-casse
 import { setRecordTexSize, setGrooveK } from './textures.js';
 import {
   initMaterials, MAT, tabletBodyMat, TABLET_T, makeDeck, makeButton, makeMixer, makeCrate, makeMilkCrate, loadMilkCrate, loadMilkCrateBaked, upgradeMilkCrate, loadRecordCrateBaked, upgradeRecordCrate, loadMixerParts, initKTX2, loadBaked, MILK_CREDIT, Record3D, armYawForRadius,
-  DECK, MIX, CRATE, MILK, W33, ARM, LID, padCull,
+  DECK, MIX, CRATE, MILK, W33, ARM, LID, padCull, crateAO, sleevePaper, setPaperSeed, setMixLook,
 } from './models.js';
 
 const $ = s => document.querySelector(s);
@@ -95,6 +95,7 @@ function setTtWorkflow(mode) {
 }
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 let mprops = null;   // #478 MOVIE PROPS: puddles, rain, fog, GLBs, neon signs, graffiti
+let lensWarpNow = 0;   /* #990 */
 let cine = null, cineLastTex = null, djcamLastT = 0;   // #900 djcamLastT: when the DJ CAM last rendered (GoPro screens)   // CyberCinematics: Black Pro-Mist, Macro DoF, Dust Motes, Anjuna Pano Evolve
 let fx = null;   // #379 FLOAT / WATER (made next to the XR setup, once everything it looks at exists)
 const DECK_NAMES = ['A', 'B'];
@@ -2341,7 +2342,7 @@ streamer = CAMERA_ROLE ? null : new Streamer({
   smsList: () => (dirro && dirro.sms) || [],   // #507 HoloSMS for DirroVJ's scroller desk
   engine, renderer, djcam, scene, camera, inAR: () => !!arMode, realDepth: () => realDepth,   // #942 inAR: HEADSET CAM uses virtual VR eye in FULL VR, physical cam only in Passthrough   // #745 HEADSET CAM soft occlusion   // #333 scene / camera for the MR headset picture
   // #336 SHOW / VIDEOWALL
-  avLayer: AV_LAYER, showCam: () => djcam && djcam.cam, scroller: () => (ledMode === 'meta' && vd.mp.fs ? null : scroller), chat: () => chat,   /* #761 the flat scroller hides while the floor scroller runs */   // #340
+  avLayer: AV_LAYER, showCam: () => djcam && djcam.cam, lensWarp: () => lensWarpNow, scroller: () => (ledMode === 'meta' && vd.mp.fs ? null : scroller), chat: () => chat,   /* #761 the flat scroller hides while the floor scroller runs */   // #340
   showState: () => vjShowState(),   // #523 SHOWTIME! state for DirroVJ's desk
   cxQueue: () => cxQ,   // #524 STAR IN IT messages for DirroVJ
   showPrep: () => {   // #372 the SHOWTIME! 3D layer: each prop is in or out by its own toggle; no XR hands, nothing behind
@@ -3533,14 +3534,15 @@ const crateDisc = (() => {
 // Album jackets on the sleeves nearest the selection only (the rest are plain): ~10 small textures,
 // covers read from each track's ID3 tag in the background (CLAUDE.md #41).
 const COVER_N = 10;
+// #985 (owner): no painted wear on the jacket pictures (it looked fake); the paper look is the shader's (models.js
+// sleevePaper). Only the old thin dark rim stays, so the edge doesn't shimmer.
 function softenSleeveEdge(g, S) {
-  const b = Math.max(2, Math.round(S * 0.004));
-  g.save(); g.strokeStyle = 'rgba(18,16,14,0.42)'; g.lineWidth = b * 2; g.strokeRect(0, 0, S, S); g.restore();
+  /* #986 (owner): no painted rim; the art runs edge to edge, the shader frays the last 0.5 mm */
 }
 const coverPool = Array.from({ length: COVER_N }, () => {
   const c = document.createElement('canvas'); c.width = c.height = 256;
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter;
-  const m = new THREE.Mesh(new THREE.PlaneGeometry(0.312, 0.312), applyGSAA(new THREE.MeshStandardMaterial({ map: t, roughness: 0.78 })));
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(0.315, 0.315), crateAO(sleevePaper(applyGSAA(new THREE.MeshStandardMaterial({ map: t, roughness: 0.78 }))), 0.1575));   // #984, #985 paper
   m.visible = false; m.userData = { canvas: c, tex: t, rec: null, hasArt: false, crateCover: true }; crate.add(m);
   return m;
 });
@@ -3559,7 +3561,7 @@ function drawJacket(mesh, r) {
     g.font = '400 16px system-ui'; g.fillStyle = 'rgba(255,255,255,0.8)'; fitText2(g, r.artist || '', 16, 58, 224);
     if (r.bpm) { g.font = '700 15px system-ui'; g.textAlign = 'right'; g.fillText(`${r.bpm.toFixed(r.bpm % 1 ? 1 : 0)} BPM`, 240, 240); }
   }
-  softenSleeveEdge(g, 256);
+  softenSleeveEdge(g, 256); setPaperSeed(mesh.material, r.title + '|' + r.artist);
   u.tex.needsUpdate = true;
 }
 // #262 a plain 7" sleeve: kraft paper, the record's label seen through the 89 mm centre hole, the title on top
@@ -3699,10 +3701,10 @@ function sleeveOf(r) { return sleeves.find(x => x.rec === r && !x.gone) || null;
 function canvasTex(size) { const c = document.createElement('canvas'); c.width = c.height = size; const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; return t; }
 function makeSleeve(r) {
   const fT = canvasTex(1024), bT = canvasTex(1024), lT = canvasTex(256);
-  const front = applyGSAA(new THREE.MeshStandardMaterial({ map: fT, roughness: 0.74 })), back = applyGSAA(new THREE.MeshStandardMaterial({ map: bT, roughness: 0.84 }));
+  const front = sleevePaper(applyGSAA(new THREE.MeshStandardMaterial({ map: fT, roughness: 0.74 })), r.title + '|' + r.artist), back = sleevePaper(applyGSAA(new THREE.MeshStandardMaterial({ map: bT, roughness: 0.84 })), r.title + '|back', { rough: 0.86 });   // #985
   // box faces: +x, -x, +y (the opening edge), -y, +z (front cover, toward you in the crate), -z (back)
   const sz = sleeveDims(r), D = dimsOf(r), s7 = D === REC7;   // #257
-  const mesh = new THREE.Mesh(new THREE.BoxGeometry(sz.H, sz.H, 0.003), [sleeveCard, sleeveCard, sleeveCard, sleeveCard, front, back]);
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(sz.H, sz.H, 0.003), [front, front, front, front, front, back]);   /* #986 the print wraps the 3 mm edges, no grey card rim */
   mesh.castShadow = true; mesh.userData.sleeveBody = true;
   const disc = new THREE.Group(), dm = new THREE.Mesh(s7 ? sleeveDiscGeo7 : sleeveDiscGeo, sleeveVinyl); dm.rotation.x = Math.PI / 2; disc.add(dm);
   const lm = new THREE.MeshStandardMaterial({ map: lT, roughness: 0.8 });
@@ -3726,8 +3728,9 @@ function drawSleeveArt(sl) {
       sl.mesh.material = [sleeveCard, sleeveCard, sleeveCard, sleeveCard, sl.mats[0], sl.mats[1]];
     }
   }
-  else { const pm = coverPool.find(m => m.userData.rec === r); if (pm) g.drawImage(pm.userData.canvas, 0, 0, 1024, 1024); else { g.fillStyle = '#333'; g.fillRect(0, 0, 1024, 1024); } }
-  softenSleeveEdge(g, 1024);
+  let fromPool = false;
+  if (!art && r.size !== 7) { const pm = coverPool.find(m => m.userData.rec === r); if (pm) { g.drawImage(pm.userData.canvas, 0, 0, 1024, 1024); fromPool = true; } else { g.fillStyle = '#333'; g.fillRect(0, 0, 1024, 1024); } }
+  if (!fromPool) softenSleeveEdge(g, 1024);   /* the pool picture already has its rim */
   sl.tex[0].needsUpdate = true;
   const b = sl.tex[1].image.getContext('2d');   // back: plain card with title and artist, unless the file has a Back cover (#231)
   b.fillStyle = '#d9d2c3'; b.fillRect(0, 0, 1024, 1024); b.fillStyle = '#2b2b2b'; b.textAlign = 'center';
@@ -3840,7 +3843,7 @@ function sleeveRelease(anchor) {   // let go: stays where it is; over the record
 // over a milk crate and it stands in at the front of the row. The row is kept per crate ('vire.milkSleeves.<key>', by file
 // + title|artist like the playlists) and comes back after a reload.
 const MS = { MAX: 40, PITCH: 0.0062, TILT: -0.10, FLOOR: 0.008 };
-const msGeo = new THREE.BoxGeometry(SLEEVE.H, SLEEVE.H, 0.003), msCoverGeo = new THREE.PlaneGeometry(0.312, 0.312), _msX = new THREE.Vector3(1, 0, 0);
+const msGeo = new THREE.BoxGeometry(SLEEVE.H, SLEEVE.H, 0.003), msCoverGeo = new THREE.PlaneGeometry(0.315, 0.315), _msX = new THREE.Vector3(1, 0, 0);
 function milkSleeveMesh(mc) {
   if (mc.userData.sleeveIM) return mc.userData.sleeveIM;
   const im = new THREE.InstancedMesh(msGeo, sleeveCard, MS.MAX); im.count = 0; im.frustumCulled = false; im.castShadow = true;
@@ -3859,9 +3862,9 @@ function layoutMilkSleeves(mc) {
   list.forEach((r, k) => { const P = milkSlotPose(mc, k, r); if (pend && pend.has(r)) sc.set(0, 0, 0); else sc.set(P.ks, P.ks, 1); m.compose(P.p, P.q, sc); im.setMatrixAt(k, m); });
   im.instanceMatrix.needsUpdate = true;
   let pool = mc.userData.coverPool;
-  if (!pool && list.length) pool = mc.userData.coverPool = Array.from({ length: COVER_N }, () => {
+  if (!pool && list.length) pool = mc.userData.coverPool = Array.from({ length: COVER_N }, (_, i) => {
     const c = document.createElement('canvas'); c.width = c.height = 256; const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter;
-    const cm = new THREE.Mesh(msCoverGeo, applyGSAA(new THREE.MeshStandardMaterial({ map: t, roughness: 0.78 })));
+    const cm = new THREE.Mesh(msCoverGeo, sleevePaper(applyGSAA(new THREE.MeshStandardMaterial({ map: t, roughness: 0.78 })), i));   // #985
     cm.visible = false; cm.userData = { canvas: c, tex: t, rec: null, hasArt: false, move: mc.userData.key }; mc.add(cm); return cm;
   });
   if (!pool) return;
@@ -4748,7 +4751,7 @@ async function placeOnDeck(d, rec3d) {
   scene.remove(rec3d.group);
   const D = rec3d.dims || REC;
   if (D === REC && d.spiderOn) { const s = d.spiderOn; d.spiderOn = null; s.on = null; for (const dd of decks) if (!dd.recess) { spiderToRecess(s, dd); break; } toast('45 adapter back in its recess (a 12" needs the bare spindle)', 2200); }   // #260
-  rec3d.group.position.set(DECK.spindle.x, d.g.userData.platterSurface + D.THICK / 2, DECK.spindle.z);
+  rec3d.group.position.set(DECK.spindle.x, d.g.userData.platterSurface + D.THICK / 2 + warpLift(), DECK.spindle.z);   // #977 warpLift: a warped record rides up so its low side never sinks into the mat
   rec3d.group.quaternion.identity(); rec3d.group.scale.setScalar(1);
   d.g.add(rec3d.group);
   for (const m of d.g.userData.slipmat || []) m.visible = D !== REC; // a 12" covers the mat (hidden: no depth fighting); a 7" leaves it showing
@@ -4889,9 +4892,12 @@ function armDrag(d, yaw, lift = 0) {
   a.manualYaw = clamp(yaw, -1.2, 0.25);
   if (!a.dragDown) {
     const r = armRadius(d, a.manualYaw), was = a.prevR; a.prevR = r;
-    // #323 (owner): the arm carried by its finger lift goes anywhere over the record; it lands where it is let go
-    // (armRelease). The #104 auto-drop at the lead-in is off.
-    if (false && d.loaded && d.record && was > DROP_OUT && r <= DROP_OUT && r >= DROP_IN - 0.004) {
+    // #977 (owner): auto-drop back, without breaking #323: holding the stylus over the outer rim / lead-in
+    // (first groove to 6 mm past the edge) for 0.25 s drops it onto the first groove; sweeping across goes on by.
+    const inZone = d.loaded && d.record && r <= D.EDGE + 0.006 && r >= DROP_IN - 0.002, now = performance.now();
+    if (!inZone) a.leadT0 = 0; else if (!a.leadT0) a.leadT0 = now;
+    if (inZone && now - a.leadT0 > 250) {
+      a.leadT0 = 0;
       a.auto = true; a.manual = false;
       a.yaw = a.targetYaw = armYawForRadius(d.g.userData.pivot, DECK.spindle, D.OUT);
       a.parking = false; a.wantDown = true; a.cueTime = radiusToTime(D.OUT, d.duration, D);
@@ -4927,13 +4933,15 @@ function armRelease(d) {
 // #935/#937 Reel FX: optional warped-vinyl surfing + tonearm gimbal pivot + cantilever shock-absorber lag (session-only, OFF at every start)
 let vinylWarpOn = false, vinylWarpLvl = 4;   // #937 1..10 level (1 = 0.00022 subtle, 4 = 0.00088 gentle, 10 = 0.0022 heavy)
 const vinylWarpAmp = () => vinylWarpOn ? vinylWarpLvl * 0.00022 : 0;
+const warpLift = () => 1.35 * vinylWarpAmp();   /* #977 the warp's lowest dip, so a flush record stays above the slipmat */
+function warpRelift() { for (const d of decks) if (d.record && d.record.group.parent === d.g) d.record.group.position.y = d.g.userData.platterSurface + (d.record.dims || REC).THICK / 2 + warpLift(); }
 function setVinylWarpOn(on) {
   vinylWarpOn = !!on;
-  setVinylWarp(vinylWarpAmp());
+  setVinylWarp(vinylWarpAmp()); warpRelift();
 }
 function setVinylWarpLvl(lvl) {
   vinylWarpLvl = clamp(Math.round(lvl), 1, 10);
-  setVinylWarp(vinylWarpAmp());
+  setVinylWarp(vinylWarpAmp()); warpRelift();
 }
 function updateArm(d, dt) {
   const a = d.arm, u = d.g.userData;
@@ -4999,9 +5007,9 @@ function updateArm(d, dt) {
     const ph = stylusAngle(d), sideB = d.record.sideUp === 'B';
     const ang = sideB ? Math.PI - (ph - d.recAngle) : (ph - d.recAngle);
     const rn = Math.min(1, warpR / recD(d).R);
-    const surfY = (sideB ? -1 : 1) * (Math.sin(ang) + 0.35 * Math.sin(2 * ang + 0.9)) * rn * rn * vinylWarpAmp();
+    const surfY = (sideB ? -1 : 1) * (Math.sin(ang) + 0.35 * Math.sin(2 * ang + 0.9)) * rn * rn * vinylWarpAmp() + warpLift();
     const k = 1 - Math.exp(-Math.min(0.05, dt) * 26);
-    a.warpY = (a.warpY || 0) + (surfY - (a.warpY || 0)) * k;
+    a.surfY = surfY; a.warpY = Math.max(surfY, (a.warpY || 0) + (surfY - (a.warpY || 0)) * k);   /* #977 the vinyl pushes the stylus up at once (never cuts in); it only lags falling */
     pitchAdd = -Math.atan2(a.warpY, ARM.L);
     if (cant) cant.rotation.x = clamp(-Math.atan2(surfY - a.warpY, 0.0065) * 1.4, -0.28, 0.28);
   } else {
@@ -7769,10 +7777,15 @@ const FEEL_DEF = {
 };
 const FEEL = Object.fromEntries(Object.entries(FEEL_DEF).map(([k, r]) => [k, r.v]));
 // #605 MIXER FEEL (DJ TOOLS > MIXER FEEL): knob friction for the controllers / hands (xr.js knob turn); KNOB TWIST is PINCH FIT's kt
-const MIXFEEL_DEF = { kfric: { label: 'KNOB FRICTION', lo: 0, hi: 100, v: 50, unit: '%' } };
+const MIXFEEL_DEF = { kfric: { label: 'KNOB FRICTION', lo: 0, hi: 100, v: 50, unit: '%' },
+  /* #992 (owner): mixer look, live: meter glass reflection and gloss, knob / fader AO strength and width (tenths of a mm) */
+  glass: { label: 'GLASS REFLECT', lo: 0, hi: 400, v: 200, unit: '%' }, gloss: { label: 'GLASS GLOSS', lo: 0, hi: 100, v: 85, unit: '%' },
+  ao: { label: 'KNOB AO', lo: 0, hi: 100, v: 55, unit: '%' }, aow: { label: 'AO WIDTH', lo: 1, hi: 30, v: 5, unit: '' } };
 const MIXFEEL = Object.fromEntries(Object.entries(MIXFEEL_DEF).map(([k, r]) => [k, r.v]));
 try { Object.assign(MIXFEEL, JSON.parse(localStorage.getItem('vire.mixfeel') || '{}')); } catch (e) {}
-function setMixFeel(k, v) { MIXFEEL[k] = v; try { localStorage.setItem('vire.mixfeel', JSON.stringify(MIXFEEL)); } catch (e) {} }
+function setMixFeel(k, v) { MIXFEEL[k] = v; try { localStorage.setItem('vire.mixfeel', JSON.stringify(MIXFEEL)); } catch (e) {} applyMixLook(); }
+function applyMixLook() { setMixLook('refl', MIXFEEL.glass / 100); setMixLook('gloss', MIXFEEL.gloss / 100); setMixLook('ao', MIXFEEL.ao / 100); setMixLook('aow', MIXFEEL.aow / 10000); }   // #992
+applyMixLook();
 try { Object.assign(FEEL, JSON.parse(localStorage.getItem('vire.feel') || '{}')); } catch (e) {}
 // #829 RELEASE TIMING: the delay between the beat the DJ hears and his release reaching the deck. AUTO = the audio
 // output delay the browser reports + ~20 ms of hand pipeline; CALIBRATE (tap the trigger with clicks) measures the lot.
@@ -11175,15 +11188,20 @@ function drawToolsPage() {
     }
     return;
   }
-  if (page === 'mixfeel') {   // #605 MIXER FEEL: knob friction + the knob twist (same value as PINCH FIT's KNOB TWIST)
+  if (page === 'mixfeel') {   // #605 MIXER FEEL: knob friction + knob twist; #992 the mixer's look (glass, AO)
     const y0 = head('MIXER FEEL', 'dj'); let X = null; try { X = xr; } catch (e) {}
-    const r = MIXFEEL_DEF.kfric, v = MIXFEEL.kfric, kt = X && X.handFit && X.handFit.kt != null ? X.handFit.kt : PINCH_FIT_DEF.kt.v, rk = PINCH_FIT_DEF.kt;
-    const fric = (x, y, w, h) => tSlider(g, x, y, w, h, r.label, (v - r.lo) / (r.hi - r.lo), `${v} %`, f => { setMixFeel('kfric', Math.round(r.lo + f * (r.hi - r.lo))); }, false, 170);
-    const twist = (x, y, w, h) => tSlider(g, x, y, w, h, 'KNOB TWIST', (kt - rk.lo) / (rk.hi - rk.lo), `${kt}°`, f => { if (X) X.setHandFit('kt', Math.round(rk.lo + f * (rk.hi - rk.lo))); }, !X, 170);
-    const reset = () => { setMixFeel('kfric', r.v); if (X) X.setHandFit('kt', rk.v); drawMixScreen(); };
-    const txt = 'KNOB FRICTION: how much the knobs resist small movements. From rest your wrist turns a little before a knob lets go, tracking jitter is ignored and the turn is eased. 0 % = as loose as before. KNOB TWIST: wrist turn for a knob from 0 to full (more = finer). No haptics on knobs, only a small click when PAN comes back to the centre.';
-    if (P) { fric(L, y0, R - L, 46); twist(L, y0 + 52, R - L, 46); btn(L, y0 + 108, R - L, 40, 'RESET', false, reset); note(txt, y0 + 168); }
-    else { fric(L, y0, R - L, 34); twist(L, y0 + 40, R - L, 34); btn(L, y0 + 82, 170, 32, 'RESET', false, reset, false, 14); note(txt, y0 + 136); }
+    const kt = X && X.handFit && X.handFit.kt != null ? X.handFit.kt : PINCH_FIT_DEF.kt.v, rk = PINCH_FIT_DEF.kt;
+    const sl = (k, x, y, w, h, lw) => { const r = MIXFEEL_DEF[k], v = MIXFEEL[k];
+      tSlider(g, x, y, w, h, r.label, (v - r.lo) / (r.hi - r.lo), k === 'aow' ? `${(v / 10).toFixed(1)} mm` : `${v} %`, f => { setMixFeel(k, Math.round(r.lo + f * (r.hi - r.lo))); }, false, lw); };
+    const twist = (x, y, w, h, lw) => tSlider(g, x, y, w, h, 'KNOB TWIST', (kt - rk.lo) / (rk.hi - rk.lo), `${kt}°`, f => { if (X) X.setHandFit('kt', Math.round(rk.lo + f * (rk.hi - rk.lo))); }, !X, lw);
+    const reset = () => { for (const k of Object.keys(MIXFEEL_DEF)) setMixFeel(k, MIXFEEL_DEF[k].v); if (X) X.setHandFit('kt', rk.v); drawMixScreen(); };
+    const txt = 'KNOB FRICTION: how much the knobs resist small movements. KNOB TWIST: wrist turn for a knob from 0 to full. GLASS REFLECT / GLOSS: how strongly and how sharply the meter glass mirrors the dome and lights. KNOB AO: how dark the shadow ring round knobs and fader caps is; AO WIDTH: how far it reaches. All saved on this headset.';
+    if (P) { const rows = ['kfric', null, 'glass', 'gloss', 'ao', 'aow']; rows.forEach((k, i) => k ? sl(k, L, y0 + i * 52, R - L, 46, 170) : twist(L, y0 + i * 52, R - L, 46, 170));
+      btn(L, y0 + 316, R - L, 40, 'RESET', false, reset); note(txt, y0 + 372); }
+    else { const hw = (R - L - 12) / 2, c2 = L + hw + 12;
+      sl('kfric', L, y0, hw, 34, 120); twist(L, y0 + 40, hw, 34, 120); sl('ao', L, y0 + 80, hw, 34, 120);
+      sl('glass', c2, y0, hw, 34, 120); sl('gloss', c2, y0 + 40, hw, 34, 120); sl('aow', c2, y0 + 80, hw, 34, 120);
+      btn(L, y0 + 122, 170, 32, 'RESET', false, reset, false, 14); note(txt, y0 + 166); }
     return;
   }
   if (page === 'feel') {   // #423 (owner) TURNTABLE FEEL sliders, preset to the current physics
@@ -11935,7 +11953,7 @@ function frameBody() {
   // meters
   if (engine.ctx) for (let c = 0; c < 2; c++) {
     const lv = engine.level(c); const db = 20 * Math.log10(lv + 1e-6);
-    mixer.userData.meters[c].forEach((l, i) => l.userData.set((db > -30 + i * 3.3 ? 1 : 0.03) * 0.97 * 0.95 * 0.9));   // glow 3%, 5%, then 10% lower (owner, 26 Sep)
+    mixer.userData.meters[c].forEach((l, i) => l.userData.set((db > (l.userData.db ?? -30 + i * 3.3) ? 1 : 0.03) * 0.97 * 0.95 * 0.9));   // glow 3%, 5%, then 10% lower (owner, 26 Sep)
   }
   const mc = mixer.userData.controls;
   mc['A.cue'].userData.set(cueOn[0] ? 1 : 0.06); mc['B.cue'].userData.set(cueOn[1] ? 1 : 0.06);
@@ -12306,6 +12324,8 @@ function stepDjCam(dt) {
   const dj = rig.worldToLocal(pose.head.p.clone()); djLastRig = dj.clone();   // #731
   const gcam = gpActive(), dcut = gcam && vjdude ? vjdude.cutPose() : null;   // #887 the dude's cut wins while he works
   if (dcut) dudeCutToDjcam(dcut); else if (gcam) goproToDjcam(gcam); else { djcam.fit = { y: holoScr ? holoScr.y : 1.15, out: 0.5, w: 3.4 }; djcam.aimAt(gear, dj); cabinPush(pose, gear, dt); }
+  { const zw = gcam && !dcut && GOPRO_ZOOMS[gcam.zoom] && GOPRO_ZOOMS[gcam.zoom].warp, c = djcam.cam;   /* #990 GoPro NORMAL fisheye: half-diagonal angle of the rendered view */
+    lensWarpNow = zw ? Math.atan(Math.tan(c.fov * Math.PI / 360) * Math.hypot(1, c.aspect || 16 / 9)) : 0; if (cine) cine.lensWarp = lensWarpNow; }
   if (gcam || dcut || djSet.preset !== 'cabin') cabinPushReset();   // #908 fit for DIRRODJ CAM   // #337 the GoPro, when it is out, is the camera
   const gp2Live = !!(gopro2 && gopro2.on);
   const gp2Rec = !!(goproRec && goproRec.on);
@@ -13261,8 +13281,9 @@ if (!CAMERA_ROLE) restoreLedList();   // #222
 drawMixScreen();
 // debugging handle
 try { const cn = localStorage.getItem('vire.cardPic'); if (cn && streamer) media.getFile('Images', cn).then(f => { if (f) { streamer.setCardPic(f); cardWallSet(f, false); } }).catch(() => {}); } catch (e) {}   // #445 the CARD picture of last time
-window.vire = { get mprops() { return mprops; } /* #586 test hook */, _cabin: CP /* #918 test hook */, get _dvRemote() { return dvRemote; } /* #735 test hook */, _acid: { cassStyle: st => { CAS3D.style = st; for (const m of CAS3D.meshes.values()) if (m.parent) m.parent.remove(m); CAS3D.meshes.clear(); } /* #690 look comparison hook: 'label' | 'clear' | 'png' */, AK, ACID_KNOBS, acidUI, tick: acidKnobTick, end: acidKnobEnd, acidTape, acidTray, trayPress, trayDrag, trayRelease, CAS3D, cassGrab, cassRelease, acidReelAt, acidReelTurn } /* #608 test hook */, THREE, wfx, ledFx, grab, grabLoop, cardWallSet, cardWall, setWallPx, tapWall, tapClear, wtap, stepWallFx, fxBig, setWallAuto, /* #439 */ mixScreenDrag, mixScreenRelease, mixScreenNudge, mixScreenGrabAt, mixScreenDragging, get fx() { return fx; }, get dirro() { return dirro; }, /* #435 */ skySpin, setSkySpin, /* #379 */ crateWalkStep, _lblOver, _nav: { back: navBack, get hist() { return navHist.length; }, get state() { return navState(); } } /* #363 */, _vpSet: (f, lp) => { vpFolder = f; if (lp) lookPage = lp; toolsPage = null; videoPage = true; vpLoad(); drawMixScreen(); }, _scr: { land: mixScreen.canvas, port: mixScreenP.canvas, setDir: d => { scrDir = d; drawMixScreen(); } } /* #347 test hook */, get streamer() { return streamer; }, setTools, gopro, goproTap, setMonitor, monCanvas, chat, chatPanel, chalkboard, chatPanelTap, facetWall, wallTap, portals, portalsTap, get beat() { return beat; }, dome, setDome, setDomeSize, skybox, get avatar() { return avatar; }, avatars, djcam, djSet, setDjPreset, setDjMirror, setDjAvatar, setDjStyle, perf, perfToggle, get spect() { return spect; }, TABLET, get scrDir() { return scrDir; }, drawMixScreen, tabletHold, tabletRelease, tabletDock, tabletScale, tabletGrab, setPreview, pvLid, get pvLidT() { return pvLidT; }, media, setVideoPage, vpAct, get vp() { return { videoPage, vpFolder, vpItems, vpSel, vvOverride }; }, useSkyMedia, led, deckVid, setLedMode, get ledMode() { return ledMode; }, layoutSleeves, copiesOut, crateDisc, mixScreenPress, mixScreenRelease, bpmMode, tapBeat1, beat1Of, bpmOf, taps, tapRuns, stepTaps, releaseBeat1, clearTaps, loadTapsSidecar, spawnMilk, removeMilk, extraMilk, flyingMilk, placeMilk, milks, releaseMilk, stepMilkCrates, lidGrab, lidRelease, lidSet, lidShut, setMix, neon, setNeonScale, search, setQuery, exitSearch, crateScreenPress, crateScreenRelease, drawCrateScreen, setPiece, pieceOn, lidToggle, lidSt, crateLidOpen, stepLid, milk, milkDrop, armGrab, armDrag, armRelease, pressControl, get micOn() { return micOn; }, stepLoose, testThrow() { const h = held; throwRecord(h); held = null; return h; }, _spin: { SPIN, startSpin, get loose() { return loose; } }, _spider: { spiders, spiderGrabTest, spiderGrab, spiderRelease, spidersHome, stepSpiders, spidersState, spidersApply }, _sleeve: { sleeveGrabTest, sleeveGrab, sleeveSlideTest, sleeveSlideTo, sleevePulled, sleeveReturn, sleeveRelease, sleevesHome, tidyRecords, sleeves, refreshSleeveColliders, get colliders() { return sleeveColliders; }, sleeveFollow, sleeveDepen, sleeveBox, obbPush, obbOf, mkObb, get out() { return sleeveOut; }, selectedSlotPose }, surfaceUnder, supportUnder, stage, cases, crateRig, clampStack, settleStack, stackTops, envLight, deckInst, renderer, loose, releaseHeld, crate, mixer, mixVal, xr, engine, decks, get lib() { return lib; }, crateState, pullSelected, placeOnDeck, doSync, setPitch, setMotor, dropNeedleAt, get held() { return held; }, camera, controls, setCam, skybox, applySky, key, scene, settings };
-window.vire._deck = { pullRecord, placeOnDeck, setMotor, dropNeedleAt, get held() { return held; } };   // #497 test hook: put a record on a deck from the console
+window.vire = { get mprops() { return mprops; } /* #586 test hook */, _pics: { backBlobs, artCache, labelArt, drawSleeveArt } /* #997 test hook */, _cabin: CP /* #918 test hook */, get _dvRemote() { return dvRemote; } /* #735 test hook */, _acid: { cassStyle: st => { CAS3D.style = st; for (const m of CAS3D.meshes.values()) if (m.parent) m.parent.remove(m); CAS3D.meshes.clear(); } /* #690 look comparison hook: 'label' | 'clear' | 'png' */, AK, ACID_KNOBS, acidUI, tick: acidKnobTick, end: acidKnobEnd, acidTape, acidTray, trayPress, trayDrag, trayRelease, CAS3D, cassGrab, cassRelease, acidReelAt, acidReelTurn } /* #608 test hook */, THREE, wfx, ledFx, grab, grabLoop, cardWallSet, cardWall, setWallPx, tapWall, tapClear, wtap, stepWallFx, fxBig, setWallAuto, /* #439 */ mixScreenDrag, mixScreenRelease, mixScreenNudge, mixScreenGrabAt, mixScreenDragging, get fx() { return fx; }, get dirro() { return dirro; }, /* #435 */ skySpin, setSkySpin, /* #379 */ crateWalkStep, _lblOver, _nav: { back: navBack, get hist() { return navHist.length; }, get state() { return navState(); } } /* #363 */, _vpSet: (f, lp) => { vpFolder = f; if (lp) lookPage = lp; toolsPage = null; videoPage = true; vpLoad(); drawMixScreen(); }, _scr: { land: mixScreen.canvas, port: mixScreenP.canvas, setDir: d => { scrDir = d; drawMixScreen(); } } /* #347 test hook */, get streamer() { return streamer; }, setTools, gopro, goproTap, setMonitor, monCanvas, chat, chatPanel, chalkboard, chatPanelTap, facetWall, wallTap, portals, portalsTap, get beat() { return beat; }, dome, setDome, setDomeSize, skybox, get avatar() { return avatar; }, avatars, djcam, djSet, setDjPreset, setDjMirror, setDjAvatar, setDjStyle, perf, perfToggle, get spect() { return spect; }, TABLET, get scrDir() { return scrDir; }, drawMixScreen, tabletHold, tabletRelease, tabletDock, tabletScale, tabletGrab, setPreview, pvLid, get pvLidT() { return pvLidT; }, media, setVideoPage, vpAct, get vp() { return { videoPage, vpFolder, vpItems, vpSel, vvOverride }; }, useSkyMedia, led, deckVid, setLedMode, get ledMode() { return ledMode; }, layoutSleeves, copiesOut, crateDisc, mixScreenPress, mixScreenRelease, bpmMode, tapBeat1, beat1Of, bpmOf, taps, tapRuns, stepTaps, releaseBeat1, clearTaps, loadTapsSidecar, spawnMilk, removeMilk, extraMilk, flyingMilk, placeMilk, milks, releaseMilk, stepMilkCrates, lidGrab, lidRelease, lidSet, lidShut, setMix, neon, setNeonScale, search, setQuery, exitSearch, crateScreenPress, crateScreenRelease, drawCrateScreen, setPiece, pieceOn, lidToggle, lidSt, crateLidOpen, stepLid, milk, milkDrop, armGrab, armDrag, armRelease, pressControl, get micOn() { return micOn; }, stepLoose, testThrow() { const h = held; throwRecord(h); held = null; return h; }, _spin: { SPIN, startSpin, get loose() { return loose; } }, _spider: { spiders, spiderGrabTest, spiderGrab, spiderRelease, spidersHome, stepSpiders, spidersState, spidersApply }, _sleeve: { sleeveGrabTest, sleeveGrab, sleeveSlideTest, sleeveSlideTo, sleevePulled, sleeveReturn, sleeveRelease, sleevesHome, tidyRecords, sleeves, refreshSleeveColliders, get colliders() { return sleeveColliders; }, sleeveFollow, sleeveDepen, sleeveBox, obbPush, obbOf, mkObb, get out() { return sleeveOut; }, selectedSlotPose }, surfaceUnder, supportUnder, stage, cases, crateRig, clampStack, settleStack, stackTops, envLight, deckInst, renderer, loose, releaseHeld, crate, mixer, mixVal, xr, engine, decks, get lib() { return lib; }, crateState, pullSelected, placeOnDeck, doSync, setPitch, setMotor, dropNeedleAt, get held() { return held; }, camera, controls, setCam, skybox, applySky, key, scene, settings };
+window.vire._deck = { pullRecord, placeOnDeck, setMotor, dropNeedleAt, get held() { return held; } };
+window.vire._warp = { setVinylWarpOn, setVinylWarpLvl, armDrag, armRelease, armYawForRadius, liftNeedle };   /* #977 test hook */   // #497 test hook: put a record on a deck from the console
 window.vire._phase = { gridOf, beatPhase, phaseOff, envCache, gridCache };   // #643 test hook
 window.vire._loop = { loopFix, loopClip, loopCopy, loopPaste, loopUndo, loopUndoDo, loopDeleteBank, looper, loopSlots, loopUI, pressLooper, clearLooper, loopSlotTap, loopRegion, loopNudge, loopSaveBank, loopLoadBank, loopOpenBanks, stepLooper, releaseLooper };   // #470 test hook
 window.vire._art = { art, maker, openArtPage, runArtSearch, openArtRelease, useArt, pressRecord, get plNow() { return plNow; } };

@@ -42,14 +42,21 @@ uniform float uFlip;
 uniform float uSoften;
 uniform float uDof;      // 0..1 bokeh strength
 uniform vec2 uFocusUv;   // focus centre (default 0.5, 0.45)
+uniform float uWarp, uAsp;   /* #990 */
 varying vec2 vUv;
 ${ACES_GLSL}
+vec2 lensUv(vec2 uv, float tm, float asp) {   /* #990 GoPro NORMAL lens: equidistant fisheye look from the wider rectilinear render (tm = half-diagonal angle, 0 = off) */
+  if (tm <= 0.0) return uv;
+  vec2 p = (uv - 0.5) * vec2(asp, 1.0); float D = 0.5 * sqrt(asp * asp + 1.0), ro = length(p) / D;
+  if (ro < 1e-5) return uv;
+  return p * (tan(ro * tm) / tan(tm) / ro) / vec2(asp, 1.0) + 0.5; }
+float lensVig(vec2 uv, float tm, float asp) { if (tm <= 0.0) return 1.0; vec2 p = (uv - 0.5) * vec2(asp, 1.0); float ro = length(p) / (0.5 * sqrt(asp * asp + 1.0)); return 1.0 - 0.16 * ro * ro * ro; }
 vec3 sampleSrc(vec2 uv) {
   vec3 c = texture2D(uMap, uv).rgb;
   return uHdr > 0.5 ? max(c, 0.0) : c;
 }
 void main() {
-  vec2 uv = vec2(vUv.x, uFlip > 0.5 ? 1.0 - vUv.y : vUv.y);
+  vec2 uv = lensUv(vUv, uWarp, uAsp); uv.y = uFlip > 0.5 ? 1.0 - uv.y : uv.y;   /* #990 */
   vec3 col = sampleSrc(uv);
 
   // Stage 1: CGI micro-soften (5-tap diamond)
@@ -85,7 +92,7 @@ void main() {
   }
 
   vec3 outCol = uHdr > 0.5 ? srgb(aces(col)) : clamp(col, 0.0, 1.0);
-  gl_FragColor = vec4(outCol, 1.0);
+  gl_FragColor = vec4(outCol * lensVig(vUv, uWarp, uAsp), 1.0);
 }`;
 
 // Stage 2a: 1/4-res downsample + Black Pro-Mist highlight extract & full-frame veil seed
@@ -243,6 +250,7 @@ class CinePass {
         uMap: { value: null }, uTexel: { value: new THREE.Vector2(1 / 1280, 1 / 720) },
         uHdr: { value: 1 }, uFlip: { value: 0 }, uSoften: { value: 0.9 },
         uDof: { value: 0 }, uFocusUv: { value: new THREE.Vector2(0.5, 0.46) },
+        uWarp: { value: 0 }, uAsp: { value: 16 / 9 },   /* #990 */
       }
     });
     this.extMat = new THREE.ShaderMaterial({
@@ -277,7 +285,7 @@ class CinePass {
     this.outRT = new THREE.WebGLRenderTarget(w, h, opt);
   }
 
-  run(renderer, srcTex, w, h, { hdr = true, flip = false, soften = 0.9, dof = 0, thresh = 0.54, halo = 0.44, veil = 0.1, grain = 0.018, ca = true, time = 0 } = {}) {
+  run(renderer, srcTex, w, h, { hdr = true, flip = false, soften = 0.9, dof = 0, thresh = 0.54, halo = 0.44, veil = 0.1, grain = 0.018, ca = true, time = 0, warp = 0 } = {}) {
     this._ensure(w, h);
     const prevRT = renderer.getRenderTarget();
     const prevXR = renderer.xr.enabled;
@@ -292,7 +300,7 @@ class CinePass {
     const pm = this.prepMat.uniforms;
     pm.uMap.value = srcTex; pm.uTexel.value.set(tx, ty);
     pm.uHdr.value = hdr ? 1 : 0; pm.uFlip.value = flip ? 1 : 0;
-    pm.uSoften.value = soften; pm.uDof.value = dof;
+    pm.uSoften.value = soften; pm.uDof.value = dof; pm.uWarp.value = warp; pm.uAsp.value = w / h;   /* #990 */
     this.mesh.material = this.prepMat;
     renderer.setRenderTarget(this.baseRT);
     renderer.render(this.scene, _orthoCam);
@@ -721,7 +729,7 @@ export class CyberCinematics {
   }
 
   // Process GoPro / DJ CAM texture -> returns sRGB Texture (separate RT, never feedback-loops!)
-  processGoPro(renderer, srcTex, w, h, hdr = true, flip = false) {
+  processGoPro(renderer, srcTex, w, h, hdr = true, flip = false, warp = this.lensWarp || 0) {   /* #990 lensWarp set by main.js each frame */
     const on = this.enabledFor('gopro');
     const p = MIST_PRESETS[this.S.mist] || MIST_PRESETS.off;
     const dof = on ? this.lastMacroDof : 0;
@@ -734,7 +742,7 @@ export class CyberCinematics {
       veil: on ? p.veil : 0,
       grain: on ? this.S.grain : 0,
       ca: on && this.S.ca && this.S.mist !== 'off',
-      time: this.time,
+      time: this.time, warp,
     });
   }
 
