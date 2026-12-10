@@ -852,7 +852,7 @@ reflectedLight.indirectSpecular *= uRefl * vireEdge; reflectedLight.directSpecul
 
   // brushed aluminium face with printed legends and cut fader slots
   const tex = mixerFaceTextures(layout);
-  face.material = new THREE.MeshPhysicalMaterial({ color: 0xf6f8fc, map: tex.map, bumpMap: tex.bumpMap, bumpScale: 2.2, metalness: 0.85, roughness: 0.38, anisotropy: 0.7, clearcoat: 0.05 });
+  face.material = new THREE.MeshPhysicalMaterial({ color: 0xf6f8fc, map: tex.map, bumpMap: tex.bumpMap, bumpScale: 2.2, metalness: 0.85, roughness: 0.38, anisotropy: 0.7, clearcoat: 0.05, clearcoatRoughness: 0.35 });   /* #993 (owner): a mirror-smooth coat put a sharp sun dot on the face; now a soft sheen */
   /* #991 (owner): a 0.5 mm ambient-occlusion rim round every knob and fader cap, worked out in the face shader (caps move, so it can't be baked) */
   const AOK = Array.from({ length: 24 }, () => new THREE.Vector3(0, 0, 0)), AOC = Array.from({ length: 4 }, () => new THREE.Vector4(0, 0, 0, 0));
   const aoU = { uAoK: { value: AOK }, uAoKN: { value: 0 }, uAoC: { value: AOC }, uAoCN: { value: 0 }, uAoS: MIXLOOK.uAoS, uAoW: MIXLOOK.uAoW };   /* #992 strength / width live */
