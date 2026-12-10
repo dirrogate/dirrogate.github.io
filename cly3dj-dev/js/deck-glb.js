@@ -111,22 +111,23 @@ export async function loadDeckTemplate(url) {
       }
     });
   }
+  await applyBakedAO(root);
   /* #985 (owner: smear at both ends of the pitch fader): the #978 bevel left the top plate's flat triangles with normals
      smoothed toward the slot recess corners, so long bright streaks ran off the slot. Flat faces get their own normal. */
   {
     const tp = root.getObjectByName('polySurface6_body_top_mat_0');
-    if (tp && !tp.geometry.index) {
+    if (tp) {   /* #989: after applyBakedAO (the template's geometry is still indexed before it, so #985 never ran) */
+      if (tp.geometry.index) tp.geometry = tp.geometry.toNonIndexed();
       const P = tp.geometry.attributes.position, N = tp.geometry.attributes.normal;
       const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
       for (let f = 0; f < P.count / 3; f++) {
         a.fromBufferAttribute(P, 3 * f); b.fromBufferAttribute(P, 3 * f + 1); c.fromBufferAttribute(P, 3 * f + 2);
         b.sub(a); c.sub(a); b.cross(c).normalize();
-        if (b.z > 0.995) for (let k = 0; k < 3; k++) N.setXYZ(3 * f + k, b.x, b.y, b.z);
+        if (Math.abs(b.z) > 0.995) { const sg = Math.sign(N.getZ(3 * f) + N.getZ(3 * f + 1) + N.getZ(3 * f + 2)) || 1; if (Math.sign(b.z) !== sg) b.negate(); for (let k = 0; k < 3; k++) N.setXYZ(3 * f + k, b.x, b.y, b.z); }
       }
       N.needsUpdate = true;
     }
   }
-  await applyBakedAO(root);
   // Slipmat (CLAUDE.md #65): planar UVs across the mat's own disc so a square slipmat image maps straight on
   {
     const sm = root.getObjectByName('table_sm_turn_plade_mat_0');

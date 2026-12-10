@@ -4170,3 +4170,9 @@ Both BEAT 1 buttons are gone for good (owner: not coming back; deck B's slot is 
 - New counterweightScale(): an open 4 mm band (r 15.45 mm) on the counterweight's black front ring, printed with a tracking-force scale 0 to 3.5 (ticks every 0.1, numbers every 1) on a 1024 x 64 canvas, facing up and reading upright from the DJ side. Axis and centre measured from the arm's vertices in pitch space (the weight leans 6.3 deg off the arm's z: axis (0.111, 0, 1), centre (-4.63, 0, -42.05) mm). Added to each deck's pitch group (one shared geometry / material, +1 small draw per deck unless instanced).
 - Not done: printed text on the cartridge (its UVs / outer side face not mapped yet).
 - PC pane check with the spaceship pano. Not tried on the Quest. sw.js v431. No Node restart. Backup backups/pre988/.
+
+## #989 Spindles measured; meter glass edge black; pitch strip smear fixed for real (owner, 10 Dec)
+- Spindle A vs B: measured in the pane. Same heights on both decks: platter 88.68 to 101.86 mm, spindle to 110.82 mm, platter surface 101.953 mm, records at 102.903 mm, decks at world y 0.898, scale 1. No 45 adapter, no wobble. The difference seen is the label art (A red / orange, B light silver) or the viewing angle. Only a 45 adapter, a 7" record or VINYL WARP changes it.
+- Meter glass (models.js): the bright lip line round the edge is gone; the edge stays black, with an antialiased alpha edge (fwidth) instead of the hard discard.
+- Pitch strip smear: the #985 fix never ran. The template's top-plate geometry is still indexed before applyBakedAO (which un-indexes it), so `!tp.geometry.index` was false. Moved the block after applyBakedAO, it un-indexes if needed, tests |z| and keeps the normal's sign. Pane check: 0 bad normals (was 87, up to 30 deg) on both decks and their instances; both ends of the strip clean.
+- sw.js v432. No Node restart. Backups backups/pre988/models.pre989.js, deck-glb.pre989.js.

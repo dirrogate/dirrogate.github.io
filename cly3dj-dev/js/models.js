@@ -817,12 +817,12 @@ void main(){
   float vfade = smoothstep(0.0, 0.25, uv.y) * smoothstep(1.0, 0.7, uv.y);
   col += vec3(0.6, 0.63, 0.7) * (0.008 + 0.35 * f);   /* #985 (owner): no reflection streak */
   float ed = sdBox(vP - vec2(0.0, uWD.z), vec2(uWD.x, uWD.y) * 0.5, 0.0035);
-  if (ed > 0.0) discard;
-  float lip = exp(-pow((ed + 0.00035) / 0.00028, 2.0));
-  col = col * mix(0.55, 1.0, smoothstep(-0.0004, -0.0016, ed)) + vec3(0.42, 0.44, 0.48) * lip * (0.35 + 0.65 * f + 0.3 * vfade);
-  gl_FragColor = vec4(col, 1.0);
+  float aEdge = 1.0 - smoothstep(-fwidth(ed), 0.0, ed);   /* #989 antialiased edge instead of a hard discard */
+  if (aEdge <= 0.0) discard;
+  col = col * mix(0.55, 1.0, smoothstep(-0.0004, -0.0016, ed));   /* #989 (owner): no bright edge line (jaggies), the edge stays black */
+  gl_FragColor = vec4(col, aEdge);
   #include <colorspace_fragment>
-}`, toneMapped: false });
+}`, toneMapped: false, transparent: true });
     const geo = new THREE.PlaneGeometry(W, D); geo.rotateX(-Math.PI / 2); geo.translate(0, 0, ZC);
     const win = new THREE.Mesh(geo, mat); win.position.y = top + 0.0003; win.raycast = () => {}; win.name = 'meterGlass'; g.add(win);
     // #983 (owner): no metal bezel (672 tris); like the DJM-250 the glass ends in its own polished edge, drawn in the shader
