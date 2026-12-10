@@ -3536,13 +3536,12 @@ const COVER_N = 10;
 // #985 (owner): no painted wear on the jacket pictures (it looked fake); the paper look is the shader's (models.js
 // sleevePaper). Only the old thin dark rim stays, so the edge doesn't shimmer.
 function softenSleeveEdge(g, S) {
-  const b = Math.max(2, Math.round(S * 0.004));
-  g.save(); g.strokeStyle = 'rgba(18,16,14,0.30)'; g.lineWidth = b * 2; g.strokeRect(0, 0, S, S); g.restore();
+  /* #986 (owner): no painted rim; the art runs edge to edge, the shader frays the last 0.5 mm */
 }
 const coverPool = Array.from({ length: COVER_N }, () => {
   const c = document.createElement('canvas'); c.width = c.height = 256;
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter;
-  const m = new THREE.Mesh(new THREE.PlaneGeometry(0.312, 0.312), crateAO(sleevePaper(applyGSAA(new THREE.MeshStandardMaterial({ map: t, roughness: 0.78 }))), 0.156));   // #984, #985 paper
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(0.315, 0.315), crateAO(sleevePaper(applyGSAA(new THREE.MeshStandardMaterial({ map: t, roughness: 0.78 }))), 0.1575));   // #984, #985 paper
   m.visible = false; m.userData = { canvas: c, tex: t, rec: null, hasArt: false, crateCover: true }; crate.add(m);
   return m;
 });
@@ -3704,7 +3703,7 @@ function makeSleeve(r) {
   const front = sleevePaper(applyGSAA(new THREE.MeshStandardMaterial({ map: fT, roughness: 0.74 })), r.title + '|' + r.artist), back = sleevePaper(applyGSAA(new THREE.MeshStandardMaterial({ map: bT, roughness: 0.84 })), r.title + '|back', { rough: 0.6 });   // #985
   // box faces: +x, -x, +y (the opening edge), -y, +z (front cover, toward you in the crate), -z (back)
   const sz = sleeveDims(r), D = dimsOf(r), s7 = D === REC7;   // #257
-  const mesh = new THREE.Mesh(new THREE.BoxGeometry(sz.H, sz.H, 0.003), [sleeveCard, sleeveCard, sleeveCard, sleeveCard, front, back]);
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(sz.H, sz.H, 0.003), [front, front, front, front, front, back]);   /* #986 the print wraps the 3 mm edges, no grey card rim */
   mesh.castShadow = true; mesh.userData.sleeveBody = true;
   const disc = new THREE.Group(), dm = new THREE.Mesh(s7 ? sleeveDiscGeo7 : sleeveDiscGeo, sleeveVinyl); dm.rotation.x = Math.PI / 2; disc.add(dm);
   const lm = new THREE.MeshStandardMaterial({ map: lT, roughness: 0.8 });
@@ -3843,7 +3842,7 @@ function sleeveRelease(anchor) {   // let go: stays where it is; over the record
 // over a milk crate and it stands in at the front of the row. The row is kept per crate ('vire.milkSleeves.<key>', by file
 // + title|artist like the playlists) and comes back after a reload.
 const MS = { MAX: 40, PITCH: 0.0062, TILT: -0.10, FLOOR: 0.008 };
-const msGeo = new THREE.BoxGeometry(SLEEVE.H, SLEEVE.H, 0.003), msCoverGeo = new THREE.PlaneGeometry(0.312, 0.312), _msX = new THREE.Vector3(1, 0, 0);
+const msGeo = new THREE.BoxGeometry(SLEEVE.H, SLEEVE.H, 0.003), msCoverGeo = new THREE.PlaneGeometry(0.315, 0.315), _msX = new THREE.Vector3(1, 0, 0);
 function milkSleeveMesh(mc) {
   if (mc.userData.sleeveIM) return mc.userData.sleeveIM;
   const im = new THREE.InstancedMesh(msGeo, sleeveCard, MS.MAX); im.count = 0; im.frustumCulled = false; im.castShadow = true;

@@ -102,10 +102,10 @@ export function crateAO(mat, h) {
     if (prev) prev(sh, r);
     sh.vertexShader = sh.vertexShader.replace('void main() {', 'varying vec2 vCrAO;\nvoid main() {').replace('#include <begin_vertex>', '#include <begin_vertex>\nvCrAO = vec2(position.x, position.y) / ' + (2 * h).toFixed(4) + ' + 0.5;');
     sh.fragmentShader = sh.fragmentShader.replace('void main() {', 'varying vec2 vCrAO;\nvoid main() {').replace('#include <aomap_fragment>',
-      '#include <aomap_fragment>\n{ float crH = smoothstep(0.0, 0.62, vCrAO.y); float crS = smoothstep(0.0, 0.06, min(vCrAO.x, 1.0 - vCrAO.x));\n  float crA = mix(0.42, 1.0, crH) * mix(0.8, 1.0, crS);\n  reflectedLight.indirectDiffuse *= crA; reflectedLight.indirectSpecular *= crA; reflectedLight.directDiffuse *= mix(0.6, 1.0, crA); }');
+      '#include <aomap_fragment>\n{ float crH = smoothstep(0.0, 0.62, vCrAO.y); float crS = 1.0;   /* #986 no side-edge darkening */\n  float crA = mix(0.42, 1.0, crH) * mix(0.8, 1.0, crS);\n  reflectedLight.indirectDiffuse *= crA; reflectedLight.indirectSpecular *= crA; reflectedLight.directDiffuse *= mix(0.6, 1.0, crA); }');
   };
   const key = mat.customProgramCacheKey ? mat.customProgramCacheKey.bind(mat) : () => '';
-  mat.customProgramCacheKey = () => key() + '|crateAO984';
+  mat.customProgramCacheKey = () => key() + '|crateAO986';
   return mat;
 }
 // #985 (owner) album sleeves as printed card, no painted wear: the owner's aged sleeve photo (img/sleeve_aged.jpg,
@@ -149,12 +149,12 @@ float pvn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
 { vec2 u = vPaperUv; float s = fract(vPaperSeed * 0.0137) * 91.0;
   vec2 m2 = min(u, 1.0 - u); float e = min(m2.x, m2.y);
   float n1 = pvn(u * 38.0 + s), n2 = pvn(u * 150.0 + s * 1.7);
-  float jag = 0.006 + 0.014 * n1 + 0.006 * n2;
-  float edge = 1.0 - smoothstep(jag * 0.35, jag, e);
-  float corner = (1.0 - smoothstep(0.015, 0.07, length(m2))) * (0.45 + 0.55 * n1);
+    float fray = 0.0016 * (0.15 + 0.85 * pvn(vec2((u.x + u.y) * 700.0 + s, e * 900.0)) * (0.4 + 0.6 * n2));   /* #986 ragged 0.5 mm edge */
+  if (e < fray) discard;
+  float corner = (1.0 - smoothstep(0.008, 0.035, length(m2))) * (0.25 + 0.35 * n1);
   float crease = (1.0 - smoothstep(0.0, 0.09, e)) * smoothstep(0.82, 0.97, pvn(vec2((u.x + u.y) * 6.0 + s, e * 55.0)));
   float scuff = smoothstep(0.62, 0.9, texture2D(bumpMap, vBumpMapUv).r) * 0.25;
-  vireWear = clamp(edge + corner + crease * 0.55 + scuff, 0.0, 1.0) * uPaperWear;
+  vireWear = clamp(corner + crease * 0.4 + scuff, 0.0, 1.0) * uPaperWear;
   vireFib = 0.5 * pvn(vec2(u.x * 420.0, u.y * 14.0) + s) + 0.5 * pvn(vec2(u.x * 14.0, u.y * 420.0) + s);
   vec3 lum = vec3(dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114)));
   vec3 pulp = mix(lum, vec3(0.60, 0.55, 0.44), 0.7);
@@ -162,7 +162,7 @@ float pvn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.85, vireWear);');
   };
   const key = mat.customProgramCacheKey ? mat.customProgramCacheKey.bind(mat) : () => '';
-  mat.customProgramCacheKey = () => key() + '|paper985';
+  mat.customProgramCacheKey = () => key() + '|paper986';
   mat.needsUpdate = true;
   return mat;
 }
