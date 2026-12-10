@@ -4207,3 +4207,6 @@ Both BEAT 1 buttons are gone for good (owner: not coming back; deck B's slot is 
 - Laminate: patchy sheen (roughness 0.78..1.23 x), horizontal scuffs, more of them low down (kicks); contact shade where it meets the extrusions (edge distance 17..55 mm, down to 0.5) and toward the floor (bottom 14 cm, down to 0.62). Cache key case-lam-wear995.
 - Floor blob shadow unchanged (0.52, #96). Procedural fallback case (no kit GLB) unchanged.
 - Checked in the PC pane (spaceship dome): both programs compile, case reads worn. Not tried on the Quest. sw.js v437. No Node restart. Backup backups/pre995/.
+
+## #996 Flight case: laminate scuffs removed (owner, 10 Dec: they looked fake)
+- flightcase.js LAM_WEAR: the horizontal scuff marks are gone; the laminate keeps only its patchy sheen and the #995 contact shade (edges, floor). Metal wear unchanged. Cache key case-lam-wear996. Compiles in the PC pane. sw.js v438. No Node restart.

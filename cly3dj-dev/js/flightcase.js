@@ -88,10 +88,8 @@ const METAL_WEAR = `{
 `;
 const LAM_WEAR = `{
   vec3 q = vCP - uLCen;
-  float scuff = smoothstep(0.66, 0.92, wN(vec3(q.x * 7.0, q.y * 70.0, q.z * 7.0)) * wN(q * 5.0 + 2.3) * 1.6) * (0.4 + 0.6 * (1.0 - smoothstep(0.1, 0.5, q.y + uLHalf.y)));
   float sheen = wN(q * 2.6 + 11.0);
-  roughnessFactor = clamp(roughnessFactor * (0.78 + 0.45 * sheen) + scuff * 0.12, 0.05, 1.0);
-  diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 1.5 + 0.025, scuff * 0.45);
+  roughnessFactor = clamp(roughnessFactor * (0.78 + 0.45 * sheen), 0.05, 1.0);
 }
 `;
 const LAM_AO = `{
@@ -124,7 +122,7 @@ export async function loadCaseKit(url, loadBaked) {
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n' + LAM_WEAR)
       .replace('#include <aomap_fragment>', '#include <aomap_fragment>\n' + LAM_AO);
   };
-  lam.customProgramCacheKey = () => 'case-lam-wear995';
+  lam.customProgramCacheKey = () => 'case-lam-wear996';
   if (lam.normalMap) { lam.normalMap.wrapS = lam.normalMap.wrapT = THREE.RepeatWrapping; lam.normalMap.needsUpdate = true; }
   KIT = { angle: k.Angle.geometry, rail: k.Rail.geometry, corner: k.Corner.geometry, latch: k.Latch.geometry, handle: k.Handle.geometry, kit, lam };
   return KIT;
