@@ -224,9 +224,9 @@ diffuseColor.rgb *= 1.0 + vRing * vGm * uGrvK;
 vec3 vOff = vVW - vVC; float vWa = atan(vOff.z, vOff.x);
 float vSh = pow(max(cos(2.0 * (vWa - 0.55)), 0.0), 5.0) * (0.55 + 0.45 * vh(vRf * 0.37 + 3.0) * vFade + 0.45 * (1.0 - vFade));
 float vArc = step(0.985, vh(floor(vrn * 520.0) + 91.0)) * smoothstep(0.0, 0.2, fract(atan(vdp.y, vdp.x) * 0.159 + vh(floor(vrn * 520.0))) ) * (1.0 - smoothstep(0.2, 0.45, fract(atan(vdp.y, vdp.x) * 0.159 + vh(floor(vrn * 520.0)))));
-vireGlow = vec3(0.80, 0.84, 0.95) * (vSh * 0.028 + vArc * 0.03 * vFade) * uGrvK * vGm;`).replace('#include <roughnessmap_fragment>', 'float roughnessFactor = roughness * vireStrip.a;').replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vireGlow + vireLift;').replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nreflectedLight.directSpecular *= 0.2;');   /* #974 the key light's pinpoint highlight on vinyl, 80 % off; room / dome reflections stay */
+vireGlow = vec3(0.80, 0.84, 0.95) * (vSh * 0.028 + vArc * 0.03 * vFade) * uGrvK * vGm;`).replace('#include <roughnessmap_fragment>', 'float roughnessFactor = roughness * vireStrip.a;').replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vireGlow + vireLift;').replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nreflectedLight.directSpecular *= 0.0;\n{ float vsl = dot(reflectedLight.indirectSpecular, vec3(0.2126, 0.7152, 0.0722)); if (vsl > 0.06) reflectedLight.indirectSpecular *= 0.06 * (1.0 + 0.3 * log(vsl / 0.06)) / vsl; }');   /* #974 the key light's pinpoint highlight on vinyl, 80 % off; #990 (owner: the streak still showed on the GoPro) key highlight fully off, bright dome reflections squeezed by a soft knee so no hot light streak; dim reflections stay */
   };
-  m.customProgramCacheKey = () => 'vire-record-strip-974';
+  m.customProgramCacheKey = () => 'vire-record-strip-990';
   return m;
 }
 // put a drawRecordSide() result on a recordMaterial (disposes what it replaces)

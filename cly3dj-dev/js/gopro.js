@@ -7,7 +7,8 @@ import { GLTFLoader } from '../vendor/three/loaders/GLTFLoader.js';
 import { glyph } from './tools.js';
 
 const KEY = 'vire.gopro';
-export const ZOOMS = { wide: { label: 'WIDE', fov: 62 }, normal: { label: 'NORMAL', fov: 46 }, tight: { label: 'TIGHT', fov: 30 } };   // vertical fov at 16:9
+/* #990 NORMAL = the real GoPro look: rendered at 64 deg (vertical, rectilinear) and bent into a fisheye in the camera pass (cinematics / stream lensUv): the middle frames like the old 46 deg, the edges bow out. WIDE and TIGHT stay rectilinear. */
+export const ZOOMS = { wide: { label: 'WIDE', fov: 62 }, normal: { label: 'NORMAL', fov: 64, warp: true }, tight: { label: 'TIGHT', fov: 30 } };   // vertical fov at 16:9
 const B = { w: 0.064, h: 0.046, d: 0.034 };   // body, metres (GoPro-sized)
 
 let _glbPromise = null;

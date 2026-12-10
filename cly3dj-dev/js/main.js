@@ -95,6 +95,7 @@ function setTtWorkflow(mode) {
 }
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 let mprops = null;   // #478 MOVIE PROPS: puddles, rain, fog, GLBs, neon signs, graffiti
+let lensWarpNow = 0;   /* #990 */
 let cine = null, cineLastTex = null, djcamLastT = 0;   // #900 djcamLastT: when the DJ CAM last rendered (GoPro screens)   // CyberCinematics: Black Pro-Mist, Macro DoF, Dust Motes, Anjuna Pano Evolve
 let fx = null;   // #379 FLOAT / WATER (made next to the XR setup, once everything it looks at exists)
 const DECK_NAMES = ['A', 'B'];
@@ -2341,7 +2342,7 @@ streamer = CAMERA_ROLE ? null : new Streamer({
   smsList: () => (dirro && dirro.sms) || [],   // #507 HoloSMS for DirroVJ's scroller desk
   engine, renderer, djcam, scene, camera, inAR: () => !!arMode, realDepth: () => realDepth,   // #942 inAR: HEADSET CAM uses virtual VR eye in FULL VR, physical cam only in Passthrough   // #745 HEADSET CAM soft occlusion   // #333 scene / camera for the MR headset picture
   // #336 SHOW / VIDEOWALL
-  avLayer: AV_LAYER, showCam: () => djcam && djcam.cam, scroller: () => (ledMode === 'meta' && vd.mp.fs ? null : scroller), chat: () => chat,   /* #761 the flat scroller hides while the floor scroller runs */   // #340
+  avLayer: AV_LAYER, showCam: () => djcam && djcam.cam, lensWarp: () => lensWarpNow, scroller: () => (ledMode === 'meta' && vd.mp.fs ? null : scroller), chat: () => chat,   /* #761 the flat scroller hides while the floor scroller runs */   // #340
   showState: () => vjShowState(),   // #523 SHOWTIME! state for DirroVJ's desk
   cxQueue: () => cxQ,   // #524 STAR IN IT messages for DirroVJ
   showPrep: () => {   // #372 the SHOWTIME! 3D layer: each prop is in or out by its own toggle; no XR hands, nothing behind
@@ -12313,6 +12314,8 @@ function stepDjCam(dt) {
   const dj = rig.worldToLocal(pose.head.p.clone()); djLastRig = dj.clone();   // #731
   const gcam = gpActive(), dcut = gcam && vjdude ? vjdude.cutPose() : null;   // #887 the dude's cut wins while he works
   if (dcut) dudeCutToDjcam(dcut); else if (gcam) goproToDjcam(gcam); else { djcam.fit = { y: holoScr ? holoScr.y : 1.15, out: 0.5, w: 3.4 }; djcam.aimAt(gear, dj); cabinPush(pose, gear, dt); }
+  { const zw = gcam && !dcut && GOPRO_ZOOMS[gcam.zoom] && GOPRO_ZOOMS[gcam.zoom].warp, c = djcam.cam;   /* #990 GoPro NORMAL fisheye: half-diagonal angle of the rendered view */
+    lensWarpNow = zw ? Math.atan(Math.tan(c.fov * Math.PI / 360) * Math.hypot(1, c.aspect || 16 / 9)) : 0; if (cine) cine.lensWarp = lensWarpNow; }
   if (gcam || dcut || djSet.preset !== 'cabin') cabinPushReset();   // #908 fit for DIRRODJ CAM   // #337 the GoPro, when it is out, is the camera
   const gp2Live = !!(gopro2 && gopro2.on);
   const gp2Rec = !!(goproRec && goproRec.on);
