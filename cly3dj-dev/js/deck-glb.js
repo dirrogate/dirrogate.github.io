@@ -93,6 +93,24 @@ export async function loadDeckTemplate(url) {
     if (m.name === 'metal_mat1') { m.metalness = 0.9; m.roughness = 0.4; }
     applyGSAA(o.material);
   });
+  /* #988 tonearm realism: the arm tube, gimbal and finger lift are polished silver like a real S-arm (the brushed
+     satin grain read as blotches along the bent tube), and the one-piece cartridge is glossy moulded plastic with a
+     clear coat instead of flat matte. Template materials, so both decks share them (instancing intact). */
+  {
+    const under = (o, names) => { for (let a = o; a; a = a.parent) if (names.includes(a.name)) return true; return false; };
+    let armMetal = null, cart = null;
+    root.traverse(o => {
+      if (!o.isMesh) return;
+      if (under(o, ['arm_msh', 'turner_msh']) && o.material === template_satin) {
+        if (!armMetal) armMetal = applyGSAA(new THREE.MeshPhysicalMaterial({ name: 'arm_polished', color: 0xdadde2, metalness: 1, roughness: 0.15, envMapIntensity: 0.9 }));
+        o.material = armMetal;
+      }
+      if (o.material && o.material.name === 'needle_mat') {
+        if (!cart) { const m0 = o.material; cart = applyGSAA(new THREE.MeshPhysicalMaterial({ name: 'needle_mat', color: m0.color.clone().multiplyScalar(0.82), map: m0.map || null, roughness: 0.34, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.1, envMapIntensity: 0.8 })); }
+        o.material = cart;
+      }
+    });
+  }
   /* #985 (owner: smear at both ends of the pitch fader): the #978 bevel left the top plate's flat triangles with normals
      smoothed toward the slot recess corners, so long bright streaks ran off the slot. Flat faces get their own normal. */
   {
@@ -621,7 +639,38 @@ export function makeGlbDeck(name) {
   u.armLength = horiz;
   // everything still under the model holder never moves: one mesh per material (#84). Platter, arm, buttons,
   // pitch cap, power dial, lamp and LEDs were moved into their own groups above and stay separate.
+  pitch.add(counterweightScale());   // #988 printed tracking-force scale on the counterweight's front ring
   mergeStatic(pitch);   // #154: the arm's own parts sharing a material (arm + turner metal, arm + turner black) move together: one mesh each
   mergeStatic(g, a => a.parent === g && a !== holder);
   return g;
+}
+
+/* #988 the counterweight's front ring printed with a tracking-force scale (0 to 3.5, ticks every 0.1, numbers
+   every 1), as on a real direct-drive arm. One open band 4 mm wide just over the black front ring of the model's
+   counterweight; its axis and centre were measured from the arm's vertices in pitch-group space (the weight's axis
+   leans 6.3 deg off the arm's z). Shared geometry / material, one small canvas. */
+let _cwScale = null;
+function counterweightScale() {
+  if (!_cwScale) {
+    const W = 1024, H = 64, c = document.createElement('canvas'); c.width = W; c.height = H;
+    const g = c.getContext('2d'); g.fillStyle = '#121212'; g.fillRect(0, 0, W, H);
+    g.fillStyle = '#e9e9e6'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = '600 26px sans-serif';
+    const span = W * 0.62, x0 = W * 0.19;   // the scale covers part of the ring, like the real one
+    for (let i = 0; i <= 35; i++) {
+      const x = x0 + span * i / 35, major = i % 10 === 0, half = i % 5 === 0;
+      g.fillRect(x - (major ? 1.6 : 1), 0, major ? 3.2 : 2, major ? 22 : half ? 16 : 10);
+      if (major) g.fillText(String(i / 10), x, 44);
+    }
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; t.center.set(0.5, 0.5); t.rotation = Math.PI;   // reads upright from the DJ's side
+    const mat = new THREE.MeshStandardMaterial({ map: t, roughness: 0.55, metalness: 0.1 });
+    const geo = new THREE.CylinderGeometry(0.01545, 0.01545, 0.004, 48, 1, true);
+    _cwScale = { geo, mat };
+  }
+  const m = new THREE.Mesh(_cwScale.geo, _cwScale.mat);
+  const ax = new THREE.Vector3(0.111, 0, 1).normalize();
+  m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), ax);
+  m.rotateY(6 * Math.PI / 180);   // the printed scale faces up
+  m.position.set(-0.00463, 0, -0.04205);
+  m.name = 'counterweight_scale';
+  return m;
 }

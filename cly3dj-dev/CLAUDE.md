@@ -4164,3 +4164,9 @@ Both BEAT 1 buttons are gone for good (owner: not coming back; deck B's slot is 
 
 ## #987 No fray cut-out on sleeves (owner, 10 Dec)
 - The #986 fray (discarding the outer ~0.5 mm by noise) cut holes along the whole edge of the sleeves. Removed from sleevePaper; the edges stay whole, art still edge to edge, no grey rim. Cache key paper987. sw.js v430. No Node restart. Backup backups/pre987/.
+
+## #988 Tonearm and cartridge realism (owner, 10 Dec)
+- deck-glb.js loadDeckTemplate: the arm tube, gimbal and finger lift (meshes under arm_msh / turner_msh that used the brushed satin steel) get their own polished silver material (MeshPhysical 0xdadde2, metal 1, roughness 0.15, no grain maps): the brushed grain read as blotches along the bent S tube. The one-piece cartridge (needle_mat) is glossy moulded plastic: MeshPhysical, its colour x0.82, roughness 0.34, clear coat 1 (0.1 rough). Template materials, so both decks share them and the deck instancing still pairs.
+- New counterweightScale(): an open 4 mm band (r 15.45 mm) on the counterweight's black front ring, printed with a tracking-force scale 0 to 3.5 (ticks every 0.1, numbers every 1) on a 1024 x 64 canvas, facing up and reading upright from the DJ side. Axis and centre measured from the arm's vertices in pitch space (the weight leans 6.3 deg off the arm's z: axis (0.111, 0, 1), centre (-4.63, 0, -42.05) mm). Added to each deck's pitch group (one shared geometry / material, +1 small draw per deck unless instanced).
+- Not done: printed text on the cartridge (its UVs / outer side face not mapped yet).
+- PC pane check with the spaceship pano. Not tried on the Quest. sw.js v431. No Node restart. Backup backups/pre988/.
