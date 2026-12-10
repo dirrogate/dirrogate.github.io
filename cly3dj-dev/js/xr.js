@@ -38,6 +38,19 @@ function softSnap(g, raw, onDetent) {
   if (a < DET_DZ) { if (!g.det) { g.det = true; onDetent && onDetent(); } } else if (a > DET_MAG) g.det = false;
   return out;
 }
+// #998 (owner): a GoPro grabbed by the handle sits in the palm (gripOff) but keeps the heading it was left at:
+// the palm pose is turned about world Y, round the GoPro's own origin, so its lens points the same way as before.
+const _kyF = new THREE.Vector3(), _kyG = new THREE.Vector3(), _kyM = new THREE.Matrix4(), _kyR = new THREE.Matrix4(), _kyP = new THREE.Vector3(), _kyQ = new THREE.Quaternion(), _kyS = new THREE.Vector3();
+function keepYaw(anchorM, off, obj) {
+  const W = _kyM.multiplyMatrices(anchorM, off);
+  _kyF.set(0, 0, -1).applyQuaternion(obj.getWorldQuaternion(_kyQ));
+  W.decompose(_kyP, _kyQ, _kyS); _kyG.set(0, 0, -1).applyQuaternion(_kyQ);
+  if (Math.hypot(_kyF.x, _kyF.z) < 0.2 || Math.hypot(_kyG.x, _kyG.z) < 0.2) return off;   // lens straight up / down: no heading to keep
+  const d = Math.atan2(-_kyF.x, -_kyF.z) - Math.atan2(-_kyG.x, -_kyG.z);
+  _kyR.makeRotationY(d); _kyQ.premultiply(new THREE.Quaternion().setFromRotationMatrix(_kyR));
+  W.compose(_kyP, _kyQ, _kyS);
+  return new THREE.Matrix4().copy(anchorM).invert().multiply(W);
+}
 export function setupXR(ctx) {
   REC12 = ctx.REC;   // #260
   const { renderer, scene } = ctx;
@@ -305,7 +318,7 @@ export function setupXR(ctx) {
       }
       if (!((btn === 'grip' || st.isHand) && (pr.hit(P) || (palmP && pr.hit(palmP))))) continue;   // #907 a controller GRIP also counts at the palm: the ball sits on the index tip, ~9 cm past a hand closed round the GoPro handle
       updateAnchor(st); const o = pr.obj; o.updateMatrixWorld();
-      st.direct = { kind: 'gopro', prop: pr, off: (!st.isHand && btn === 'grip' && pr.gripOff) ? pr.gripOff() : pr.penOff ? pr.penOff.clone() : new THREE.Matrix4().copy(st.anchor.matrixWorld).invert().multiply(o.matrixWorld) };   // #395 a marker: held like a pen
+      st.direct = { kind: 'gopro', prop: pr, off: (!st.isHand && btn === 'grip' && pr.gripOff) ? keepYaw(st.anchor.matrixWorld, pr.gripOff(), o) : pr.penOff ? pr.penOff.clone() : new THREE.Matrix4().copy(st.anchor.matrixWorld).invert().multiply(o.matrixWorld) };   // #395 a marker: held like a pen; #998 a GoPro keeps the way it was facing
       pr.grab(st); buzz(st, 0.4, 25); return true;
     }
     // #621 ACID cassette deck. A reel: trigger (hands: pinch) grabs it, the wrist twist about the tablet face turns it
