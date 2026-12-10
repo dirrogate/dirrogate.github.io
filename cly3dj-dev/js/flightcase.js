@@ -59,6 +59,49 @@ let KIT = null;
 const TILE = 0.14, LAM = 0.16;   // trim-sheet period along a strip (2 rivets), laminate tile size (m)
 const CELL = { chrome: [0.1875, 0.875], bronze: [0.5625, 0.875],
   mirror: [1.1875, 0.875] };   // #172: same texel as chrome (the sheet repeats in u), but u > 1 tells the shader: mirror polish
+// #995 road wear, in the shaders only (no textures, no extra draws). vCP = case-space position of the pixel.
+// Metal: rubbed brighter / smoother near the corners and in random patches, duller grime elsewhere, so the
+// extrusions stop mirroring the panorama evenly. Laminate: scuffs, patchy sheen, darker where it meets the
+// extrusions and toward the floor (contact shade).
+const WU = { metal: { value: new THREE.Vector3(0.65, 0.88, 0.26) }, lamHalf: { value: new THREE.Vector3(0.65, 0.44, 0.26) }, lamCen: { value: new THREE.Vector3(0, 0.44, 0) } };
+function wearVS(sh) {
+  sh.vertexShader = 'varying vec3 vCP;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vCP = transformed;');
+}
+const WEAR_GLSL = `varying vec3 vCP;
+float wH(vec3 p){ p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+float wN(vec3 x){ vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(mix(wH(i), wH(i + vec3(1,0,0)), f.x), mix(wH(i + vec3(0,1,0)), wH(i + vec3(1,1,0)), f.x), f.y),
+             mix(mix(wH(i + vec3(0,0,1)), wH(i + vec3(1,0,1)), f.x), mix(wH(i + vec3(0,1,1)), wH(i + vec3(1,1,1)), f.x), f.y), f.z); }
+`;
+const METAL_WEAR = `{
+  vec3 q = vCP; vec3 h = uCHalf;
+  float dc = min(h.x - abs(q.x), h.z - abs(q.z));               // distance to a vertical corner line
+  float dv = min(q.y, h.y - q.y);                               // distance to the top / bottom
+  float corner = (1.0 - smoothstep(0.0, 0.10, dc)) * 0.6 + (1.0 - smoothstep(0.0, 0.06, dv)) * 0.4;
+  float patchy = smoothstep(0.45, 0.80, wN(q * 9.0 + 3.1));
+  float streak = wN(vec3(q.x * 4.0, q.y * 60.0, q.z * 4.0));
+  float rub = clamp(corner * 0.8 + patchy * 0.55, 0.0, 1.0);
+  float grime = smoothstep(0.35, 0.75, wN(q * 3.3 + 7.7)) * (1.0 - rub);
+  roughnessFactor = clamp(roughnessFactor * mix(1.0, 0.62, rub) * mix(1.0, 1.55, grime) * (0.9 + 0.2 * streak), 0.05, 1.0);
+  diffuseColor.rgb *= mix(1.0, 0.72, grime) * mix(1.0, 1.08, rub);
+}
+`;
+const LAM_WEAR = `{
+  vec3 q = vCP - uLCen;
+  float scuff = smoothstep(0.66, 0.92, wN(vec3(q.x * 7.0, q.y * 70.0, q.z * 7.0)) * wN(q * 5.0 + 2.3) * 1.6) * (0.4 + 0.6 * (1.0 - smoothstep(0.1, 0.5, q.y + uLHalf.y)));
+  float sheen = wN(q * 2.6 + 11.0);
+  roughnessFactor = clamp(roughnessFactor * (0.78 + 0.45 * sheen) + scuff * 0.12, 0.05, 1.0);
+  diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 1.5 + 0.025, scuff * 0.45);
+}
+`;
+const LAM_AO = `{
+  vec3 d = uLHalf - abs(vCP - uLCen);
+  float e = d.x + d.y + d.z - min(d.x, min(d.y, d.z)) - max(d.x, max(d.y, d.z));   // distance to this face's nearest edge
+  float cao = mix(0.5, 1.0, smoothstep(0.017, 0.055, e)) * mix(0.62, 1.0, smoothstep(0.0, 0.14, vCP.y));
+  reflectedLight.directDiffuse *= cao; reflectedLight.indirectDiffuse *= cao;
+  reflectedLight.directSpecular *= cao; reflectedLight.indirectSpecular *= cao;
+}
+`;
 export async function loadCaseKit(url, loadBaked) {
   if (KIT) return KIT;
   const gltf = await loadBaked(url);
@@ -68,12 +111,20 @@ export async function loadCaseKit(url, loadBaked) {
   // #172: mirror-polished chrome for pieces whose trim-sheet u is past 1 (the top ball corners). No new texture,
   // no extra material or draw call: roughness 0.15 there (#173 owner: ~15 % satin; was 0.45 x 0.15 = 0.07); the reflection is the same environment map.
   kit.onBeforeCompile = sh => {
-    sh.fragmentShader = sh.fragmentShader.replace('#include <roughnessmap_fragment>',
-      '#include <roughnessmap_fragment>\n#ifdef USE_ROUGHNESSMAP\n  if (vRoughnessMapUv.x > 1.0) roughnessFactor = 0.15;\n#endif');
+    sh.uniforms.uCHalf = WU.metal; wearVS(sh);
+    sh.fragmentShader = WEAR_GLSL + 'uniform vec3 uCHalf;\n' + sh.fragmentShader.replace('#include <roughnessmap_fragment>',
+      '#include <roughnessmap_fragment>\n#ifdef USE_ROUGHNESSMAP\n  if (vRoughnessMapUv.x > 1.0) roughnessFactor = 0.15;\n#endif\n' + METAL_WEAR);
   };
-  kit.customProgramCacheKey = () => 'case-kit-mirror';
+  kit.customProgramCacheKey = () => 'case-kit-mirror-wear995';
   for (const t of [kit.normalMap, kit.roughnessMap, kit.aoMap]) if (t) { t.wrapS = THREE.RepeatWrapping; t.needsUpdate = true; }
   const lam = k.LamTile.material; lam.name = 'case_laminate';
+  lam.onBeforeCompile = sh => {   // #995 scuffs, uneven sheen, shade at the extrusions and near the floor
+    sh.uniforms.uLHalf = WU.lamHalf; sh.uniforms.uLCen = WU.lamCen; wearVS(sh);
+    sh.fragmentShader = WEAR_GLSL + 'uniform vec3 uLHalf; uniform vec3 uLCen;\n' + sh.fragmentShader
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n' + LAM_WEAR)
+      .replace('#include <aomap_fragment>', '#include <aomap_fragment>\n' + LAM_AO);
+  };
+  lam.customProgramCacheKey = () => 'case-lam-wear995';
   if (lam.normalMap) { lam.normalMap.wrapS = lam.normalMap.wrapT = THREE.RepeatWrapping; lam.normalMap.needsUpdate = true; }
   KIT = { angle: k.Angle.geometry, rail: k.Rail.geometry, corner: k.Corner.geometry, latch: k.Latch.geometry, handle: k.Handle.geometry, kit, lam };
   return KIT;
@@ -155,6 +206,9 @@ function buildKit(fc) {
     bg.translate(0, H / 2, 0); }
   const body = new THREE.Mesh(bg, KIT.lam);
   for (const o of [body, metal]) { o.castShadow = true; o.receiveShadow = true; o.userData.move = key; P.add(o); }
+  // #995 this case's size for the wear shaders (the materials are shared; set just before each draw)
+  metal.onBeforeRender = () => WU.metal.value.set(hw, H, hd);
+  body.onBeforeRender = () => { WU.lamHalf.value.set(bw / 2, bh / 2, bd / 2); WU.lamCen.value.set(0, H / 2, 0); };
   // invisible grab zones: bottom corners and bottom edges resize (as the old bottom extrusions did)
   const hz = new THREE.MeshBasicMaterial({ visible: false });
   const zone = (w, h, d, x, y, z, sx, sz) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), hz); o.position.set(x, y, z); o.userData.resize = { key, sx, sz }; P.add(o); };

@@ -4200,3 +4200,10 @@ Both BEAT 1 buttons are gone for good (owner: not coming back; deck B's slot is 
 
 ## #994 Draw-call survey, no changes (owner, 10 Dec)
 - Owner asked whether a code-built mixer costs more than a GLB (no: same meshes / materials once built; only its custom shaders are extra) and for draw calls per object. Measured in the PC pane by counting renderer.renderBufferDirect calls per object: 123 draws / 41k triangles with culling off, 86 in the DJ view. Turntables 50 (deckInst 26 shared + 12 per deck), mixer 16 (incl. 2 stage pieces), record crate 15, GoPro 11 when out, VJ Dude 8 (12.5k tris), tablet 3, flight case 3, milk crate 3, sky traffic 4, night look 2, rest 8. Possible saving: about 123 to 75 by merging fixed parts (turntables first, then mixer / tablet, GoPro, crate). Owner: the Quest is fine, don't change anything. Summary in PROJECT.md Status (10 Dec).
+
+## #995 Flight case road wear (owner, 10 Dec: the case's metal caught the panorama too evenly)
+- flightcase.js, shaders only (no textures, still 3 draws). Shared helpers WEAR_GLSL (value noise), vCP = case-space position, per-case size set in each mesh's onBeforeRender (materials are shared).
+- Metal kit (angles, rails, latches, corners, handles): rubbed smoother / a little brighter near the vertical corners, top and bottom edges and in random patches; duller grime between; fine streak variation in roughness. Top ball corners keep their #172 polish under it. Cache key case-kit-mirror-wear995.
+- Laminate: patchy sheen (roughness 0.78..1.23 x), horizontal scuffs, more of them low down (kicks); contact shade where it meets the extrusions (edge distance 17..55 mm, down to 0.5) and toward the floor (bottom 14 cm, down to 0.62). Cache key case-lam-wear995.
+- Floor blob shadow unchanged (0.52, #96). Procedural fallback case (no kit GLB) unchanged.
+- Checked in the PC pane (spaceship dome): both programs compile, case reads worn. Not tried on the Quest. sw.js v437. No Node restart. Backup backups/pre995/.
