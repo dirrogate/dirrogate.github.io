@@ -4161,3 +4161,6 @@ Both BEAT 1 buttons are gone for good (owner: not coming back; deck B's slot is 
 - Fray: sleevePaper discards the outermost ~0.5 mm (0.0016 of the UV) by a fine noise line, so the edge is ragged card, not a straight line. Corner bruise smaller, creases weaker. No extra textures.
 - GoPro: the owner rotated / moved it in blender/gopro_grip/gopro_grip.blend; gopro.js gripOff() now uses that pose exactly (grip space, three units: position (0.0321, 0.0412, -0.0664), quaternion (-0.6062, -0.0014, 0.0035, 0.7953), about 74.6 deg about X, was 59 deg). Hand pose unchanged.
 - PC pane check (crate cover edge, shaders compile). Grip not tried on the Quest. sw.js v429. No Node restart. Backup backups/pre986/.
+
+## #987 No fray cut-out on sleeves (owner, 10 Dec)
+- The #986 fray (discarding the outer ~0.5 mm by noise) cut holes along the whole edge of the sleeves. Removed from sleevePaper; the edges stay whole, art still edge to edge, no grey rim. Cache key paper987. sw.js v430. No Node restart. Backup backups/pre987/.

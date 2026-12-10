@@ -149,8 +149,7 @@ float pvn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
 { vec2 u = vPaperUv; float s = fract(vPaperSeed * 0.0137) * 91.0;
   vec2 m2 = min(u, 1.0 - u); float e = min(m2.x, m2.y);
   float n1 = pvn(u * 38.0 + s), n2 = pvn(u * 150.0 + s * 1.7);
-    float fray = 0.0016 * (0.15 + 0.85 * pvn(vec2((u.x + u.y) * 700.0 + s, e * 900.0)) * (0.4 + 0.6 * n2));   /* #986 ragged 0.5 mm edge */
-  if (e < fray) discard;
+    /* #987 (owner): no fray cut-out, the sleeve edge stays whole */
   float corner = (1.0 - smoothstep(0.008, 0.035, length(m2))) * (0.25 + 0.35 * n1);
   float crease = (1.0 - smoothstep(0.0, 0.09, e)) * smoothstep(0.82, 0.97, pvn(vec2((u.x + u.y) * 6.0 + s, e * 55.0)));
   float scuff = smoothstep(0.62, 0.9, texture2D(bumpMap, vBumpMapUv).r) * 0.25;
@@ -162,7 +161,7 @@ float pvn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.85, vireWear);');
   };
   const key = mat.customProgramCacheKey ? mat.customProgramCacheKey.bind(mat) : () => '';
-  mat.customProgramCacheKey = () => key() + '|paper986';
+  mat.customProgramCacheKey = () => key() + '|paper987';
   mat.needsUpdate = true;
   return mat;
 }
