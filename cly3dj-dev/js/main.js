@@ -2303,6 +2303,19 @@ const vidTime = s => { s = Math.floor(s || 0); const h = Math.floor(s / 3600), m
 // GOPRO 2 REC is off while it runs. Takes go to Downloads like GOPRO 2's (SAVE on the page after leaving VR, or TAKES).
 const progRec = CAMERA_ROLE ? null : new GoProRec(engine, { toast, prefix: 'program', label: 'VIDREC', bitrate: 8_000_000, onChange: () => drawMixScreen(), inXR: () => renderer.xr.isPresenting });
 let progOwn = { wav: false, reh: false };
+// #999 VIDREC file names start with the camera on air when it was pressed, then the date and time, the same for
+// the MP4 and its WAV so they pair: GPRO1_2026-12-10_21-30-05.mp4 / .wav (no colons: Windows / Android won't take them)
+const REC_TAGS = ['GPRO1', 'GPRO2', 'DIRROCAM', 'HEADSET', 'WEBCAM', 'CARD', 'SHOW', 'PROGRAM'];
+if (progRec) progRec.alsoNames = REC_TAGS;
+function recSrcTag() {
+  const S = streamer; if (!S) return 'PROGRAM';
+  if (S.source === 'headset') return 'HEADSET';
+  if (S.source === 'card') return 'CARD';
+  if (S.source === 'pcam') return 'WEBCAM';
+  if (S.source === 'show') return { gopro: 'GPRO1', gopro2: 'GPRO2', cabin: 'DIRROCAM' }[djSet.preset] || 'SHOW';
+  return 'PROGRAM';
+}
+const recStamp = (d = new Date()) => { const p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}_${p(d.getHours())}-${p(d.getMinutes())}-${p(d.getSeconds())}`; };
 function vidState() {   // called from the tablet drawing, maybe before progRec exists
   try { return vidState2(); } catch { return { on: false }; }
 }
@@ -2315,9 +2328,10 @@ async function progRecStart() {
   try { const e = await navigator.storage.estimate(); if (e.quota && e.quota - e.usage < 2e9) toast(`VIDREC: only ${((e.quota - e.usage) / 1e9).toFixed(1)} GB free (about ${Math.max(0, Math.floor((e.quota - e.usage) / 1.1e9 * 15))} min)`, 4500); } catch {}
   if (goproRec && goproRec.on) { toast('GOPRO 2 REC stopped: VIDREC takes over', 2500); await goproRec.stop(); }
   progOwn.reh = !!(streamer && !streamer.active); if (progOwn.reh) streamer.setRehearse(true);   // off air: keep the shot drawing
-  const ok = await progRec.start();
+  const base = recSrcTag() + '_' + recStamp();   // #999
+  const ok = await progRec.start(base);
   if (!ok) { if (progOwn.reh && streamer) streamer.setRehearse(false); progOwn.reh = false; return; }
-  progOwn.wav = !masterRec.on; if (progOwn.wav) masterRec.start();
+  progOwn.wav = !masterRec.on; if (progOwn.wav) masterRec.start(base);
   toast('VIDREC: the Quest records the program (720p24) + REC MASTER WAV. Stop = two taps', 3500);
 }
 async function progRecStop() {
@@ -13299,6 +13313,6 @@ if (CAMERA_ROLE) {
 }
 window.vire._dl = { domeLightOn, domeLightTick, envLight, night, get key() { return domeLitKey; } };   // #611 / #612 test hook
 window.vire._rec = masterRec;   // #637 test hook
-window.vire._gprec = goproRec; window.vire._prog = progRec;   // #828 test hook
+window.vire._gprec = goproRec; window.vire._prog = progRec; window.vire._vid = { start: progRecStart, stop: progRecStop, tag: recSrcTag };   // #828 / #999 test hook
 
 if (window.vire) window.vire._vjdude = { vjdude, sayOpen, vjSaySend, stepSay, holoScr, scroller, acts: DUDE_ACTS, cabinSky, djcam: () => djcam };   // #884 test hook
