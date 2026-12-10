@@ -815,7 +815,7 @@ void main(){
   // glossy black glass (#985: no reflection streak), fresnel at low angles
   vec3 V = normalize(cameraPosition - vW); float f = pow(1.0 - clamp(dot(V, vN), 0.0, 1.0), 5.0);
   float vfade = smoothstep(0.0, 0.25, uv.y) * smoothstep(1.0, 0.7, uv.y);
-  col += vec3(0.6, 0.63, 0.7) * (0.008 + 0.35 * f);   /* #985 (owner): no reflection streak */
+  col += vec3(0.6, 0.63, 0.7) * (0.01 + 0.4375 * f);   /* #985 (owner): no reflection streak; #991 25 % more reflective */
   float ed = sdBox(vP - vec2(0.0, uWD.z), vec2(uWD.x, uWD.y) * 0.5, 0.0035);
   float aEdge = 1.0 - smoothstep(-fwidth(ed), 0.0, ed);   /* #989 antialiased edge instead of a hard discard */
   if (aEdge <= 0.0) discard;
@@ -845,9 +845,26 @@ void main(){
   // brushed aluminium face with printed legends and cut fader slots
   const tex = mixerFaceTextures(layout);
   face.material = new THREE.MeshPhysicalMaterial({ color: 0xf6f8fc, map: tex.map, bumpMap: tex.bumpMap, bumpScale: 2.2, metalness: 0.85, roughness: 0.38, anisotropy: 0.7, clearcoat: 0.05 });
-  face.material.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', 'float vireFm = texture2D(map, vMapUv).r; diffuseColor.rgb *= vireFm;')   // #134: R8 greyscale map
-    .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n{ float ink = 1.0 - smoothstep(0.02, 0.1, vireFm); metalnessFactor = mix(metalnessFactor, 0.3, ink); roughnessFactor = mix(roughnessFactor, 0.5, ink); }'); };   // #979 black panel and print = satin paint, not metal
-  face.material.customProgramCacheKey = () => 'vire-mixface-979';
+  /* #991 (owner): a 0.5 mm ambient-occlusion rim round every knob and fader cap, worked out in the face shader (caps move, so it can't be baked) */
+  const AOK = Array.from({ length: 24 }, () => new THREE.Vector3(0, 0, 0)), AOC = Array.from({ length: 4 }, () => new THREE.Vector4(0, 0, 0, 0));
+  const aoU = { uAoK: { value: AOK }, uAoKN: { value: 0 }, uAoC: { value: AOC }, uAoCN: { value: 0 } };
+  const aoCaps = () => [['A.fader', 0.0196, 0.011], ['B.fader', 0.0196, 0.011], ['xfader', 0.011, 0.018]].map(([id, w, d]) => [u.controls[id], w, d]).filter(c => c[0]);
+  face.onBeforeRender = () => {
+    let n = 0; for (const k of knobs) { if (n >= 24) break; AOK[n++].set(k.position.x, k.position.z, k.userData.knob.r * 1.181); }   /* knob skirt = 1.181 r (MixKnob geometry) */ aoU.uAoKN.value = n;
+    n = 0; for (const [c, w, d] of aoCaps()) AOC[n++].set(c.position.x, c.position.z, w / 2, d / 2); aoU.uAoCN.value = n;
+  };
+  face.material.onBeforeCompile = sh => { Object.assign(sh.uniforms, aoU);
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vireFp;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvireFp = position.xz;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vireFp; uniform vec3 uAoK[24]; uniform int uAoKN; uniform vec4 uAoC[4]; uniform int uAoCN;')
+    .replace('#include <map_fragment>', 'float vireFm = texture2D(map, vMapUv).r; diffuseColor.rgb *= vireFm;')   // #134: R8 greyscale map
+    .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n{ float ink = 1.0 - smoothstep(0.02, 0.1, vireFm); metalnessFactor = mix(metalnessFactor, 0.3, ink); roughnessFactor = mix(roughnessFactor, 0.5, ink); }')   // #979 black panel and print = satin paint, not metal
+    .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+{ float dm = 1.0;
+  for (int i = 0; i < 24; i++) { if (i >= uAoKN) break; dm = min(dm, length(vireFp - uAoK[i].xy) - uAoK[i].z); }
+  for (int i = 0; i < 4; i++) { if (i >= uAoCN) break; vec2 q = abs(vireFp - uAoC[i].xy) - uAoC[i].zw; dm = min(dm, length(max(q, 0.0)) + min(max(q.x, q.y), 0.0)); }
+  float ao = mix(0.45, 1.0, smoothstep(0.0, 0.0005, dm));
+  reflectedLight.indirectDiffuse *= ao; reflectedLight.indirectSpecular *= ao; reflectedLight.directDiffuse *= mix(1.0, ao, 0.6); reflectedLight.directSpecular *= mix(1.0, ao, 0.6); }`); };
+  face.material.customProgramCacheKey = () => 'vire-mixface-991';
 
   // screen on a stand behind the mixer, tilted toward the DJ
   // tilted back 25 deg (owner, #115: 35 was too far; #89 had raised it from 20)
