@@ -93,6 +93,21 @@ export async function loadDeckTemplate(url) {
     if (m.name === 'metal_mat1') { m.metalness = 0.9; m.roughness = 0.4; }
     applyGSAA(o.material);
   });
+  /* #985 (owner: smear at both ends of the pitch fader): the #978 bevel left the top plate's flat triangles with normals
+     smoothed toward the slot recess corners, so long bright streaks ran off the slot. Flat faces get their own normal. */
+  {
+    const tp = root.getObjectByName('polySurface6_body_top_mat_0');
+    if (tp && !tp.geometry.index) {
+      const P = tp.geometry.attributes.position, N = tp.geometry.attributes.normal;
+      const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+      for (let f = 0; f < P.count / 3; f++) {
+        a.fromBufferAttribute(P, 3 * f); b.fromBufferAttribute(P, 3 * f + 1); c.fromBufferAttribute(P, 3 * f + 2);
+        b.sub(a); c.sub(a); b.cross(c).normalize();
+        if (b.z > 0.995) for (let k = 0; k < 3; k++) N.setXYZ(3 * f + k, b.x, b.y, b.z);
+      }
+      N.needsUpdate = true;
+    }
+  }
   await applyBakedAO(root);
   // Slipmat (CLAUDE.md #65): planar UVs across the mat's own disc so a square slipmat image maps straight on
   {

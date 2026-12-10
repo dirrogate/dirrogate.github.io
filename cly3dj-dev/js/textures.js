@@ -455,17 +455,7 @@ export function mixerFaceTextures(layout) {
     g.strokeStyle = 'rgba(6,6,8,0.9)'; g.lineWidth = 2; roundRect(g, zp0[0], zp0[1], zp1[0] - zp0[0], zp1[1] - zp0[1], zr); g.stroke();
     bg.strokeStyle = 'rgb(70,70,70)'; bg.lineWidth = 2; roundRect(bg, zp0[0], zp0[1], zp1[0] - zp0[0], zp1[1] - zp0[1], zr); bg.stroke();
   }
-  /* #979 contact shadows (baked AO): soft dark ring round every knob and under every button, before the print so legends stay crisp */
-  for (const t of layout.ticks) {
-    const [cx, cy] = px(t.x, t.z), r0 = t.r * k * 0.92, r1 = t.r * k * 1.75;
-    const ag = g.createRadialGradient(cx, cy, r0, cx, cy, r1); ag.addColorStop(0, 'rgba(0,0,0,0.5)'); ag.addColorStop(0.35, 'rgba(0,0,0,0.2)'); ag.addColorStop(1, 'rgba(0,0,0,0)');
-    g.fillStyle = ag; g.beginPath(); g.arc(cx, cy, r1, 0, Math.PI * 2); g.fill();
-  }
-  for (const p of layout.pads || []) {
-    const [x, y] = px(p.x - p.w / 2, p.z - p.d / 2), w = p.w * k, h = p.d * k;
-    g.save(); g.filter = 'blur(' + Math.round(0.0016 * k) + 'px)'; g.fillStyle = 'rgba(0,0,0,0.45)'; roundRect(g, x - 2, y - 1, w + 4, h + 5, 4); g.fill(); g.restore();
-  }
-
+  /* #985 (owner): no baked contact shadows round knobs / buttons */
   for (const s of layout.slots) {
     const [x, y] = px(s.x - s.w / 2, s.z - s.d / 2); const w = s.w * k, h = s.d * k;
     // printed dark surround + slot
@@ -528,12 +518,12 @@ export function satinSteel({ color = 0xc6c9ce, rough = 0.34, repeat = 4, env = 0
   if (!texCache.satinRough) {
     const S = 256, c = document.createElement('canvas'); c.width = c.height = S;
     const g = c.getContext('2d'); const img = g.createImageData(S, S); const d = img.data;
-    for (let y = 0; y < S; y++) { let v = 128 + (Math.random() - 0.5) * 40; for (let x = 0; x < S; x++) { v += (Math.random() - 0.5) * 8; v = v * 0.97 + 128 * 0.03; const i = (y * S + x) * 4; d[i] = d[i + 1] = d[i + 2] = v; d[i + 3] = 255; } }
+    for (let y = 0; y < S; y++) { let v = 128 + (Math.random() - 0.5) * 12; for (let x = 0; x < S; x++) { v += (Math.random() - 0.5) * 3; v = v * 0.97 + 128 * 0.03;   /* #985 (owner): finer, no blotchy scuff-like streaks (was +-20 / +-4) */ const i = (y * S + x) * 4; d[i] = d[i + 1] = d[i + 2] = v; d[i + 3] = 255; } }
     g.putImageData(img, 0, 0);
     const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; texCache.satinRough = t;
   }
   const map = grain.clone(); map.needsUpdate = true; map.repeat.set(repeat, repeat);
   const rmap = texCache.satinRough.clone(); rmap.needsUpdate = true; rmap.repeat.set(repeat, repeat);
-  const P = { color, map, roughnessMap: rmap, roughness: rough * 1.6, metalness: 1, bumpMap: rmap, bumpScale: 0.15, envMapIntensity: env };
+  const P = { color, map, roughnessMap: rmap, roughness: rough * 1.6, metalness: 1, bumpMap: rmap, bumpScale: 0.05, envMapIntensity: env };
   return physical ? new THREE.MeshPhysicalMaterial({ ...P, anisotropy: 0.45 }) : new THREE.MeshStandardMaterial(P);
 }

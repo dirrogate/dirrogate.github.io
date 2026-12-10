@@ -108,6 +108,64 @@ export function crateAO(mat, h) {
   mat.customProgramCacheKey = () => key() + '|crateAO984';
   return mat;
 }
+// #985 (owner) album sleeves as printed card, no painted wear: the owner's aged sleeve photo (img/sleeve_aged.jpg,
+// high-passed) as a soft bump map, turned / flipped per record so neighbours differ, plus a little shader wear:
+// a jagged worn edge (noise-broken distance from the border), bruised corners, a few stress creases near the edges,
+// cross paper fibres, and the photo's light scuffs. Worn areas go a desaturated, yellowed pulp colour, matte
+// (roughness to 0.85) and sit slightly recessed in the bump. One shared 512 texture; a few noise taps a pixel.
+let paperTex = null;
+function paperTexture() {
+  if (!paperTex) { paperTex = new THREE.TextureLoader().load('img/sleeve_aged.jpg'); paperTex.colorSpace = THREE.NoColorSpace; paperTex.wrapS = paperTex.wrapT = THREE.RepeatWrapping; paperTex.anisotropy = 4; }
+  return paperTex;
+}
+function seedOf(str) { let h = 2166136261; for (const ch of String(str)) h = Math.imul(h ^ ch.charCodeAt(0), 16777619); return (h >>> 0) / 4294967296; }
+export function setPaperSeed(mat, seed) {
+  const sd = typeof seed === 'number' ? seed : seedOf(seed), t = mat.bumpMap, U = mat.userData.paperU;
+  if (!t || !U) return;
+  t.rotation = Math.floor(sd * 4) * Math.PI / 2; t.repeat.set((sd * 8 | 0) % 2 ? -1 : 1, 1); U.uPaperSeed.value = sd * 97.0;
+}
+export function sleevePaper(mat, seed = '', { wear = 1, dent = 0.0025, bump = 1.2, rough = 0.45 } = {}) {
+  const t = paperTexture().clone(); t.center.set(0.5, 0.5);
+  mat.bumpMap = t; mat.bumpScale = bump; mat.roughness = rough;
+  const U = { uPaperSeed: { value: 0 }, uPaperWear: { value: wear }, uPaperDent: { value: dent } };
+  mat.userData.paperU = U; setPaperSeed(mat, seed);
+  const prev = mat.onBeforeCompile;
+  mat.onBeforeCompile = (sh, r) => {
+    if (prev) prev(sh, r);
+    Object.assign(sh.uniforms, U);
+    sh.vertexShader = sh.vertexShader.replace('void main() {', 'uniform float uPaperSeed; varying vec2 vPaperUv; varying float vPaperSeed;\nvoid main() {')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPaperUv = uv; vPaperSeed = uPaperSeed;\n#ifdef USE_INSTANCING\nvPaperSeed += float(gl_InstanceID) * 7.31;\n#endif');
+    const bp = THREE.ShaderChunk.bumpmap_pars_fragment.replace('return vec2( dBx, dBy );',
+      'return vec2( dBx, dBy ) - uPaperDent * vec2( dFdx( vireWear ), dFdy( vireWear ) ) * 60.0 + 0.0006 * vec2( dFdx( vireFib ), dFdy( vireFib ) ) * 60.0;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('void main() {', 'varying vec2 vPaperUv; varying float vPaperSeed;\nvoid main() {')
+      .replace('#include <bumpmap_pars_fragment>', `uniform float uPaperWear; uniform float uPaperDent;
+float vireWear = 0.0, vireFib = 0.0;
+float pvh(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float pvn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(pvh(i), pvh(i + vec2(1.0, 0.0)), f.x), mix(pvh(i + vec2(0.0, 1.0)), pvh(i + vec2(1.0, 1.0)), f.x), f.y); }
+` + bp)
+      .replace('#include <map_fragment>', `#include <map_fragment>
+{ vec2 u = vPaperUv; float s = fract(vPaperSeed * 0.0137) * 91.0;
+  vec2 m2 = min(u, 1.0 - u); float e = min(m2.x, m2.y);
+  float n1 = pvn(u * 38.0 + s), n2 = pvn(u * 150.0 + s * 1.7);
+  float jag = 0.006 + 0.014 * n1 + 0.006 * n2;
+  float edge = 1.0 - smoothstep(jag * 0.35, jag, e);
+  float corner = (1.0 - smoothstep(0.015, 0.07, length(m2))) * (0.45 + 0.55 * n1);
+  float crease = (1.0 - smoothstep(0.0, 0.09, e)) * smoothstep(0.82, 0.97, pvn(vec2((u.x + u.y) * 6.0 + s, e * 55.0)));
+  float scuff = smoothstep(0.62, 0.9, texture2D(bumpMap, vBumpMapUv).r) * 0.25;
+  vireWear = clamp(edge + corner + crease * 0.55 + scuff, 0.0, 1.0) * uPaperWear;
+  vireFib = 0.5 * pvn(vec2(u.x * 420.0, u.y * 14.0) + s) + 0.5 * pvn(vec2(u.x * 14.0, u.y * 420.0) + s);
+  vec3 lum = vec3(dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114)));
+  vec3 pulp = mix(lum, vec3(0.60, 0.55, 0.44), 0.7);
+  diffuseColor.rgb = mix(diffuseColor.rgb, pulp, vireWear * 0.85) * (0.975 + 0.05 * vireFib); }`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.85, vireWear);');
+  };
+  const key = mat.customProgramCacheKey ? mat.customProgramCacheKey.bind(mat) : () => '';
+  mat.customProgramCacheKey = () => key() + '|paper985';
+  mat.needsUpdate = true;
+  return mat;
+}
 export function makeKnob(radius = 0.0105, color = 0xffffff) {
   const m = knobMats(), g = new THREE.Group();
   const skirt = cyl(radius * 1.14, radius * 1.18, 0.0025, m.skirt, 40); skirt.position.y = 0.00125; g.add(skirt);
@@ -219,14 +277,14 @@ export async function loadMixerParts(url) {
 #else
   float cav = 0.0;
 #endif
-  float ao = mix(0.55, 1.0, smoothstep(0.0, 0.45, kh)) * (1.0 - 0.45 * cav * (1.0 - vPtr));
+  float ao = 1.0 - 0.45 * cav * (1.0 - vPtr);   /* #985 no base darkening */
   diffuseColor.rgb *= ao; roughnessFactor = min(1.0, roughnessFactor + 0.25 * cav);
   float rim = smoothstep(0.80, 0.97, kr) * smoothstep(0.88, 0.99, kh) * (1.0 - vPtr);
   diffuseColor.rgb += vec3(0.05) * rim; roughnessFactor = mix(roughnessFactor, 0.32, rim); }`)
       .replace('#include <emissivemap_fragment>',
       '#include <emissivemap_fragment>\ndiffuseColor.rgb *= 1.0 - vPtr; totalEmissiveRadiance += vPtr * vInst * 0.85;');
   };
-  kmat.customProgramCacheKey = () => 'vire-mixknob-982';
+  kmat.customProgramCacheKey = () => 'vire-mixknob-985';
   MIXP = { button: btn.geometry, knob: knob.geometry, fader: fader.geometry, fmat, kmat, faderRed: null };
   return MIXP;
 }
@@ -238,20 +296,7 @@ function mixFaderCap(w, d, color) {
   }
   const g = new THREE.Group(), m = new THREE.Mesh(geo, MIXP.fmat);
   m.scale.set(w / CAP_W, 1, d / CAP_D); m.castShadow = true; g.add(m);
-  // #982: a soft contact shadow on the face under the cap; it rides with the cap (real-time shadows are off by default)
-  const sh = new THREE.Mesh(CAPSH.geo || (CAPSH.geo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2)), capShadowMat());
-  sh.scale.set(w * 1.3, 1, d * 1.55); sh.position.y = 0.00025; sh.renderOrder = 1; sh.raycast = () => {}; g.add(sh);
   return g;
-}
-const CAPSH = {};
-function capShadowMat() {
-  if (CAPSH.mat) return CAPSH.mat;
-  const c = document.createElement('canvas'); c.width = c.height = 64; const h = c.getContext('2d');
-  const gr = h.createRadialGradient(32, 32, 4, 32, 32, 32); gr.addColorStop(0, 'rgba(255,255,255,0.85)'); gr.addColorStop(0.55, 'rgba(255,255,255,0.45)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
-  h.fillStyle = gr; h.fillRect(0, 0, 64, 64);
-  const t = new THREE.CanvasTexture(c);
-  return (CAPSH.mat = new THREE.MeshBasicMaterial({ color: 0x000000, alphaMap: t, transparent: true, opacity: 0.55, depthWrite: false,
-    blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor }));
 }
 // all mixer buttons as one instanced batch (+ one for the LED leak round them; #139: no glow cards): 2 draw calls for
 // the 7 buttons (were 4 each). Same interface as makeRubberButton on each button's proxy group: set, setColor, press.
@@ -768,14 +813,10 @@ void main(){
   vec2 uv = vec2(vP.x / uWD.x + 0.5, 0.5 - (vP.y - uWD.z) / uWD.y);
   float ink = texture2D(uLeg, uv).r;
   col = mix(col, vec3(0.70, 0.72, 0.76) + glow * 0.3, ink * 0.9);
-  // glossy black glass: a broad soft reflection band down the left side (the photo's look) that slides a little
-  // with the eye, a thin bright edge on it, and fresnel at low angles
+  // glossy black glass (#985: no reflection streak), fresnel at low angles
   vec3 V = normalize(cameraPosition - vW); float f = pow(1.0 - clamp(dot(V, vN), 0.0, 1.0), 5.0);
-  float bx = uv.x + (uv.y - 0.5) * 0.18 - 0.30 + V.x * 0.25;
-  float band = smoothstep(-0.22, 0.0, bx) * (1.0 - smoothstep(0.04, 0.30, bx));
-  float edge = exp(-pow((bx + 0.005) / 0.012, 2.0));
   float vfade = smoothstep(0.0, 0.25, uv.y) * smoothstep(1.0, 0.7, uv.y);
-  col += vec3(0.82, 0.85, 0.9) * (band * 0.17 + edge * 0.08) * vfade + vec3(0.6, 0.63, 0.7) * (0.008 + 0.35 * f);
+  col += vec3(0.6, 0.63, 0.7) * (0.008 + 0.35 * f);   /* #985 (owner): no reflection streak */
   float ed = sdBox(vP - vec2(0.0, uWD.z), vec2(uWD.x, uWD.y) * 0.5, 0.0035);
   if (ed > 0.0) discard;
   float lip = exp(-pow((ed + 0.00035) / 0.00028, 2.0));
@@ -1212,7 +1253,7 @@ export function makeCrate() {
 
   // sleeves: instanced, standing on edge, faces toward +z (the DJ)
   const sg = new THREE.BoxGeometry(0.315, 0.315, 0.0014);   // thin card jackets (owner, #70), not frames
-  const sleeves = new THREE.InstancedMesh(sg, crateAO(MAT.sleeve.clone(), 0.1575), CRATE.slots);   // #984 contact shadow in the crate
+  const sleeves = new THREE.InstancedMesh(sg, crateAO(sleevePaper(MAT.sleeve.clone(), 0.37, { rough: 0.8 }), 0.1575), CRATE.slots);   // #984 contact shadow in the crate
   sleeves.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   sleeves.castShadow = true; sleeves.userData.crateSleeves = true;
   g.add(sleeves); u.sleeves = sleeves;
