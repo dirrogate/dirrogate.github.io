@@ -74,7 +74,7 @@ export class GoProRec {
     return null;
   }
 
-  async start() {
+  async start(base) {   /* #999 base = a file name without .mp4 (VIDREC: camera tag + time) */
     if (this.on || this.busy) return false;
     this.busy = true;
     try {
@@ -83,7 +83,7 @@ export class GoProRec {
 
       const dir = await this.dir();
       await this.prune(dir);
-      const name = `${this.prefix}_${stamp()}.mp4`;
+      const name = (base || `${this.prefix}_${stamp()}`) + '.mp4';
       const fh = await dir.getFileHandle(name, { create: true });
       const writable = await fh.createWritable();
 
@@ -292,7 +292,7 @@ export class GoProRec {
 
   async prune(dir) {
     const names = [];
-    for await (const [n, h] of dir.entries()) if (h.kind === 'file' && new RegExp('^' + this.prefix + '_.*\\.mp4$', 'i').test(n)) names.push(n);
+    for await (const [n, h] of dir.entries()) if (h.kind === 'file' && new RegExp('^(' + [this.prefix, ...(this.alsoNames || [])].join('|') + ')_.*\\.mp4$', 'i').test(n)) names.push(n);
     names.sort();
     for (const n of names.slice(0, Math.max(0, names.length - (KEEP - 1)))) { try { await dir.removeEntry(n); } catch {} }
   }

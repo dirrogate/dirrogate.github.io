@@ -21,7 +21,7 @@ export class MasterRec {
   get on() { return !!this.cur; }
   get secs() { return this.cur ? (performance.now() - this.cur.t0) / 1000 : 0; }
   async dir() { return (await navigator.storage.getDirectory()).getDirectoryHandle(DIR, { create: true }); }
-  async start() {
+  async start(base) {   /* #999 base = a file name without .wav (VIDREC: camera tag + time) */
     if (this.cur || this.busy) return; this.busy = true;
     try {
       const ctx = this.engine.ctx;
@@ -29,7 +29,7 @@ export class MasterRec {
       if (!this.loaded) { await ctx.audioWorklet.addModule(new URL('./rec-worklet.js', import.meta.url).href); this.loaded = true; }
       try { const e = await navigator.storage.estimate(); if (e.quota && e.quota - e.usage < 1.2e9) this.toast(`REC MASTER: only ${((e.quota - e.usage) / 1e9).toFixed(1)} GB free (about ${Math.max(0, Math.floor((e.quota - e.usage) / 6.9e8 * 60))} min)`, 4000); } catch {}
       const dir = await this.dir(); await this.prune(dir);
-      const name = `DirroDJ_master_${stamp()}.wav`, fh = await dir.getFileHandle(name, { create: true }), w = await fh.createWritable();
+      const name = (base || `DirroDJ_master_${stamp()}`) + '.wav', fh = await dir.getFileHandle(name, { create: true }), w = await fh.createWritable();
       await w.write(new Uint8Array(44));   // the header, filled in on stop
       const node = new AudioWorkletNode(ctx, 'vire-rec', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1], channelCount: 2, channelCountMode: 'explicit', channelInterpretation: 'speakers' });
       const sink = ctx.createGain(); sink.gain.value = 0; node.connect(sink).connect(ctx.destination);   // keeps the node pulled; silent
