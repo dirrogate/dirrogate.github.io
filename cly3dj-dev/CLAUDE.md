@@ -4210,3 +4210,8 @@ Both BEAT 1 buttons are gone for good (owner: not coming back; deck B's slot is 
 
 ## #996 Flight case: laminate scuffs removed (owner, 10 Dec: they looked fake)
 - flightcase.js LAM_WEAR: the horizontal scuff marks are gone; the laminate keeps only its patchy sheen and the #995 contact shade (edges, floor). Metal wear unchanged. Cache key case-lam-wear996. Compiles in the PC pane. sw.js v438. No Node restart.
+
+## #997 Sleeve back covers washed out by the paper shader (owner, 10 Dec: back cover art "lost")
+- Checked in the PC pane with the Sleeve Art Demo record: the back picture is still read (backBlobs) and drawn on the pulled sleeve's back canvas. What hid it: #985 sleevePaper set the paper's roughness to 0.45 (front) / 0.6 (back), overriding the 0.74 / 0.84 the sleeves were made with, so the sleeves got a milky sheen that washed the art out (worse under a bright dome), plus a strong aged-paper bump (1.2) that speckled it.
+- models.js sleevePaper defaults now rough 0.82, bump 0.7 (cache key paper997); pulled sleeve back rough 0.86. Applies to crate covers, pulled sleeves and milk-crate covers; the crate's card jackets keep their own 0.8. Front and back checked close up: art reads clearly, paper still has a light grain.
+- Test hook window.vire._pics { backBlobs, artCache, labelArt, drawSleeveArt }. sw.js v439. Not tried on the Quest. No Node restart. Backup backups/pre995/ (main.js, models.js).

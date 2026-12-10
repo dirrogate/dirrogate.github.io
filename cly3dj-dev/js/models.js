@@ -124,7 +124,7 @@ export function setPaperSeed(mat, seed) {
   if (!t || !U) return;
   t.rotation = Math.floor(sd * 4) * Math.PI / 2; t.repeat.set((sd * 8 | 0) % 2 ? -1 : 1, 1); U.uPaperSeed.value = sd * 97.0;
 }
-export function sleevePaper(mat, seed = '', { wear = 1, dent = 0.0025, bump = 1.2, rough = 0.45 } = {}) {
+export function sleevePaper(mat, seed = '', { wear = 1, dent = 0.0025, bump = 0.7, rough = 0.82 } = {}) {   /* #997 matte paper (0.45 washed the art out under a bright dome) */
   const t = paperTexture().clone(); t.center.set(0.5, 0.5);
   mat.bumpMap = t; mat.bumpScale = bump; mat.roughness = rough;
   const U = { uPaperSeed: { value: 0 }, uPaperWear: { value: wear }, uPaperDent: { value: dent } };
@@ -161,7 +161,7 @@ float pvn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.85, vireWear);');
   };
   const key = mat.customProgramCacheKey ? mat.customProgramCacheKey.bind(mat) : () => '';
-  mat.customProgramCacheKey = () => key() + '|paper987';
+  mat.customProgramCacheKey = () => key() + '|paper997';
   mat.needsUpdate = true;
   return mat;
 }
