@@ -7427,7 +7427,7 @@ async function loadPick(folder) { pickItems = (await media.list(folder)).map(i =
 // #1009 the SCROLLER page's preview drawn like the holoscroller's shader (holoscroll.js): cyan letters with magenta / blue
 // fringes, moving scanlines, a light flicker, edges fading out, a faint centre band; it scrolls 11 % of its width a second.
 const holoPv = { cv: document.createElement('canvas'), key: '' };
-function drawHoloPreview(g, x, y, w, h, text, t, on) {
+function drawHoloPreview(g, x, y, w, h, text, t, on, speed = 5, wave = 0) {
   g.save(); g.beginPath(); g.rect(x, y, w, h); g.clip();
   g.fillStyle = '#03070d'; g.fillRect(x, y, w, h);
   const band = g.createLinearGradient(0, y, 0, y + h); band.addColorStop(0, 'rgba(13,64,102,0)'); band.addColorStop(0.5, 'rgba(13,64,102,0.35)'); band.addColorStop(1, 'rgba(13,64,102,0)');
@@ -7439,11 +7439,15 @@ function drawHoloPreview(g, x, y, w, h, text, t, on) {
     c.font = `800 ${fs}px system-ui, sans-serif`; c.textBaseline = 'middle'; c.fillStyle = '#fff'; c.fillText(s, 0, h * 0.52); holoPv.key = key;
     holoPv.tint = ['#40e6ff', '#ff1a99', '#3366ff'].map(col => { const k = document.createElement('canvas'); k.width = cv.width; k.height = h; const kc = k.getContext('2d'); kc.drawImage(cv, 0, 0); kc.globalCompositeOperation = 'source-in'; kc.fillStyle = col; kc.fillRect(0, 0, k.width, h); return k; });
   }
-  const tw = holoPv.cv.width, off = on ? (t * 0.11 * w) % tw : 0, flick = 0.9 + 0.1 * Math.sin(t * 37) * Math.sin(t * 13);
+  const tw = holoPv.cv.width, off = on ? (t * 0.11 * (speed / 5) * w) % tw : 0, flick = 0.9 + 0.1 * Math.sin(t * 37) * Math.sin(t * 13);
   g.globalCompositeOperation = 'lighter';
   for (let xx = x - off; xx < x + w; xx += tw) {
-    g.globalAlpha = 0.45 * flick; g.drawImage(holoPv.tint[1], xx + 2, y); g.drawImage(holoPv.tint[2], xx - 2, y);
-    g.globalAlpha = flick; g.drawImage(holoPv.tint[0], xx, y);
+    for (let sx = 0; sx < tw; sx += 6) {   // #1010 drawn in 6 px slices so WAVE can bend the line like the shader
+      const dx = xx + sx; if (dx + 6 < x || dx > x + w) continue;
+      const dy = wave * 0.011 * h * Math.sin((sx / w) * 6.2832 * 4 - t * 3), sw = Math.min(6, tw - sx);
+      g.globalAlpha = 0.45 * flick; g.drawImage(holoPv.tint[1], sx, 0, sw, h, dx + 2, y - dy, sw, h); g.drawImage(holoPv.tint[2], sx, 0, sw, h, dx - 2, y - dy, sw, h);
+      g.globalAlpha = flick; g.drawImage(holoPv.tint[0], sx, 0, sw, h, dx, y - dy, sw, h);
+    }
   }
   g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1;
   for (let yy = 0; yy < h; yy += 2) { const a = 0.28 * (0.5 - 0.5 * Math.sin(yy / h * 90 - t * 9)); g.fillStyle = `rgba(3,7,13,${a.toFixed(3)})`; g.fillRect(x, y + yy, w, 1); }
@@ -11296,7 +11300,7 @@ function drawToolsPage() {
   if (page === 'scroller') {
     const y0 = head('SCROLLER', scrollFromVP ? 'visuals' : 'vj');
     const pvH = Math.round((R - L) * 0.3 / 3.4);   // #1009 a mockup of the holographic scroller itself (same 3.4 x 0.3 m shape), not the retired sine letters
-    drawHoloPreview(g, L, y0, R - L, pvH, scroller.text || '', performance.now() / 1000, scroller.on);
+    drawHoloPreview(g, L, y0, R - L, pvH, scroller.text || '', performance.now() / 1000, scroller.on, scroller.speed, scroller.wave);
     let y = y0 + pvH + 8; const bw = P ? (R - L - 6) / 2 : 200;
     btn(L, y, bw, 38, 'EDIT TEXT', false, () => openKbd('SCROLLER TEXT', scroller.text, true, 120, t => { t = cleanText(t, 120); if (t.trim()) scroller.start(t); else scroller.stop(); }, 'scroller'));
     btn(L + bw + 6, y, bw, 38, scroller.on ? 'STOP' : 'START', scroller.on, () => { if (scroller.on) scroller.stop(); else scroller.start(); });
