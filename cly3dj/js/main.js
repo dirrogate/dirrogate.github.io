@@ -60,7 +60,7 @@ import * as media from './medialib.js';
 import { makePerfCap } from './perfcap.js';
 import { Stage, FlightCase } from './layout.js';
 import { loadCaseKit } from './flightcase.js';
-import { FACTORY_TAPES } from './acid-tapes.js';   // #619 DIRROACID micro-cassettes
+import { FACTORY_TAPES, buildTape } from './acid-tapes.js';   // #619 DIRROACID micro-cassettes; #1005 Mk2 tapes + KEYSYNC
 import { setRecordTexSize, setGrooveK } from './textures.js';
 import {
   initMaterials, MAT, tabletBodyMat, TABLET_T, makeDeck, makeButton, makeMixer, makeCrate, makeMilkCrate, loadMilkCrate, loadMilkCrateBaked, upgradeMilkCrate, loadRecordCrateBaked, upgradeRecordCrate, loadMixerParts, initKTX2, loadBaked, MILK_CREDIT, Record3D, armYawForRadius,
@@ -4784,6 +4784,7 @@ async function loadSide(d) {
   const token = ++d.loadToken;
   const rec3d = d.record; const side = rec3d.sideUp; const t = rec3d.track(side);
   d.side = side; d.track = t; d.loaded = false; d.duration = t ? t.duration : 0;
+  if (side === 'B' && t && !t.missing) sideBUpDeck = d.i;   // #1007 the last record put down / flipped with Side B up is the SIDEB-BED / SIDEB-VOX source
   engine.unload(d.i);
   if (!t || t.missing) { toast(`Deck ${d.name}: side ${side} is blank`); return; }
   d.loading = true;
@@ -5152,11 +5153,44 @@ function pressControl(c, src) { // buttons; returns true if handled (src: who pr
 const LOOP_HOLD = 0.8;
 const looper = { state: 'empty', mask: [false, false], t0: 0, len: 0, r: 0, data: null, slot: 0, hold: null, clearT: -1e9, bpm: 0 };
 const loopSlots = [null, null, null, null];
-const loopUI = { sel: 'out', zoom: 1, store: false, del: 0, msg: '', msgT: 0, loaded: null, banks: null, bankDel: '', drag: null };
+const loopUI = { sel: 'out', zoom: 1, store: false, del: 0, msg: '', msgT: 0, loaded: null, banks: null, bankDel: '', drag: null,
+  view: 'perform', padOn: [false, false, false], q: localStorage.getItem('vire.loopQ') !== '0' };   // #1007 PERFORM / EDIT views; pads sounding; light quantize
+var sideBUpDeck = -1;   // #1007 (var: loadSide can run before this line)
+const PAD_SNAP = 0.2;   // #1007 a pad tap within 0.2 beat of a beat of the bed lands on it
+const padSent = [undefined, undefined, undefined];
+function syncPads() {   // #1007 slots 2..4 -> the worklet's pad voices, when a slot changes
+  if (!engine.looper) return;
+  for (let i = 0; i < 3; i++) { const S = loopSlots[i + 1] || null; if (padSent[i] !== S) { padSent[i] = S; engine.looperPadLoad(i, S); } }
+}
+function bedBeats() {   // beats in the bed loop now playing (0 = unknown: no quantize)
+  const L = looper.data; if (!L || !L.bpm || looper.state !== 'play') return 0;
+  const n = Math.round((L.b - L.a) / L.sr * L.bpm / 60); return n >= 1 && n <= 128 ? n : 0;
+}
+function padFire(n) {   // slots 2..4
+  const S = loopSlots[n - 1]; if (!S) { loopSay(`SLOT ${n} is empty: SIDEB-VOX, or STORE a take there`, 2000); return; }
+  if (looper.state === 'rec') { loopSay('Finish the take first (press REC)'); return; }
+  syncPads(); const q = loopUI.q ? bedBeats() : 0;
+  engine.looperPadFire(n - 2, q, PAD_SNAP);
+}
+function bedTap() {   // slot 1: start / stop the bed
+  const S = loopSlots[0]; if (!S) { loopSay('SLOT 1 (BED) is empty: SIDEB-BED, or STORE a take there', 2000); return; }
+  if (looper.state === 'rec') { loopSay('Finish the take first (press REC)'); return; }
+  if (looper.data === S && looper.state === 'play') { engine.looperStop(); looper.state = 'stop'; }
+  else { if (looper.data !== S) { undoPush({ kind: 'load', L: looper.data, slot: looper.slot }); loopArm(S, 1); } engine.looperPlay(); looper.state = 'play'; }
+  drawMixScreen();
+}
+function loopPlayTap() {   // #1007 tablet PLAY/CLR: play / stop the loop in the looper (hold = clear)
+  if (looper.state === 'rec') { pressLooper('tablet'); return; }
+  if (looper.state === 'play') { engine.looperStop(); looper.state = 'stop'; }
+  else if (looper.state === 'stop') { engine.looperPlay(); looper.state = 'play'; }
+  else loopSay('Nothing to play: REC a take or tap a slot', 1800);
+  drawMixScreen();
+}
 const LOOP_ZOOMS = [1.0, 0.25, 0.05];   // half window of the close-up view, seconds
 function loopSay(s, ms = 3000) { loopUI.msg = s; loopUI.msgT = performance.now() + ms; toast(s, Math.min(ms, 2600)); if (toolsPage === 'looper' || toolsPage === 'loopbanks') drawMixScreen(); }
 engine.onLooper = m => {
   if (m.type === 'lpos') { looper.r = m.r; return; }
+  if (m.type === 'pad') { loopUI.padOn[m.i] = !!m.on; if (m.on) loopUI.padLast = { wait: m.wait, off: m.off }; if (toolsPage === 'looper') drawMixScreen(); return; }
   if (m.type === 'data') {   // a finished take: keep it for the waveform and the slots
     looper.data = { len: m.len, sr: m.sr, a: 0, b: m.len, mask: m.mask, bufs: m.bufs, src: m.mask[0] && m.mask[1] ? 'A+B' : m.mask[0] ? 'A' : 'B', bpm: looper.bpm, t: Date.now(), name: '' };
     looper.slot = 0; looper.peaks = null; if (toolsPage === 'looper') drawMixScreen(); return;
@@ -5170,8 +5204,11 @@ engine.onLooper = m => {
 // #607 the synth starts with its own defaults (120 BPM, other delay settings); send it what the page shows, once it exists
 engine.onAcidReady = () => {
   const P = { bpm: acidUI.tempo, tuning: acidUI.tuning, cutoff: acidUI.cutoff, resonance: acidUI.reso, envMod: acidUI.envMod, decay: acidUI.decay,
-    accent: acidUI.accent, overdrive: acidUI.overdrive, delayTime: acidUI.delayTime, delayFeedback: acidUI.delayFeedback, waveform: acidUI.waveform, transpose: acidUI.transpose };
+    accent: acidUI.accent, overdrive: acidUI.overdrive, delayTime: acidUI.delayTime, delayFeedback: acidUI.delayFeedback, waveform: acidUI.waveform, transpose: acidUI.transpose, voice: acidUI.voice, keyCents: 0,
+    pump: acidUI.pump, reverb: acidUI.reverb, lfoBars: acidUI.lfoBars, ping: acidUI.ping };
+  acidUI.build = false;
   for (const k in P) engine.setAcidParam(k, P[k]);
+  acidKey.k = null; acidKey.sig = '';   // #1005 KEYSYNC sends its state again
   engine.setAcidTrackMode(acidUI.mode <= 1); engine.setAcidTrack(acidUI.trackIdx); engine.setAcidPattern(acidUI.pattern);
   engine.setAcidVol(mixVal['acid.vol'] ?? 0.8); engine.setAcidCue(acidCueOn);
   if (acidUI.running) engine.setAcidRun(true);
@@ -5184,6 +5221,8 @@ engine.onAcid = m => {
     if (m.bar !== undefined) acidUI.bar = m.bar;
     acidUI.stepAccent = !!m.accent;
     if (toolsPage === 'acid') drawMixScreen();
+  } else if (m.type === 'build') {   // #1006 the drop landed
+    acidUI.build = !!m.on; if (toolsPage === 'acid') drawMixScreen();
   }
 };
 function pressLooper(src = 'mouse') {   // the mixer button, the tablet transport button: same four steps
@@ -5191,17 +5230,16 @@ function pressLooper(src = 'mouse') {   // the mixer button, the tablet transpor
   const now = performance.now() / 1000;
   if (src !== 'tablet') looper.hold = { t0: now, seen: now, src, done: false };
   const st = looper.state;
-  if (st === 'empty') {
+  if (st !== 'rec') {   // #1007 LOOP / REC only records: a new take (the old loop goes on the undo list); pressed again = loop it. Hold = clear
     const mask = [cueOn[0], cueOn[1]];
     if (!mask[0] && !mask[1]) { loopSay('LOOP: switch CUE on for the channel to sample first', 2400); return; }
     const di = mask[0] ? 0 : 1, d = decks[di], rate = Math.abs(engine.state.decks[di].rate) || 0;
     looper.bpm = d && d.track && bpmOf(d.track) && rate > 0.3 ? bpmOf(d.track) * rate : 0;
+    if (looper.data) undoPush({ kind: 'clear', L: looper.data, slot: looper.slot });
     looper.mask = mask; looper.t0 = now; looper.state = 'rec'; looper.data = null; looper.slot = 0;
     engine.looperRec(mask);
     toast(`LOOP: sampling ${mask[0] && mask[1] ? 'A + B' : mask[0] ? 'A' : 'B'} (cue, before EQ). Press again to loop it`, 2400);
-  } else if (st === 'rec') { looper.recEnding = true; engine.looperPlay(); looper.state = 'play'; }
-  else if (st === 'play') { engine.looperStop(); looper.state = 'stop'; }
-  else if (st === 'stop') { engine.looperPlay(); looper.state = 'play'; }
+  } else { looper.recEnding = true; engine.looperPlay(); looper.state = 'play'; }
   if (toolsPage === 'looper') drawMixScreen();
 }
 function toggleLooper(src) { pressLooper(src); }   // #458 name kept
@@ -5300,6 +5338,7 @@ function clearLooper() {
 function holdLooper(src) { const h = looper.hold; if (h && h.src === src) h.seen = performance.now() / 1000; }
 function releaseLooper(src) { if (looper.hold && looper.hold.src === src) looper.hold = null; }
 function stepLooper() {
+  syncPads();
   const h = looper.hold; if (!h || h.done) return;
   const now = performance.now() / 1000;
   if (h.src !== 'mouse' && now - h.seen > 0.15) { looper.hold = null; return; }   // lost contact (tracking gap): no clear
@@ -5433,25 +5472,12 @@ function detectSideBBandsFromAudio(ab) {
   });
 }
 function hasSideBOnPlatter(d) { return !!(d && d.record && d.side === 'B' && d.track && !d.track.missing); }
-async function loopLoadSideB() {
+async function loopLoadSideB(part = 'bed') {   // #1007 'bed' = its loop into SLOT 1 only; 'vox' = its first 3 VOX into SLOTS 2-4 only
   if (!engine.ctx || sideBBusy) return;
-  if (looper.state === 'rec') { loopSay('Finish the take first (press LOOP)'); return; }
-  // Cycle to the next turntable first; if only one turntable has Side B up, pick it on first press (or if its record changed)
-  let target = null;
-  if (sideBLastDeck < 0) {
-    target = decks.find(hasSideBOnPlatter) || null;
-  } else {
-    const next = decks[(sideBLastDeck + 1) % decks.length];
-    const cur = decks[sideBLastDeck];
-    if (hasSideBOnPlatter(next)) target = next;
-    else if (hasSideBOnPlatter(cur) && cur.track.id !== sideBLastTrackId) target = cur;
-  }
-  if (!target) {
-    const nextName = sideBLastDeck >= 0 ? decks[(sideBLastDeck + 1) % decks.length].name : 'A/B';
-    loopSay(sideBLastDeck >= 0 ? `Deck ${nextName}: no Side B facing up` : 'No Side B facing up on Deck A or B', 2000);
-    drawMixScreen();
-    return;
-  }
+  if (looper.state === 'rec') { loopSay('Finish the take first (press REC)'); return; }
+  // the source: the last record put down / flipped with Side B up, if it is still up; else any deck with Side B up
+  const target = hasSideBOnPlatter(decks[sideBUpDeck]) ? decks[sideBUpDeck] : decks.find(hasSideBOnPlatter) || null;
+  if (!target) { loopSay('No record with Side B up on Deck A or B', 2000); drawMixScreen(); return; }
   sideBBusy = true;
   try {
     const t = target.track, ch = target.i, sr = engine.ctx.sampleRate;
@@ -5477,8 +5503,8 @@ async function loopLoadSideB() {
     if (!bands || !bands.length) bands = detectSideBBandsFromAudio(ab);
     const loops = bands.filter(b => b.kind === 'loop');
     const voxes = bands.filter(b => b.kind === 'vocal');
-    const picks = [loops[0] || null, voxes[0] || null, voxes[1] || null, voxes[2] || null];
-    if (!picks.some(Boolean)) { loopSay(`Deck ${target.name} Side B: no loops or VOX found`, 2500); return; }
+    const picks = part === 'bed' ? [loops[0] || null] : [voxes[0] || null, voxes[1] || null, voxes[2] || null];
+    if (!picks.some(Boolean)) { loopSay(`Deck ${target.name} Side B: no ${part === 'bed' ? 'loop' : 'VOX'} found`, 2500); return; }
     const maxSamp = Math.round(29.9 * sr), bpm = (tag.sideb && tag.sideb.bpm) || bpmOf(t) || 0;
     const ch0 = ab.getChannelData(0), ch1 = ab.numberOfChannels > 1 ? ab.getChannelData(1) : ch0;
     const nextSlots = picks.map(b => {
@@ -5493,22 +5519,16 @@ async function loopLoadSideB() {
       const s1 = Math.max(s0 + 64, Math.min(ch0.length, s0 + Math.min(maxSamp, Math.round(Math.max(0.25, dur) * sr))));
       const L = ch0.slice(s0, s1), R = ch1.slice(s0, s1);
       const bufs = [null, null]; bufs[ch] = [L, R];
-      return { len: L.length, sr, a: 0, b: L.length, mask: [ch === 0, ch === 1], bufs, src: target.name, bpm, t: Date.now(), name: b.label || '' };
+      return { len: L.length, sr, a: 0, b: L.length, mask: [ch === 0, ch === 1], bufs, src: target.name, bpm, t: Date.now(), name: b.label || '', from: `${t.title || ''} (DECK ${target.name})` };
     });
     undoPush({ kind: 'slots', prev: loopSlots.slice() });
-    for (let i = 0; i < loopDb.SLOTS; i++) { loopSlots[i] = nextSlots[i]; await loopDb.saveSlot(i + 1, nextSlots[i]); }
-    const firstIdx = nextSlots.findIndex(Boolean);
-    if (firstIdx >= 0) {
-      const S = nextSlots[firstIdx];
-      if (engine.looper) engine.looperLoad(S);
-      looper.data = S; looper.slot = firstIdx + 1; looper.peaks = null; looper.state = 'stop'; looper.r = S.a;
-    } else {
-      if (engine.looper) engine.looperClear();
-      looper.data = null; looper.slot = 0; looper.state = 'empty';
-    }
+    const off = part === 'bed' ? 0 : 1;
+    for (let k = 0; k < nextSlots.length; k++) { const n = off + k; if (part === 'bed' && looper.data === loopSlots[n] && looper.data) { engine.looperClear(); looper.data = null; looper.slot = 0; looper.state = 'empty'; } loopSlots[n] = nextSlots[k]; await loopDb.saveSlot(n + 1, nextSlots[k]); }
+    if (part === 'bed' && nextSlots[0] && looper.state !== 'play') loopArm(nextSlots[0], 1);   // armed: tap BED to start it
+    syncPads();
     sideBLastDeck = target.i; sideBLastTrackId = t.id;
-    const filled = nextSlots.filter(Boolean).length;
-    loopSay(`SIDE B Deck ${target.name}: ${t.title} (${filled} slots armed)`, 2600);
+    if (part === 'bed') loopUI.bedFrom = nextSlots[0] ? nextSlots[0].from : ''; else loopUI.voxFrom = `${t.title || ''} (DECK ${target.name})`;
+    loopSay(part === 'bed' ? `BED from Deck ${target.name}: ${t.title}${bpm ? ' · ' + bpm.toFixed(1) + ' BPM' : ''}` : `VOX from Deck ${target.name}: ${t.title} (${nextSlots.filter(Boolean).length} pads)`, 2600);
     drawMixScreen();
   } catch (e) {
     console.warn('sideb looper', e);
@@ -7913,6 +7933,55 @@ function lanePeaks(L, ch, s0, s1, bins) {
   }
   return out;
 }
+// #1007 LOOP MASTER PERFORM view: SLOT 1 = the BED (tap = start / stop, it keeps looping), SLOTS 2-4 = VOX pads (tap = play once
+// over the bed, tap again = restart, several at once, a light quantize to the nearest beat). Big REC and PLAY/CLR squares.
+function drawLoopPerform(T, U) {
+  const { g, W, H, txt, gad, panel, logo, tbY, tbH } = U, st = looper.state;
+  const bev = (x, y, w, h, up) => { g.fillStyle = up ? AM.hi : AM.lo; g.fillRect(x, y, w, 2); g.fillRect(x, y, 2, h); g.fillStyle = up ? AM.lo : AM.hi; g.fillRect(x, y + h - 2, w, 2); g.fillRect(x + w - 2, y, 2, h); };
+  const big = (x, y, w, h, lab, sub, on, col, act, long) => {
+    g.fillStyle = on ? col : AM.face; g.fillRect(x, y, w, h); bev(x, y, w, h, !on);
+    const lw = long ? w - 26 : w, px = lmFit(lab, lw, 3); txt(lab, x + (lw - bitWidth(cleanText(lab), px)) / 2, y + h / 2 - 7 * px / 2 - (sub ? 6 : 0), px, on ? '#fff' : col);   // room for the long-press mark
+    if (sub) { const sp = lmFit(sub, w, 1.25); txt(lmCut(sub, w - 8, sp), x + 4 + Math.max(0, (w - 8 - bitWidth(cleanText(sub), sp)) / 2), y + h - 7 * sp - 8, sp, on ? '#fff' : AM.dimT); }
+    const hit = { x, y, w, h, act }; if (long) hit.long = long; VP_HIT.push(hit); return hit;
+  };
+  const y0 = tbY + tbH + 4;
+  { const B = loopSlots[0], bpm = B && B.bpm ? ` · ${B.bpm.toFixed(1)} BPM` : '', vx = loopSlots[1] || loopSlots[2] || loopSlots[3];
+    const line = `BED: ${B ? (B.from || B.name || 'TAKE') + bpm : 'EMPTY'}    VOX: ${vx ? (vx.from || vx.name || 'TAKES') : 'EMPTY'}`;
+    txt(lmCut(line, W - 16, 1.25), 8, y0 + 2, 1.25, AM.txt); }
+  const by = y0 + 16, bh = 184;
+  // transport squares
+  const rec = st === 'rec';
+  big(8, by, 100, 100, rec ? 'LOOP IT' : 'REC', rec ? `${(performance.now() / 1000 - looper.t0).toFixed(1)} S` : 'CUE CHANNEL', rec, AM.red, () => pressLooper('tablet'), clearLooper);
+  big(112, by, 100, 100, st === 'play' ? 'STOP' : 'PLAY', 'HOLD = CLEAR', st === 'play', '#1f9a4a', loopPlayTap, clearLooper);
+  { const vy = by + 106, vh = 36, lw = 70, v = mixVal['loop.vol'] ?? 0.8, tx = 8 + lw, tw = 204 - lw;   // LOOP VOL (same as the mixer knob)
+    g.fillStyle = AM.face; g.fillRect(8, vy, 204, vh); bev(8, vy, 204, vh, true); txt('VOLUME', 14, vy + (vh - 10) / 2, 1.5, AM.txt);
+    g.fillStyle = '#1b1d22'; g.fillRect(tx, vy + 6, tw - 6, vh - 12); g.fillStyle = '#c9ccd4'; g.fillRect(tx + 3, vy + 9, Math.max(4, (tw - 12) * v), vh - 18);
+    VP_HIT.push({ x: tx, y: vy, w: tw, h: vh, drag: true, act: px => { setMix('loop.vol', clamp((px - tx - 3) / (tw - 12), 0, 1)); drawMixScreen(); } }); }
+  { const qy = by + 148, qh = 36;
+    gad(8, qy, 100, qh, loopUI.q ? 'QUANTIZE ON' : 'QUANTIZE OFF', false, () => { loopUI.q = !loopUI.q; localStorage.setItem('vire.loopQ', loopUI.q ? '1' : '0'); }, false, loopUI.q ? AM.grn : AM.txt);
+    gad(112, qy, 100, qh, loopUI.store ? 'TAP A SLOT' : 'STORE', loopUI.store, () => { if (!looper.data) { loopSay('Nothing to store: record a take first'); return; } loopUI.store = !loopUI.store; loopUI.del = 0; }, !looper.data); }
+  // the four pads
+  for (let n = 1; n <= 4; n++) {
+    const x = 220 + (n - 1) * 106, S = loopSlots[n - 1], del = loopUI.del === n, flash = loopUI.store && Math.floor(performance.now() / 300) % 2;
+    const on = n === 1 ? !!S && looper.data === S && st === 'play' : loopUI.padOn[n - 2];
+    const armed = n === 1 && !!S && looper.data === S && st === 'stop';
+    const col = del ? AM.red : on ? '#1f9a4a' : armed ? AM.amb : S ? AM.cyan : AM.dimT;
+    const lab = del ? 'EMPTY?' : n === 1 ? 'BED' : `VOX ${n - 1}`;
+    const sub = S ? `${(S.name || '').slice(0, 14)}  ${((S.b - S.a) / S.sr).toFixed(1)}S` : 'EMPTY';
+    big(x, by, 100, bh, lab, sub, on || del || flash, col, () => {
+      if (loopUI.del || loopUI.store) { loopSlotTap(n); drawMixScreen(); return; }
+      if (n === 1) bedTap(); else padFire(n);
+    });   // emptying a slot: EDIT view (hold a slot there)
+    if (n === 1 && S) { const sn = n === 1 && st === 'play' && looper.data === S ? 'TAP = STOP' : 'TAP = START'; txt(sn, x + (100 - bitWidth(sn, 1)) / 2, by + 10, 1, on ? '#fff' : AM.dimT); }
+  }
+  // SIDE B + banks
+  { const rx = 644, rw = W - 8 - rx, anySB = decks.some(hasSideBOnPlatter), c = anySB ? AM.cyan : AM.dimT;
+    gad(rx, by, rw, 44, sideBBusy ? 'LOADING…' : 'SIDEB-BED', false, () => loopLoadSideB('bed'), sideBBusy, c);
+    gad(rx, by + 48, rw, 44, sideBBusy ? 'LOADING…' : 'SIDEB-VOX', false, () => loopLoadSideB('vox'), sideBBusy, c);
+    gad(rx, by + 96, rw, 42, 'SAVE BANK', false, () => { const d = new Date(), def = `BANK ${d.getDate()} ${d.toLocaleString('en', { month: 'short' }).toUpperCase()} ${String(d.getHours()).padStart(2, '0')}${String(d.getMinutes()).padStart(2, '0')}`; openKbd('LOOP BANK NAME (saves all 4 slots)', def, false, 40, t => loopSaveBank(t.trim() || def), 'looper'); }, !loopSlots.some(Boolean));
+    gad(rx, by + 142, rw, 42, 'LOAD BANK', false, loopOpenBanks); }
+  logo(8, by + bh + 6, W - 16, H - (by + bh + 6) - 4);
+}
 function drawLooperPage(page, T) {
   const { g, W, H, P, L, R } = T;
   const txt = (s, x, y, px, col) => drawBitText(g, cleanText(s), Math.round(x), Math.round(y), px, col, px >= 1.5);
@@ -7940,10 +8009,10 @@ function drawLooperPage(page, T) {
     const word = (s, fx, fy, sz) => { g.font = `italic 700 ${sz}px "Times New Roman", Georgia, serif`;
       g.fillStyle = '#16171c'; g.fillText(s, fx + 1.5, fy + 1.5); g.fillStyle = '#a3a9b6'; g.fillText(s, fx - 1, fy - 1); g.fillStyle = '#5f6470'; g.fillText(s, fx, fy); };
     g.font = `italic 700 ${big}px "Times New Roman", Georgia, serif`; const bw = g.measureText('LoopMaster').width;
-    const sm = Math.round(big * 0.45); word('LoopMaster', cx + sm * 1.1, by, big);
-    word('Dirro', cx - bw / 2 - sm * 0.2, by - big * 0.45, sm);
+    const sm = Math.round(big * 0.45); g.font = `italic 700 ${sm}px "Times New Roman", Georgia, serif`; const dw = g.measureText('Dirro').width;
+    const x0 = cx - (dw + sm * 0.25 + bw) / 2;   // #1007 owner: the whole mark centred, no credit line
+    g.textAlign = 'left'; word('Dirro', x0, by - big * 0.45, sm); word('LoopMaster', x0 + dw + sm * 0.25, by + big * 0.12, big);
     g.restore();
-    const cr = 'DIRRODJ VINYL LOOPER  2026 DIRROGATE', cpx = P ? 1 : 1.25; txt(cr, x + (w - bitWidth(cr, cpx)) / 2, y + h - 7 * cpx - (P ? 6 : 3), cpx, '#7d838f');
   };
   g.fillStyle = AM.scr; g.fillRect(0, 0, W, H);
   // ---------- screen title bar: name, readout box, gadgets (DJ TOOLS / PREVIEW / BACK)
@@ -7954,6 +8023,7 @@ function drawLooperPage(page, T) {
   { const gh = tbH - 8, gy = tbY + 3; let gx = R;
     const nav = [['BACK', navCan() ? navBack : null, !navCan(), P ? 58 : 70], ['PREVIEW', () => setMonitor(!monOn), false, P ? 70 : 84]];
     if (!P) nav.push([page === 'loopbanks' ? 'LOOPER' : 'DJ TOOLS', () => setTools(page === 'loopbanks' ? 'looper' : 'dj'), false, 92]);
+    if (!P && page === 'looper') nav.push([loopUI.view === 'perform' ? 'EDIT' : 'PERFORM', () => { loopUI.view = loopUI.view === 'perform' ? 'edit' : 'perform'; drawMixScreen(); }, false, 84]);   // #1007
     for (const [lab, act, dim, w] of nav) { gx -= w; creamGad(gx, gy, w, gh, lab === 'PREVIEW' && monOn ? 'PREVIEW *' : lab, act, dim); gx -= 4; }
     T.navX = gx;
   }
@@ -7998,6 +8068,7 @@ function drawLooperPage(page, T) {
   else { dX = T.navX - 300; dY = tbY + 4; dW = 296; dH = tbH - 8; wx = 8; wy = tbY + tbH + 4; ww = W - 16; wh = 92; }
   if (!P) { const tw = bitWidth('LOOP MASTER', 2) + 16; dX = Math.max(L + tw, dX); dW = T.navX - 4 - dX; }
   dispBox(dX, dY, dW, dH);
+  if (!P && loopUI.view === 'perform') { drawLoopPerform(T, { g, W, H, txt, gad, panel, logo, tbY, tbH }); return; }   // #1007
   sy = wy + wh + 2;
   // ---------- view window (samples)
   if (Ld && loopUI.vFor !== Ld) { loopUI.vFor = Ld; loopUI.v0 = 0; loopUI.v1 = Ld.len; }
@@ -8085,21 +8156,23 @@ function drawLooperPage(page, T) {
   const loadG = (x, y, w, h) => gad(x, y, w, h, 'LOAD BANK', false, loopOpenBanks);
   // gemini_neon 2026-11-19: SIDE B button replaces redundant DJ TOOLS below LOAD BANK (DJ TOOLS stays in top title bar)
   const anySideB = decks.some(hasSideBOnPlatter);
-  const sideBG = (x, y, w, h) => gad(x, y, w, h, sideBBusy ? 'LOADING…' : 'SIDE B', false, loopLoadSideB, sideBBusy, anySideB ? AM.cyan : AM.dimT);
+  const sideBG = (x, y, w, h) => { const hw = (w - gap) / 2;   // #1007 SIDEB-BED (its loop -> SLOT 1) / SIDEB-VOX (first 3 VOX -> SLOTS 2-4)
+    gad(x, y, hw, h, sideBBusy ? '…' : 'SB BED', false, () => loopLoadSideB('bed'), sideBBusy, anySideB ? AM.cyan : AM.dimT);
+    gad(x + hw + gap, y, hw, h, sideBBusy ? '…' : 'SB VOX', false, () => loopLoadSideB('vox'), sideBBusy, anySideB ? AM.cyan : AM.dimT); };
   const zoomTo = f => { const c = loopUI.sel === 'in' ? Ld.a : Ld.b, s = (v1 - v0) * f; setView(c - s / 2, c + s / 2); };
   const viewGads = [[P ? 'SHOW RNG' : 'SHOW RANGE', () => { const m = (Ld.b - Ld.a) * 0.06; setView(Ld.a - m, Ld.b + m); }], ['SHOW ALL', () => setView(0, len)], ['ZOOM', () => zoomTo(0.25)], ['TELE', () => zoomTo(4)]];
   const markGads = [['IN', loopUI.sel === 'in', () => { loopUI.sel = 'in'; }], ['OUT', loopUI.sel === 'out', () => { loopUI.sel = 'out'; }], ['ALL', false, () => loopRegion(0, Ld.len)], ['FIX', false, loopFix]];   // #500 FIX LOOP
   const editGads = [['CUT', () => loopCopy(true), dimE], ['COPY', () => loopCopy(false), dimE], ['PASTE', loopPaste, !loopClip.bufs || st === 'rec'], ['UNDO', loopUndoDo, !loopUndo.length]];   // #474
   const nudgeGads = [['-10MS', () => loopNudge(-10)], ['-1MS', () => loopNudge(-1)], ['+1MS', () => loopNudge(1)], ['+10MS', () => loopNudge(10)]];
   if (!P) {
-    const gy = sy, rH = 26, gH = 3 * rH + 2 * gap + 8, x0 = 8;
+    const gy = sy, rH = Math.floor((H - 4 - sy - 8 - 2 * gap) / 3), gH = 3 * rH + 2 * gap + 8, x0 = 8;   // #1008 EDIT: no logo, the rows take its room
     const grp = (x, w) => { panel(x, gy, w, gH); return [x + 4, gy + 4, w - 8]; };
     let [x, y, w] = grp(x0, 120);   // slots
     { const hw = (w - gap) / 2; slotG(x, y, hw, rH, 1); slotG(x + hw + gap, y, hw, rH, 2); slotG(x, y + rH + gap, hw, rH, 3); slotG(x + hw + gap, y + rH + gap, hw, rH, 4); storeG(x, y + 2 * (rH + gap), w, rH); }
     [x, y, w] = grp(x0 + 126, 108);   // transport
     txt(stTxt, x + (w - bitWidth(stTxt, 2)) / 2, y + 5, 2, AM.cyan);
-    { const bh = 2 * rH + gap, hit = gad(x, y + rH, w, bh, '', st !== 'empty', () => pressLooper('tablet'), false, stCol); hit.long = clearLooper;   // #474 REC / PLAY / CLR stacked
-      const lp = 1.75, off = st !== 'empty' ? 1 : 0; ['REC', 'PLAY', 'CLEAR'].forEach((l, i) => txt(l, x + (w - bitWidth(l, lp)) / 2, y + rH + (bh - 3 * 7 * lp - 2 * 4) / 2 + i * (7 * lp + 4) + off, lp, stCol)); }
+    { const rec = st === 'rec', h1 = gad(x, y + rH, w, rH, rec ? 'LOOP IT' : 'REC', rec, () => pressLooper('tablet'), false, rec ? AM.red : AM.txt); h1.long = clearLooper;   // #1007 REC apart from PLAY/CLR
+      const h2 = gad(x, y + 2 * rH + gap, w, rH, st === 'play' ? 'STOP' : 'PLAY', st === 'play', loopPlayTap, false, st === 'play' ? AM.grn : st === 'stop' ? AM.amb : AM.txt); h2.long = clearLooper; }
     [x, y, w] = grp(x0 + 240, 196);   // markers
     { const mw = [38, 44, 40, w - 122 - 3 * gap]; let mx = x; markGads.forEach(([l, on, a], i) => { gad(mx, y, mw[i], rH, l, on, a, dimE, l === 'FIX' ? AM.grn : null); mx += mw[i] + gap; });   // #500 FIX LOOP gets the last slot
       const w4 = (w - 3 * gap) / 4; nudgeGads.forEach(([l, a], i) => gad(x + i * (w4 + gap), y + rH + gap, w4, rH, l, false, a, dimE));
@@ -8109,7 +8182,6 @@ function drawLooperPage(page, T) {
     [x, y, w] = grp(x0 + 634, W - 8 - (x0 + 634));   // banks
     saveG(x, y, w, rH); loadG(x, y + rH + gap, w, rH);
     sideBG(x, y + 2 * (rH + gap), w, rH);   // gemini_neon 2026-11-19: replaced DJ TOOLS with SIDE B
-    logo(8, gy + gH + 4, W - 16, H - (gy + gH + 4) - 4);
   } else {
     const rH = 34, x = L, w = R - L; let y = sy;
     panel(x, y, w, 2 * rH + 18); txt(stTxt, x + 8, y + 7, 2, AM.cyan); { const hit = gad(x + 4, y + 26, w - 8, rH + 18 - 6, act, st !== 'empty', () => pressLooper('tablet'), false, stCol); hit.long = clearLooper; } y += 2 * rH + 22;
@@ -8498,6 +8570,10 @@ const acidUI = {
   delayTime: 0.38,
   delayFeedback: 0.30,
   waveform: 0,          // 0 = saw, 1 = square
+  voice: 0,             // #1005 0 = 303, 1 = SUB, 2 = SUPER
+  pump: 0, reverb: 0,   // #1006 sidechain-style duck on the beat, plate reverb
+  lfoBars: 0, ping: 0,  // #1006 cutoff LFO over 1 / 2 / 4 / 8 bars (0 off), ping-pong delay
+  build: false,         // #1006 BUILD: rising over 8 bars, drop on the next downbeat
   transpose: 0,         // -12..+12 semitones
   pitchMode: false,
   timeMode: false,
@@ -8737,16 +8813,20 @@ function drawCassette(x, t, side, dx, dy, dw, dh, small) {   // the owner's PNG,
   x.fillText(`${t.bpm} BPM${t.key ? ' · ' + t.key : ''} · ${t.tag}`, dx + 12 * k, dy + 33 * ky, 196 * k);
 }
 function acidPlateRebuild() { if (!ACIDL.tex) return; const c = acidPlateCanvas(); if (!c) return; ACIDL.tex.image = c; ACIDL.tex.needsUpdate = true; }   // the plate goes up again only when the well changes
-function acidTapeApply() {
-  const t = acidTape.loaded; if (!t) return;
+function acidTapeApply(atBar) {
+  const t0 = acidTape.loaded; if (!t0) return;
+  const t = acidKeyedTape(t0);   // #1005 KEYSYNC: the same tape re-rendered in the record's key
   const s = t[acidTape.side] || t.A;
   const multi = !!s.patterns;   // #693 a whole phrase: its bars chained as a TB-03 track, plus the tape's filter curve
   if (engine.acidNode) {
-    engine.acidNode.port.postMessage({ type: 'loadTape', patterns: multi ? s.patterns : [s.bank !== undefined ? { fromBank: s.bank } : s.pattern], track: multi ? { bars: s.chain.map(i => [i, 0]) } : null });
+    engine.acidNode.port.postMessage({ type: 'loadTape', patterns: multi ? s.patterns : [s.bank !== undefined ? { fromBank: s.bank } : s.pattern], track: multi ? { bars: s.chain.map(i => [i, 0]) } : null, atBar: !!atBar });
     engine.acidNode.port.postMessage({ type: 'tapeCut', value: multi ? s.cut : null });
   }
-  const map = { tuning: 'tuning', cutoff: 'cutoff', reso: 'resonance', envMod: 'envMod', decay: 'decay', accent: 'accent', overdrive: 'overdrive', delayTime: 'delayTime', delayFeedback: 'delayFeedback', waveform: 'waveform' };
+  if (atBar) return;   // #1005 a re-key: only the notes change, the DJ's knobs and the running chain stay
+  const map = { tuning: 'tuning', cutoff: 'cutoff', reso: 'resonance', envMod: 'envMod', decay: 'decay', accent: 'accent', overdrive: 'overdrive', delayTime: 'delayTime', delayFeedback: 'delayFeedback', waveform: 'waveform', voice: 'voice', pump: 'pump', reverb: 'reverb', ping: 'ping', lfoBars: 'lfoBars' };   // #1006 tape FX
+  const v0 = acidUI.voice, l0 = acidUI.lfoBars;
   for (const k in map) if (s.sound && s.sound[k] !== undefined) { acidUI[k] = s.sound[k]; engine.setAcidParam(map[k], s.sound[k]); }
+  if (acidUI.voice !== v0 || acidUI.lfoBars !== l0) acidPlateRebuild();   // #1005 VOICE name is printed on its key
   if (!acidUI.lock) { acidUI.tempo = t.bpm; engine.setAcidParam('bpm', t.bpm); }
   if (acidUI.transpose) { acidUI.transpose = 0; engine.setAcidParam('transpose', 0); }
   if (multi) { acidUI.mode = 1; engine.setAcidTrackMode(true); engine.setAcidTrack(7); }   // TRACK PLAY on the tape's chain (slot 7)
@@ -9064,25 +9144,38 @@ function acidReelTurn(da, dt) {   // da rad, + = clockwise
 
 // #618 ACID page layers: the plate (full-res, built once with the cassette deck buttons painted on) and the overlay
 const ACIDL = { plate: null, over: null, tex: null };
+const ACID_VOICES = ['303', 'SUB', 'SUPER'];
 const ACID_DECK_BTNS = [   // plate px (1680 x 663), in the column between the cassette well and TUNING
-  { id: 'play', label: 'PLAY/STOP', x: 342, y: 22, w: 90, h: 34 },   // #636 (owner) the three spread down the well's height (were 22 / 64 / 106)
-  { id: 'lock', label: 'LOCK', x: 342, y: 85, w: 90, h: 34 },
-  { id: 'save', label: 'SAVE', x: 342, y: 148, w: 90, h: 34 },
+  { id: 'play', label: 'PLAY/STOP', x: 342, y: 22, w: 90, h: 32 },   // #636 (owner) spread down the well's height
+  { id: 'lock', label: 'LOCK', x: 342, y: 66, w: 90, h: 32 },   // #1006 LOCK = tempo AND key (KEY key gone, owner)
+  { id: 'voice', label: 'VOICE', x: 342, y: 110, w: 90, h: 32 },   // #1005 303 / SUB / SUPER (printed on the key)
+  { id: 'save', label: 'SAVE', x: 342, y: 154, w: 90, h: 32 },
+  { id: 'lfo', label: 'LFO', x: 52, y: 272, w: 57, h: 34 },   // #1006 under the tray, above D.C. / BAR RESET
+  { id: 'build', label: 'BUILD', x: 114, y: 272, w: 57, h: 34 },
+  { id: 'ping', label: 'PING', x: 176, y: 272, w: 57, h: 34 },
   { id: 'tray', label: 'CASSETTE TRAY', x: 52, y: 214, w: 181, h: 46 },   // #635 / #636 (owner) under the plate's line (y 202), centred on the PATTERN CLEAR / RUN-STOP column (142.5), wide enough for its name
 ];
+const ACID_FX2 = [{ cx: 1170, cy: 162 }, { cx: 1285, cy: 162 }];   // #1006 PUMP, REVERB (plate px)
+const ACID_LFO_BARS = [0, 1, 2, 4, 8];
 const ACID_REELS = [{ x: 117, y: 90 }, { x: 209, y: 90 }];   // the well's two spindles
 const ACID_DLY_NAMES = ['1/16', '1/8T', '1/16.', '1/8', '1/4T', '1/8.', '1/4', '1/4.'];   // must match acid-worklet DLY_BEATS
 function acidPlateCanvas() {
   const img = acidImgs.panel; if (!img.complete || !img.naturalWidth) return null;
   const c = document.createElement('canvas'); c.width = 1680; c.height = 663; const x = c.getContext('2d');
   x.drawImage(img, 0, 0, 1680, 663);
+  // #1006 the TRIGGER IN / CV / GATE jacks are painted over: PUMP and REVERB knobs sit there now
+  x.fillStyle = 'rgb(209,213,222)'; x.fillRect(1104, 46, 246, 150);
+  x.fillStyle = '#1b1c1f'; x.font = '700 15px Arial, Helvetica, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
+  x.fillText('PUMP', ACID_FX2[0].cx, 110); x.fillText('REVERB', ACID_FX2[1].cx, 110);
+  x.font = '600 10px Arial, Helvetica, sans-serif'; x.fillText('ON THE BEAT', ACID_FX2[0].cx, 124); x.fillText('PLATE', ACID_FX2[1].cx, 124);
   if (acidTape.loaded && !CAS3D.up && cassImg.complete && cassImg.naturalWidth) drawCassette(x, acidTape.loaded, acidTape.side, CASS_WELL.x, CASS_WELL.y, CASS_WELL.w, CASS_WELL.h);   // #619
   for (const b of ACID_DECK_BTNS) {   // silver keys like the TB-03's RUN/STOP, legend on the key
     const gr = x.createLinearGradient(0, b.y, 0, b.y + b.h); gr.addColorStop(0, '#f6f7f9'); gr.addColorStop(0.55, '#d9dce1'); gr.addColorStop(1, '#a9adb4');
     x.fillStyle = 'rgba(0,0,0,0.28)'; x.beginPath(); x.roundRect(b.x + 1, b.y + 3, b.w, b.h, 4); x.fill();
     x.fillStyle = gr; x.strokeStyle = '#7d8187'; x.lineWidth = 1.5; x.beginPath(); x.roundRect(b.x, b.y, b.w, b.h, 4); x.fill(); x.stroke();
     x.fillStyle = '#1b1c1f'; x.font = `700 ${(11.5 * b.h / 34).toFixed(1)}px Arial, Helvetica, sans-serif`; x.textAlign = 'center'; x.textBaseline = 'middle';
-    x.fillText(b.label, b.x + 22 + (b.w - 22) / 2, b.y + b.h / 2 + 1, b.w - 30);   // #634 sized to the key   // right of the LED bar, squeezed to fit
+    if (b.w < 70) { x.font = `700 ${(9.5 * b.h / 34).toFixed(1)}px Arial, Helvetica, sans-serif`; x.fillText(b.id === 'lfo' ? (acidUI.lfoBars ? `LFO ${acidUI.lfoBars}` : 'LFO') : b.label, b.x + 20 + (b.w - 20) / 2, b.y + b.h / 2 + 1, b.w - 23); continue; }   // #1006 small keys
+    x.fillText(b.id === 'voice' ? `VOICE ${ACID_VOICES[acidUI.voice]}` : b.id === 'lfo' ? (acidUI.lfoBars ? `LFO ${acidUI.lfoBars}` : 'LFO') : b.label, b.x + 22 + (b.w - 22) / 2, b.y + b.h / 2 + 1, b.w - 30);   // #634 sized to the key   // right of the LED bar, squeezed to fit
   }
   return c;
 }
@@ -9112,6 +9205,49 @@ function stepAcidLock(now) {
   const t = Math.round(b * 100) / 100;
   if (Math.abs(t - acidUI.tempo) >= 0.01) { acidUI.tempo = t; engine.setAcidParam('bpm', t); if (toolsPage === 'acid' && now - acidLock.last > 250) { acidLock.last = now; drawMixScreen(); } }
 }
+// #1005 KEYSYNC (owner): follows LOCK's deck. The record's key = its ID3 / Rekordbox key moved by the deck's speed and pitch
+// (whole semitones change the tonic, the rest goes to the synth as cents, so the 303 sits in tune with the vinyl).
+// Cassettes are re-rendered in that key (minor / major as the record), a bar at a time; bank patterns are shifted onto
+// the tonic by the worklet; the keyboard plays only that key's scale. No key / no LOCK = nothing changes.
+const acidKey = { k: null, sig: '', t: 0, why: '' };
+const acidKeyCache = new Map();
+function acidKeyTarget() {
+  if (!acidUI.lock) { acidKey.why = ''; return null; }   // #1006 LOCK carries the key too
+  const d = decks[acidUI.lock - 1], t = d && d.track;
+  if (!t) { acidKey.why = `no record on deck ${'AB'[acidUI.lock - 1]}`; return null; }
+  const k = parseKey(t.id3Key || t.key);
+  if (!k) { acidKey.why = 'record has no key tag'; return null; }
+  const semis = 12 * Math.log2(Math.abs(d.speed * (1 + d.pitch)) || 1), n = Math.round(semis);
+  acidKey.why = '';
+  return { tonic: ((k.i + n) % 12 + 12) % 12, minor: k.minor, cents: Math.round((semis - n) * 100) };
+}
+function acidKeyedTape(t) {
+  const k = acidKey.k; if (!k || !t.def) return t;
+  const id = t.id + '|' + k.tonic + (k.minor ? 'm' : 'M');
+  let r = acidKeyCache.get(id); if (!r) { r = buildTape(t.def, k, t.id); acidKeyCache.set(id, r); }
+  return r;
+}
+function stepAcidKey(now) {
+  if (now - acidKey.t < 120) return; acidKey.t = now;
+  const k = acidKeyTarget();
+  const sig = k ? k.tonic + (k.minor ? 'm' : 'M') : '';
+  const cents = k ? k.cents : 0;
+  if (acidKey.cents !== cents) { acidKey.cents = cents; engine.setAcidParam('keyCents', cents); }
+  if (sig === acidKey.sig) return;
+  acidKey.sig = sig; acidKey.k = k;
+  if (engine.acidNode) engine.acidNode.port.postMessage({ type: 'keyTonic', value: k ? k.tonic : -1 });
+  if (acidTape.active) acidTapeApply(acidUI.running);   // a running tape changes key on the next bar
+  if (toolsPage === 'acid') drawMixScreen();
+}
+// keyboard in KEYSYNC: white keys = the scale's 7 notes + the octave from the tonic, black keys = the pentatonic an octave up
+const ACID_PENTA = { m: [0, 3, 5, 7, 10], M: [0, 2, 4, 7, 9] };
+function acidKeyNote(note, black, idx) {
+  const k = acidKey.k; if (!k) return note;
+  const sc = k.minor ? [0, 2, 3, 5, 7, 8, 10, 12] : [0, 2, 4, 5, 7, 9, 11, 12];
+  const root = 36 + k.tonic;
+  if (!black) return root + sc[idx];
+  return root + 12 + ACID_PENTA[k.minor ? 'm' : 'M'][idx];
+}
 let acidTrayHeld = false;   // #621 TRAY held long = eject (the hit objects are rebuilt each redraw, so the flag lives here)
 let acidNudgeT = 0, acidReelSpin = 0;   // #620 acidReelSpin: how far the reels have been turned by hand (rad)
 function acidNudge(k) {   // k = -0.12 .. +0.12 of the tempo while a reel is turned; settles back by itself
@@ -9128,8 +9264,23 @@ function acidDeckBtn(id) {
     toast(acidUI.running ? 'TB-03: PLAY' : 'TB-03: STOP', 1000);
   } else if (id === 'lock') {
     acidUI.lock = (acidUI.lock + 1) % 3; acidLock.noBpm = false;
-    if (acidUI.lock) { acidUI.tempoMode = true; const b = acidLockBpm(acidUI.lock - 1); tabletNote(b ? `LOCK ${'AB'[acidUI.lock - 1]}: TB-03 follows deck ${'AB'[acidUI.lock - 1]} at ${b.toFixed(1)} BPM. Start on the downbeat, nudge with the reels` : `LOCK ${'AB'[acidUI.lock - 1]}: deck ${'AB'[acidUI.lock - 1]} has no BPM yet (load a record with one)`, 3500); }
-    else tabletNote('LOCK off: TB-03 keeps its own tempo', 2200);
+    if (acidUI.lock) { acidUI.tempoMode = true; const b = acidLockBpm(acidUI.lock - 1); acidKey.t = 0; stepAcidKey(performance.now());   // #1006 tempo and key together
+      const D = 'AB'[acidUI.lock - 1], kn = acidKey.k ? `, key ${keyName(acidKey.k.tonic, acidKey.k.minor)}` : acidKey.why ? ` (${acidKey.why}: own key)` : '';
+      tabletNote(b ? `LOCK ${D}: TB-03 follows deck ${D} at ${b.toFixed(1)} BPM${kn}. Start on the downbeat, nudge with the reels` : `LOCK ${D}: deck ${D} has no BPM yet (load a record with one)${kn}`, 3500); }
+    else { acidKey.t = 0; stepAcidKey(performance.now()); tabletNote('LOCK off: TB-03 keeps its own tempo and key', 2200); }
+  } else if (id === 'lfo') {   // #1006
+    acidUI.lfoBars = ACID_LFO_BARS[(ACID_LFO_BARS.indexOf(acidUI.lfoBars) + 1) % ACID_LFO_BARS.length]; engine.setAcidParam('lfoBars', acidUI.lfoBars); acidPlateRebuild();
+    tabletNote(acidUI.lfoBars ? `LFO: the filter sweeps open and shut every ${acidUI.lfoBars} bar${acidUI.lfoBars > 1 ? 's' : ''}` : 'LFO off', 1800);
+  } else if (id === 'build') {   // #1006
+    acidUI.build = !acidUI.build;
+    if (engine.acidNode) engine.acidNode.port.postMessage({ type: 'build', value: acidUI.build, bars: 8 });
+    tabletNote(acidUI.build ? 'BUILD: filter, resonance, reverb and echo rise over 8 bars. Tap again to DROP on the next downbeat' : 'DROP on the next downbeat', 2500);
+  } else if (id === 'ping') {   // #1006
+    acidUI.ping = acidUI.ping ? 0 : 1; engine.setAcidParam('ping', acidUI.ping);
+    tabletNote(acidUI.ping ? 'PING: the echo bounces left and right' : 'PING off: centred echo', 1800);
+  } else if (id === 'voice') {   // #1005
+    acidUI.voice = (acidUI.voice + 1) % 3; engine.setAcidParam('voice', acidUI.voice); acidPlateRebuild();
+    tabletNote(`VOICE ${ACID_VOICES[acidUI.voice]}${acidUI.voice === 1 ? ': square an octave under (Moroder / rolling bass)' : acidUI.voice === 2 ? ': 5 detuned saws (trance / melodic leads)' : ': the classic 303'}`, 2200);
   } else if (id === 'save') tabletNote('SAVE: writing to a fresh cassette comes with the cassette bank', 2500);
   else if (id === 'tray') { if (acidTray.open) acidTrayClose(); else acidTrayOpen(); }
   else if (id === 'eject') acidTapeEject();
@@ -9155,6 +9306,8 @@ const ACID_KNOBS = (() => {
     cont('tb.drive', 'knobFx', 1399.0, 162.0, 32.0, 0, 'overdrive', 'overdrive'),
     cont('tb.dtime', 'knobFx', 1496.0, 162.0, 32.0, 0, 'delayTime', 'delayTime'),
     cont('tb.dfb', 'knobFx', 1597.0, 162.0, 32.0, 0, 'delayFeedback', 'delayFeedback'),
+    cont('tb.pump', 'knobFx', ACID_FX2[0].cx, ACID_FX2[0].cy, 30.0, 0, 'pump', 'pump'),   // #1006
+    cont('tb.verb', 'knobFx', ACID_FX2[1].cx, ACID_FX2[1].cy, 30.0, 0, 'reverb', 'reverb'),
     { id: 'tb.track', img: 'knobTrack', cx: 510.0, cy: 270.0, r: 36.0, kind: 'det', n: 7, pos: () => acidUI.pattGroup, go: n => acidTrackGo(n), ang: () => ACID_TRACK_ANG[acidUI.pattGroup] || 0 },
     { id: 'tb.mode', img: 'knobMode', cx: 725.0, cy: 270.0, r: 35.0, kind: 'det', n: 4, pos: () => acidUI.mode, go: n => acidModeGo(n), ang: () => ACID_MODE_ANG[acidUI.mode] ?? 8 },
     { id: 'tb.value', img: 'knobValue', cx: 1260.0, cy: 271.0, r: 35.0, kind: 'enc', ang: () => acidUI.valueAngle },
@@ -9312,7 +9465,9 @@ function drawAcidPage(T) {
     const rx0 = ox + 462 * sx;   // #618 the strip above TUNING..ACCENT (the cassette well is top left now)
     const pCode = acidTape.active ? `TAPE ${acidTape.side}: ${acidTape.loaded.name}` : acidUI.mode <= 1 ? `TR-${acidUI.trackIdx + 1} (Bar ${acidUI.bar + 1} · P${acidPatternCode(acidUI.pattern)})` : `P${acidPatternCode(acidUI.pattern)}`;
     const trStr = acidUI.transpose !== 0 ? ` · ${acidUI.transpose > 0 ? '+' : ''}${acidUI.transpose}st` : '';
-    const lk = acidUI.lock ? ` · LOCK ${'AB'[acidUI.lock - 1]}${acidLock.noBpm ? ' (no BPM)' : ''}` : '';
+    const lk = (acidUI.lock ? ` · LOCK ${'AB'[acidUI.lock - 1]}${acidLock.noBpm ? ' (no BPM)' : ''}` : '')
+      + (acidUI.lock ? (acidKey.k ? ` · KEY ${keyName(acidKey.k.tonic, acidKey.k.minor)}${acidKey.cents ? ` ${acidKey.cents > 0 ? '+' : ''}${acidKey.cents}c` : ''}` : acidKey.why ? ` · KEY (${acidKey.why})` : '') : '')   // #1006 the key reads out here only
+      + (acidUI.voice ? ` · ${ACID_VOICES[acidUI.voice]}` : '') + (acidUI.build ? ' · BUILD' : '');
     const nz = acidUI.nudge ? ` (NUDGE ${acidUI.nudge > 0 ? '+' : ''}${(acidUI.nudge * 100).toFixed(1)}%)` : '';
     g.fillText(`${acidShownBpm().toFixed(1)} BPM${nz}${lk} · ${pCode}${trStr} · DLY ${ACID_DLY_NAMES[Math.round(acidUI.delayTime * 7)]}${acidCueOn ? ' · [CUE ON]' : ''}`, rx0, navY + 12);   // #607 master always on; #618 LOCK, synced delay
     g.restore();
@@ -9376,10 +9531,12 @@ function drawAcidPage(T) {
   const fxKnobs = [
     { cx: 1399.0, cy: 162.0, val: acidUI.overdrive,     set: v => { acidUI.overdrive = v; engine.setAcidParam('overdrive', v); } },
     { cx: 1496.0, cy: 162.0, val: acidUI.delayTime,     set: v => { acidUI.delayTime = v; engine.setAcidParam('delayTime', v); } },
-    { cx: 1597.0, cy: 162.0, val: acidUI.delayFeedback, set: v => { acidUI.delayFeedback = v; engine.setAcidParam('delayFeedback', v); } }
+    { cx: 1597.0, cy: 162.0, val: acidUI.delayFeedback, set: v => { acidUI.delayFeedback = v; engine.setAcidParam('delayFeedback', v); } },
+    { cx: ACID_FX2[0].cx, cy: ACID_FX2[0].cy, r: 30, val: acidUI.pump, set: v => { acidUI.pump = v; engine.setAcidParam('pump', v); } },   // #1006
+    { cx: ACID_FX2[1].cx, cy: ACID_FX2[1].cy, r: 30, val: acidUI.reverb, set: v => { acidUI.reverb = v; engine.setAcidParam('reverb', v); } }
   ];
   for (const fk of fxKnobs) {
-    rotKnob(acidImgs.knobFx, fk.cx, fk.cy, 32.0, fk.val, 0, 300, v => { fk.set(v); drawMixScreen(); });
+    rotKnob(acidImgs.knobFx, fk.cx, fk.cy, fk.r || 32.0, fk.val, 0, 300, v => { fk.set(v); drawMixScreen(); });
   }
 
   // 3. TRACK / PATT. GROUP 7-Position Detented Selector Knob (cx=510, cy=270, rad=36)
@@ -9593,7 +9750,8 @@ function drawAcidPage(T) {
   // #618 MICRO-CASSETTE DECK (owner): PLAY/STOP, LOCK, SAVE, TRAY in the column right of the well (buttons are on the
   // plate layer, LEDs here); the two reels nudge the sequencer like a record (turn clockwise = push, anticlockwise = hold back)
   for (const b of ACID_DECK_BTNS) {
-    const lit = b.id === 'play' ? acidUI.running : b.id === 'lock' ? acidUI.lock > 0 : false;
+    const lit = b.id === 'play' ? acidUI.running : b.id === 'lock' ? acidUI.lock > 0 : b.id === 'voice' ? acidUI.voice > 0
+      : b.id === 'lfo' ? acidUI.lfoBars > 0 : b.id === 'ping' ? acidUI.ping > 0 : b.id === 'build' ? acidUI.build && (performance.now() % 500 < 300) : false;   // #1006 BUILD blinks while rising
     const lx = ox + (b.x + 7) * sx, ly = oy + (b.y + b.h / 2 - 3.5) * sy, lw = 13 * sx, lh = 7 * sy;
     if (lit) { acidGlow(g, lx + lw / 2, ly + lh / 2, lw, lh * 1.8); g.fillStyle = '#ff3311'; } else g.fillStyle = '#320808';
     g.fillRect(lx, ly, lw, lh);
@@ -9696,7 +9854,7 @@ function drawAcidPage(T) {
       act: () => {
         if (acidUI.pitchMode) {
           acidUI.activeKey = wk.note;
-          engine.acidNoteOn(wk.note, false);   // #607 the worklet adds the transpose (it was added twice)
+          engine.acidNoteOn(acidKeyNote(wk.note, false, wk.idx), false);   // #1005 KEYSYNC remap   // #607 the worklet adds the transpose (it was added twice)
           drawMixScreen();
           setTimeout(() => { engine.acidNoteOff(); acidUI.activeKey = null; if (toolsPage === 'acid') drawMixScreen(); }, 220);
         } else {
@@ -9725,7 +9883,7 @@ function drawAcidPage(T) {
       x: kx, y: ky, w: kw, h: kh,
       act: () => {
         acidUI.activeKey = bk.note;
-        engine.acidNoteOn(bk.note, true);   // #607 the worklet adds the transpose
+        engine.acidNoteOn(acidKeyNote(bk.note, true, blackCenters.indexOf(bk)), true);   // #1005 KEYSYNC remap   // #607 the worklet adds the transpose
         drawMixScreen();
         setTimeout(() => { engine.acidNoteOff(); acidUI.activeKey = null; if (toolsPage === 'acid') drawMixScreen(); }, 220);
       }
@@ -12090,6 +12248,7 @@ function frameBody() {
   stepPlJump(dt);   // #394 playlist records jumping into a milk crate
   stepScrDir();    // #198 portrait menu
   stepAcidKnobs(dt);   // #608 raised TB-03 knobs on the ACID page (headset)
+  stepAcidKey(performance.now());   // #1005 KEYSYNC
   stepAcidLock(performance.now());   // #618 LOCK follows the deck's tempo (pitch fader moves)
   stepCas3D(dt);   // #621 3D micro-cassettes (headset)
   stepCasHeads(dt);   // #631 3D transport heads
@@ -13295,11 +13454,11 @@ if (!CAMERA_ROLE) restoreLedList();   // #222
 drawMixScreen();
 // debugging handle
 try { const cn = localStorage.getItem('vire.cardPic'); if (cn && streamer) media.getFile('Images', cn).then(f => { if (f) { streamer.setCardPic(f); cardWallSet(f, false); } }).catch(() => {}); } catch (e) {}   // #445 the CARD picture of last time
-window.vire = { get mprops() { return mprops; } /* #586 test hook */, _pics: { backBlobs, artCache, labelArt, drawSleeveArt } /* #997 test hook */, _cabin: CP /* #918 test hook */, get _dvRemote() { return dvRemote; } /* #735 test hook */, _acid: { cassStyle: st => { CAS3D.style = st; for (const m of CAS3D.meshes.values()) if (m.parent) m.parent.remove(m); CAS3D.meshes.clear(); } /* #690 look comparison hook: 'label' | 'clear' | 'png' */, AK, ACID_KNOBS, acidUI, tick: acidKnobTick, end: acidKnobEnd, acidTape, acidTray, trayPress, trayDrag, trayRelease, CAS3D, cassGrab, cassRelease, acidReelAt, acidReelTurn } /* #608 test hook */, THREE, wfx, ledFx, grab, grabLoop, cardWallSet, cardWall, setWallPx, tapWall, tapClear, wtap, stepWallFx, fxBig, setWallAuto, /* #439 */ mixScreenDrag, mixScreenRelease, mixScreenNudge, mixScreenGrabAt, mixScreenDragging, get fx() { return fx; }, get dirro() { return dirro; }, /* #435 */ skySpin, setSkySpin, /* #379 */ crateWalkStep, _lblOver, _nav: { back: navBack, get hist() { return navHist.length; }, get state() { return navState(); } } /* #363 */, _vpSet: (f, lp) => { vpFolder = f; if (lp) lookPage = lp; toolsPage = null; videoPage = true; vpLoad(); drawMixScreen(); }, _scr: { land: mixScreen.canvas, port: mixScreenP.canvas, setDir: d => { scrDir = d; drawMixScreen(); } } /* #347 test hook */, get streamer() { return streamer; }, setTools, gopro, goproTap, setMonitor, monCanvas, chat, chatPanel, chalkboard, chatPanelTap, facetWall, wallTap, portals, portalsTap, get beat() { return beat; }, dome, setDome, setDomeSize, skybox, get avatar() { return avatar; }, avatars, djcam, djSet, setDjPreset, setDjMirror, setDjAvatar, setDjStyle, perf, perfToggle, get spect() { return spect; }, TABLET, get scrDir() { return scrDir; }, drawMixScreen, tabletHold, tabletRelease, tabletDock, tabletScale, tabletGrab, setPreview, pvLid, get pvLidT() { return pvLidT; }, media, setVideoPage, vpAct, get vp() { return { videoPage, vpFolder, vpItems, vpSel, vvOverride }; }, useSkyMedia, led, deckVid, setLedMode, get ledMode() { return ledMode; }, layoutSleeves, copiesOut, crateDisc, mixScreenPress, mixScreenRelease, bpmMode, tapBeat1, beat1Of, bpmOf, taps, tapRuns, stepTaps, releaseBeat1, clearTaps, loadTapsSidecar, spawnMilk, removeMilk, extraMilk, flyingMilk, placeMilk, milks, releaseMilk, stepMilkCrates, lidGrab, lidRelease, lidSet, lidShut, setMix, neon, setNeonScale, search, setQuery, exitSearch, crateScreenPress, crateScreenRelease, drawCrateScreen, setPiece, pieceOn, lidToggle, lidSt, crateLidOpen, stepLid, milk, milkDrop, armGrab, armDrag, armRelease, pressControl, get micOn() { return micOn; }, stepLoose, testThrow() { const h = held; throwRecord(h); held = null; return h; }, _spin: { SPIN, startSpin, get loose() { return loose; } }, _spider: { spiders, spiderGrabTest, spiderGrab, spiderRelease, spidersHome, stepSpiders, spidersState, spidersApply }, _sleeve: { sleeveGrabTest, sleeveGrab, sleeveSlideTest, sleeveSlideTo, sleevePulled, sleeveReturn, sleeveRelease, sleevesHome, tidyRecords, sleeves, refreshSleeveColliders, get colliders() { return sleeveColliders; }, sleeveFollow, sleeveDepen, sleeveBox, obbPush, obbOf, mkObb, get out() { return sleeveOut; }, selectedSlotPose }, surfaceUnder, supportUnder, stage, cases, crateRig, clampStack, settleStack, stackTops, envLight, deckInst, renderer, loose, releaseHeld, crate, mixer, mixVal, xr, engine, decks, get lib() { return lib; }, crateState, pullSelected, placeOnDeck, doSync, setPitch, setMotor, dropNeedleAt, get held() { return held; }, camera, controls, setCam, skybox, applySky, key, scene, settings };
+window.vire = { get mprops() { return mprops; } /* #586 test hook */, _pics: { backBlobs, artCache, labelArt, drawSleeveArt } /* #997 test hook */, _cabin: CP /* #918 test hook */, get _dvRemote() { return dvRemote; } /* #735 test hook */, _acid: { cassStyle: st => { CAS3D.style = st; for (const m of CAS3D.meshes.values()) if (m.parent) m.parent.remove(m); CAS3D.meshes.clear(); } /* #690 look comparison hook: 'label' | 'clear' | 'png' */, AK, ACID_KNOBS, acidUI, tick: acidKnobTick, end: acidKnobEnd, acidTape, acidTray, trayPress, trayDrag, trayRelease, CAS3D, cassGrab, cassRelease, acidReelAt, acidReelTurn, acidKey, acidDeckBtn, acidTapeLoad, stepAcidKey, acidKeyNote } /* #608 test hook; #1005 */, THREE, wfx, ledFx, grab, grabLoop, cardWallSet, cardWall, setWallPx, tapWall, tapClear, wtap, stepWallFx, fxBig, setWallAuto, /* #439 */ mixScreenDrag, mixScreenRelease, mixScreenNudge, mixScreenGrabAt, mixScreenDragging, get fx() { return fx; }, get dirro() { return dirro; }, /* #435 */ skySpin, setSkySpin, /* #379 */ crateWalkStep, _lblOver, _nav: { back: navBack, get hist() { return navHist.length; }, get state() { return navState(); } } /* #363 */, _vpSet: (f, lp) => { vpFolder = f; if (lp) lookPage = lp; toolsPage = null; videoPage = true; vpLoad(); drawMixScreen(); }, _scr: { land: mixScreen.canvas, port: mixScreenP.canvas, setDir: d => { scrDir = d; drawMixScreen(); } } /* #347 test hook */, get streamer() { return streamer; }, setTools, gopro, goproTap, setMonitor, monCanvas, chat, chatPanel, chalkboard, chatPanelTap, facetWall, wallTap, portals, portalsTap, get beat() { return beat; }, dome, setDome, setDomeSize, skybox, get avatar() { return avatar; }, avatars, djcam, djSet, setDjPreset, setDjMirror, setDjAvatar, setDjStyle, perf, perfToggle, get spect() { return spect; }, TABLET, get scrDir() { return scrDir; }, drawMixScreen, tabletHold, tabletRelease, tabletDock, tabletScale, tabletGrab, setPreview, pvLid, get pvLidT() { return pvLidT; }, media, setVideoPage, vpAct, get vp() { return { videoPage, vpFolder, vpItems, vpSel, vvOverride }; }, useSkyMedia, led, deckVid, setLedMode, get ledMode() { return ledMode; }, layoutSleeves, copiesOut, crateDisc, mixScreenPress, mixScreenRelease, bpmMode, tapBeat1, beat1Of, bpmOf, taps, tapRuns, stepTaps, releaseBeat1, clearTaps, loadTapsSidecar, spawnMilk, removeMilk, extraMilk, flyingMilk, placeMilk, milks, releaseMilk, stepMilkCrates, lidGrab, lidRelease, lidSet, lidShut, setMix, neon, setNeonScale, search, setQuery, exitSearch, crateScreenPress, crateScreenRelease, drawCrateScreen, setPiece, pieceOn, lidToggle, lidSt, crateLidOpen, stepLid, milk, milkDrop, armGrab, armDrag, armRelease, pressControl, get micOn() { return micOn; }, stepLoose, testThrow() { const h = held; throwRecord(h); held = null; return h; }, _spin: { SPIN, startSpin, get loose() { return loose; } }, _spider: { spiders, spiderGrabTest, spiderGrab, spiderRelease, spidersHome, stepSpiders, spidersState, spidersApply }, _sleeve: { sleeveGrabTest, sleeveGrab, sleeveSlideTest, sleeveSlideTo, sleevePulled, sleeveReturn, sleeveRelease, sleevesHome, tidyRecords, sleeves, refreshSleeveColliders, get colliders() { return sleeveColliders; }, sleeveFollow, sleeveDepen, sleeveBox, obbPush, obbOf, mkObb, get out() { return sleeveOut; }, selectedSlotPose }, surfaceUnder, supportUnder, stage, cases, crateRig, clampStack, settleStack, stackTops, envLight, deckInst, renderer, loose, releaseHeld, crate, mixer, mixVal, xr, engine, decks, get lib() { return lib; }, crateState, pullSelected, placeOnDeck, doSync, setPitch, setMotor, dropNeedleAt, get held() { return held; }, camera, controls, setCam, skybox, applySky, key, scene, settings };
 window.vire._deck = { pullRecord, placeOnDeck, setMotor, dropNeedleAt, get held() { return held; } };
 window.vire._warp = { setVinylWarpOn, setVinylWarpLvl, armDrag, armRelease, armYawForRadius, liftNeedle };   /* #977 test hook */   // #497 test hook: put a record on a deck from the console
 window.vire._phase = { gridOf, beatPhase, phaseOff, envCache, gridCache };   // #643 test hook
-window.vire._loop = { loopFix, loopClip, loopCopy, loopPaste, loopUndo, loopUndoDo, loopDeleteBank, looper, loopSlots, loopUI, pressLooper, clearLooper, loopSlotTap, loopRegion, loopNudge, loopSaveBank, loopLoadBank, loopOpenBanks, stepLooper, releaseLooper };   // #470 test hook
+window.vire._loop = { loopFix, loopClip, loopCopy, loopPaste, loopUndo, loopUndoDo, loopDeleteBank, looper, loopSlots, loopUI, pressLooper, clearLooper, loopSlotTap, loopRegion, loopNudge, loopSaveBank, loopLoadBank, loopOpenBanks, stepLooper, releaseLooper, bedTap, padFire, loopPlayTap, loopLoadSideB, syncPads, bedBeats };   // #470 test hook (#1007 pads)
 window.vire._art = { art, maker, openArtPage, runArtSearch, openArtRelease, useArt, pressRecord, get plNow() { return plNow; } };
 window.vire._mp = { get mp() { return mprops; }, setTab: t => { mpTab = t; } };   // #478 test hook
 window.vire._laser = { laser, laserTap, camCal, camCalStart, camCalStop };   // #415 camCal test hook   // #406 test hook
