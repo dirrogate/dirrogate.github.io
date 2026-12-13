@@ -4274,3 +4274,6 @@ Both BEAT 1 buttons are gone for good (owner: not coming back; deck B's slot is 
 - index.html start-up check: after 25 s with main.js not started it re-imports main.js to print the real module error, and shows RESET APP CACHE AND RELOAD (unregisters the service worker, deletes the vire-app caches; songs, settings and media stay).
 - PC pane: preview with WAVE 10 bends, page loads clean. sw.js v447. No Node restart.
 - (14 Dec) Released #1009 / #1010 to cly3dj (commit 2201bf4): js/main.js, js/holoscroll.js, sw.js v447, index.html. cly3dj = cly3dj-dev again apart from the dev-only files.
+
+## #1011 SCROLLER page: Y POS is now HEIGHT of the holo scroller (owner, 14 Dec)
+- Y POS only moved the retired sine scroller. Now the slider is HEIGHT, 0.30 to 3.20 m in 5 cm steps = the holoscroller's height (holoScr.y, saved in vire.holoScrY), the same value the right-grip carry (#908) sets; the slider shows wherever it was last put either way. sw.js v448. No Node restart.

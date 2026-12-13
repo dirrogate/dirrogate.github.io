@@ -11311,11 +11311,11 @@ function drawToolsPage() {
       y += 46;
       ctl(['SPEED', String(scroller.speed), null, { v: scroller.speed, lo: 1, hi: 10, step: 1, set: v => { scroller.speed = v; scroller.save(); } }], L, y, slW, 40, { lf: 13 });
       y += 46;
-      ctl(['Y POS', `${Math.round(scroller.yPos * 100)}%`, null, { v: scroller.yPos, lo: 0, hi: 1, step: 0.02, set: v => scroller.setYPos(v) }], L, y, slW, 40, { lf: 13 });
+      ctl(['HEIGHT', holoScr ? `${holoScr.y.toFixed(2)} m` : '-', null, { v: holoScr ? holoScr.y : 1.15, lo: 0.3, hi: 3.2, step: 0.05, set: v => { if (holoScr) { holoScr.y = v; holoScr.release(); } } }], L, y, slW, 40, { lf: 13 });
     } else {
       ctl(['SPEED', String(scroller.speed), null, { v: scroller.speed, lo: 1, hi: 10, step: 1, set: v => { scroller.speed = v; scroller.save(); } }], L + slW + 10, y, slW, 40, { lf: 13 });
       y += 46;
-      ctl(['Y POS', `${Math.round(scroller.yPos * 100)}%`, null, { v: scroller.yPos, lo: 0, hi: 1, step: 0.02, set: v => scroller.setYPos(v) }], L, y, R - L, 40, { lf: 13 });
+      ctl(['HEIGHT', holoScr ? `${holoScr.y.toFixed(2)} m` : '-', null, { v: holoScr ? holoScr.y : 1.15, lo: 0.3, hi: 3.2, step: 0.05, set: v => { if (holoScr) { holoScr.y = v; holoScr.release(); } } }], L, y, R - L, 40, { lf: 13 });
     }
     return;
   }
