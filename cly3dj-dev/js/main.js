@@ -60,7 +60,7 @@ import * as media from './medialib.js';
 import { makePerfCap } from './perfcap.js';
 import { Stage, FlightCase } from './layout.js';
 import { loadCaseKit } from './flightcase.js';
-import { FACTORY_TAPES } from './acid-tapes.js';   // #619 DIRROACID micro-cassettes
+import { FACTORY_TAPES, buildTape } from './acid-tapes.js';   // #619 DIRROACID micro-cassettes; #1005 Mk2 tapes + KEYSYNC
 import { setRecordTexSize, setGrooveK } from './textures.js';
 import {
   initMaterials, MAT, tabletBodyMat, TABLET_T, makeDeck, makeButton, makeMixer, makeCrate, makeMilkCrate, loadMilkCrate, loadMilkCrateBaked, upgradeMilkCrate, loadRecordCrateBaked, upgradeRecordCrate, loadMixerParts, initKTX2, loadBaked, MILK_CREDIT, Record3D, armYawForRadius,
@@ -5170,8 +5170,11 @@ engine.onLooper = m => {
 // #607 the synth starts with its own defaults (120 BPM, other delay settings); send it what the page shows, once it exists
 engine.onAcidReady = () => {
   const P = { bpm: acidUI.tempo, tuning: acidUI.tuning, cutoff: acidUI.cutoff, resonance: acidUI.reso, envMod: acidUI.envMod, decay: acidUI.decay,
-    accent: acidUI.accent, overdrive: acidUI.overdrive, delayTime: acidUI.delayTime, delayFeedback: acidUI.delayFeedback, waveform: acidUI.waveform, transpose: acidUI.transpose };
+    accent: acidUI.accent, overdrive: acidUI.overdrive, delayTime: acidUI.delayTime, delayFeedback: acidUI.delayFeedback, waveform: acidUI.waveform, transpose: acidUI.transpose, voice: acidUI.voice, keyCents: 0,
+    pump: acidUI.pump, reverb: acidUI.reverb, lfoBars: acidUI.lfoBars, ping: acidUI.ping };
+  acidUI.build = false;
   for (const k in P) engine.setAcidParam(k, P[k]);
+  acidKey.k = null; acidKey.sig = '';   // #1005 KEYSYNC sends its state again
   engine.setAcidTrackMode(acidUI.mode <= 1); engine.setAcidTrack(acidUI.trackIdx); engine.setAcidPattern(acidUI.pattern);
   engine.setAcidVol(mixVal['acid.vol'] ?? 0.8); engine.setAcidCue(acidCueOn);
   if (acidUI.running) engine.setAcidRun(true);
@@ -5184,6 +5187,8 @@ engine.onAcid = m => {
     if (m.bar !== undefined) acidUI.bar = m.bar;
     acidUI.stepAccent = !!m.accent;
     if (toolsPage === 'acid') drawMixScreen();
+  } else if (m.type === 'build') {   // #1006 the drop landed
+    acidUI.build = !!m.on; if (toolsPage === 'acid') drawMixScreen();
   }
 };
 function pressLooper(src = 'mouse') {   // the mixer button, the tablet transport button: same four steps
@@ -8498,6 +8503,10 @@ const acidUI = {
   delayTime: 0.38,
   delayFeedback: 0.30,
   waveform: 0,          // 0 = saw, 1 = square
+  voice: 0,             // #1005 0 = 303, 1 = SUB, 2 = SUPER
+  pump: 0, reverb: 0,   // #1006 sidechain-style duck on the beat, plate reverb
+  lfoBars: 0, ping: 0,  // #1006 cutoff LFO over 1 / 2 / 4 / 8 bars (0 off), ping-pong delay
+  build: false,         // #1006 BUILD: rising over 8 bars, drop on the next downbeat
   transpose: 0,         // -12..+12 semitones
   pitchMode: false,
   timeMode: false,
@@ -8737,16 +8746,20 @@ function drawCassette(x, t, side, dx, dy, dw, dh, small) {   // the owner's PNG,
   x.fillText(`${t.bpm} BPM${t.key ? ' · ' + t.key : ''} · ${t.tag}`, dx + 12 * k, dy + 33 * ky, 196 * k);
 }
 function acidPlateRebuild() { if (!ACIDL.tex) return; const c = acidPlateCanvas(); if (!c) return; ACIDL.tex.image = c; ACIDL.tex.needsUpdate = true; }   // the plate goes up again only when the well changes
-function acidTapeApply() {
-  const t = acidTape.loaded; if (!t) return;
+function acidTapeApply(atBar) {
+  const t0 = acidTape.loaded; if (!t0) return;
+  const t = acidKeyedTape(t0);   // #1005 KEYSYNC: the same tape re-rendered in the record's key
   const s = t[acidTape.side] || t.A;
   const multi = !!s.patterns;   // #693 a whole phrase: its bars chained as a TB-03 track, plus the tape's filter curve
   if (engine.acidNode) {
-    engine.acidNode.port.postMessage({ type: 'loadTape', patterns: multi ? s.patterns : [s.bank !== undefined ? { fromBank: s.bank } : s.pattern], track: multi ? { bars: s.chain.map(i => [i, 0]) } : null });
+    engine.acidNode.port.postMessage({ type: 'loadTape', patterns: multi ? s.patterns : [s.bank !== undefined ? { fromBank: s.bank } : s.pattern], track: multi ? { bars: s.chain.map(i => [i, 0]) } : null, atBar: !!atBar });
     engine.acidNode.port.postMessage({ type: 'tapeCut', value: multi ? s.cut : null });
   }
-  const map = { tuning: 'tuning', cutoff: 'cutoff', reso: 'resonance', envMod: 'envMod', decay: 'decay', accent: 'accent', overdrive: 'overdrive', delayTime: 'delayTime', delayFeedback: 'delayFeedback', waveform: 'waveform' };
+  if (atBar) return;   // #1005 a re-key: only the notes change, the DJ's knobs and the running chain stay
+  const map = { tuning: 'tuning', cutoff: 'cutoff', reso: 'resonance', envMod: 'envMod', decay: 'decay', accent: 'accent', overdrive: 'overdrive', delayTime: 'delayTime', delayFeedback: 'delayFeedback', waveform: 'waveform', voice: 'voice', pump: 'pump', reverb: 'reverb', ping: 'ping', lfoBars: 'lfoBars' };   // #1006 tape FX
+  const v0 = acidUI.voice, l0 = acidUI.lfoBars;
   for (const k in map) if (s.sound && s.sound[k] !== undefined) { acidUI[k] = s.sound[k]; engine.setAcidParam(map[k], s.sound[k]); }
+  if (acidUI.voice !== v0 || acidUI.lfoBars !== l0) acidPlateRebuild();   // #1005 VOICE name is printed on its key
   if (!acidUI.lock) { acidUI.tempo = t.bpm; engine.setAcidParam('bpm', t.bpm); }
   if (acidUI.transpose) { acidUI.transpose = 0; engine.setAcidParam('transpose', 0); }
   if (multi) { acidUI.mode = 1; engine.setAcidTrackMode(true); engine.setAcidTrack(7); }   // TRACK PLAY on the tape's chain (slot 7)
@@ -9064,25 +9077,38 @@ function acidReelTurn(da, dt) {   // da rad, + = clockwise
 
 // #618 ACID page layers: the plate (full-res, built once with the cassette deck buttons painted on) and the overlay
 const ACIDL = { plate: null, over: null, tex: null };
+const ACID_VOICES = ['303', 'SUB', 'SUPER'];
 const ACID_DECK_BTNS = [   // plate px (1680 x 663), in the column between the cassette well and TUNING
-  { id: 'play', label: 'PLAY/STOP', x: 342, y: 22, w: 90, h: 34 },   // #636 (owner) the three spread down the well's height (were 22 / 64 / 106)
-  { id: 'lock', label: 'LOCK', x: 342, y: 85, w: 90, h: 34 },
-  { id: 'save', label: 'SAVE', x: 342, y: 148, w: 90, h: 34 },
+  { id: 'play', label: 'PLAY/STOP', x: 342, y: 22, w: 90, h: 32 },   // #636 (owner) spread down the well's height
+  { id: 'lock', label: 'LOCK', x: 342, y: 66, w: 90, h: 32 },   // #1006 LOCK = tempo AND key (KEY key gone, owner)
+  { id: 'voice', label: 'VOICE', x: 342, y: 110, w: 90, h: 32 },   // #1005 303 / SUB / SUPER (printed on the key)
+  { id: 'save', label: 'SAVE', x: 342, y: 154, w: 90, h: 32 },
+  { id: 'lfo', label: 'LFO', x: 52, y: 272, w: 57, h: 34 },   // #1006 under the tray, above D.C. / BAR RESET
+  { id: 'build', label: 'BUILD', x: 114, y: 272, w: 57, h: 34 },
+  { id: 'ping', label: 'PING', x: 176, y: 272, w: 57, h: 34 },
   { id: 'tray', label: 'CASSETTE TRAY', x: 52, y: 214, w: 181, h: 46 },   // #635 / #636 (owner) under the plate's line (y 202), centred on the PATTERN CLEAR / RUN-STOP column (142.5), wide enough for its name
 ];
+const ACID_FX2 = [{ cx: 1170, cy: 162 }, { cx: 1285, cy: 162 }];   // #1006 PUMP, REVERB (plate px)
+const ACID_LFO_BARS = [0, 1, 2, 4, 8];
 const ACID_REELS = [{ x: 117, y: 90 }, { x: 209, y: 90 }];   // the well's two spindles
 const ACID_DLY_NAMES = ['1/16', '1/8T', '1/16.', '1/8', '1/4T', '1/8.', '1/4', '1/4.'];   // must match acid-worklet DLY_BEATS
 function acidPlateCanvas() {
   const img = acidImgs.panel; if (!img.complete || !img.naturalWidth) return null;
   const c = document.createElement('canvas'); c.width = 1680; c.height = 663; const x = c.getContext('2d');
   x.drawImage(img, 0, 0, 1680, 663);
+  // #1006 the TRIGGER IN / CV / GATE jacks are painted over: PUMP and REVERB knobs sit there now
+  x.fillStyle = 'rgb(209,213,222)'; x.fillRect(1104, 46, 246, 150);
+  x.fillStyle = '#1b1c1f'; x.font = '700 15px Arial, Helvetica, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
+  x.fillText('PUMP', ACID_FX2[0].cx, 110); x.fillText('REVERB', ACID_FX2[1].cx, 110);
+  x.font = '600 10px Arial, Helvetica, sans-serif'; x.fillText('ON THE BEAT', ACID_FX2[0].cx, 124); x.fillText('PLATE', ACID_FX2[1].cx, 124);
   if (acidTape.loaded && !CAS3D.up && cassImg.complete && cassImg.naturalWidth) drawCassette(x, acidTape.loaded, acidTape.side, CASS_WELL.x, CASS_WELL.y, CASS_WELL.w, CASS_WELL.h);   // #619
   for (const b of ACID_DECK_BTNS) {   // silver keys like the TB-03's RUN/STOP, legend on the key
     const gr = x.createLinearGradient(0, b.y, 0, b.y + b.h); gr.addColorStop(0, '#f6f7f9'); gr.addColorStop(0.55, '#d9dce1'); gr.addColorStop(1, '#a9adb4');
     x.fillStyle = 'rgba(0,0,0,0.28)'; x.beginPath(); x.roundRect(b.x + 1, b.y + 3, b.w, b.h, 4); x.fill();
     x.fillStyle = gr; x.strokeStyle = '#7d8187'; x.lineWidth = 1.5; x.beginPath(); x.roundRect(b.x, b.y, b.w, b.h, 4); x.fill(); x.stroke();
     x.fillStyle = '#1b1c1f'; x.font = `700 ${(11.5 * b.h / 34).toFixed(1)}px Arial, Helvetica, sans-serif`; x.textAlign = 'center'; x.textBaseline = 'middle';
-    x.fillText(b.label, b.x + 22 + (b.w - 22) / 2, b.y + b.h / 2 + 1, b.w - 30);   // #634 sized to the key   // right of the LED bar, squeezed to fit
+    if (b.w < 70) { x.font = `700 ${(9.5 * b.h / 34).toFixed(1)}px Arial, Helvetica, sans-serif`; x.fillText(b.id === 'lfo' ? (acidUI.lfoBars ? `LFO ${acidUI.lfoBars}` : 'LFO') : b.label, b.x + 20 + (b.w - 20) / 2, b.y + b.h / 2 + 1, b.w - 23); continue; }   // #1006 small keys
+    x.fillText(b.id === 'voice' ? `VOICE ${ACID_VOICES[acidUI.voice]}` : b.id === 'lfo' ? (acidUI.lfoBars ? `LFO ${acidUI.lfoBars}` : 'LFO') : b.label, b.x + 22 + (b.w - 22) / 2, b.y + b.h / 2 + 1, b.w - 30);   // #634 sized to the key   // right of the LED bar, squeezed to fit
   }
   return c;
 }
@@ -9112,6 +9138,49 @@ function stepAcidLock(now) {
   const t = Math.round(b * 100) / 100;
   if (Math.abs(t - acidUI.tempo) >= 0.01) { acidUI.tempo = t; engine.setAcidParam('bpm', t); if (toolsPage === 'acid' && now - acidLock.last > 250) { acidLock.last = now; drawMixScreen(); } }
 }
+// #1005 KEYSYNC (owner): follows LOCK's deck. The record's key = its ID3 / Rekordbox key moved by the deck's speed and pitch
+// (whole semitones change the tonic, the rest goes to the synth as cents, so the 303 sits in tune with the vinyl).
+// Cassettes are re-rendered in that key (minor / major as the record), a bar at a time; bank patterns are shifted onto
+// the tonic by the worklet; the keyboard plays only that key's scale. No key / no LOCK = nothing changes.
+const acidKey = { k: null, sig: '', t: 0, why: '' };
+const acidKeyCache = new Map();
+function acidKeyTarget() {
+  if (!acidUI.lock) { acidKey.why = ''; return null; }   // #1006 LOCK carries the key too
+  const d = decks[acidUI.lock - 1], t = d && d.track;
+  if (!t) { acidKey.why = `no record on deck ${'AB'[acidUI.lock - 1]}`; return null; }
+  const k = parseKey(t.id3Key || t.key);
+  if (!k) { acidKey.why = 'record has no key tag'; return null; }
+  const semis = 12 * Math.log2(Math.abs(d.speed * (1 + d.pitch)) || 1), n = Math.round(semis);
+  acidKey.why = '';
+  return { tonic: ((k.i + n) % 12 + 12) % 12, minor: k.minor, cents: Math.round((semis - n) * 100) };
+}
+function acidKeyedTape(t) {
+  const k = acidKey.k; if (!k || !t.def) return t;
+  const id = t.id + '|' + k.tonic + (k.minor ? 'm' : 'M');
+  let r = acidKeyCache.get(id); if (!r) { r = buildTape(t.def, k, t.id); acidKeyCache.set(id, r); }
+  return r;
+}
+function stepAcidKey(now) {
+  if (now - acidKey.t < 120) return; acidKey.t = now;
+  const k = acidKeyTarget();
+  const sig = k ? k.tonic + (k.minor ? 'm' : 'M') : '';
+  const cents = k ? k.cents : 0;
+  if (acidKey.cents !== cents) { acidKey.cents = cents; engine.setAcidParam('keyCents', cents); }
+  if (sig === acidKey.sig) return;
+  acidKey.sig = sig; acidKey.k = k;
+  if (engine.acidNode) engine.acidNode.port.postMessage({ type: 'keyTonic', value: k ? k.tonic : -1 });
+  if (acidTape.active) acidTapeApply(acidUI.running);   // a running tape changes key on the next bar
+  if (toolsPage === 'acid') drawMixScreen();
+}
+// keyboard in KEYSYNC: white keys = the scale's 7 notes + the octave from the tonic, black keys = the pentatonic an octave up
+const ACID_PENTA = { m: [0, 3, 5, 7, 10], M: [0, 2, 4, 7, 9] };
+function acidKeyNote(note, black, idx) {
+  const k = acidKey.k; if (!k) return note;
+  const sc = k.minor ? [0, 2, 3, 5, 7, 8, 10, 12] : [0, 2, 4, 5, 7, 9, 11, 12];
+  const root = 36 + k.tonic;
+  if (!black) return root + sc[idx];
+  return root + 12 + ACID_PENTA[k.minor ? 'm' : 'M'][idx];
+}
 let acidTrayHeld = false;   // #621 TRAY held long = eject (the hit objects are rebuilt each redraw, so the flag lives here)
 let acidNudgeT = 0, acidReelSpin = 0;   // #620 acidReelSpin: how far the reels have been turned by hand (rad)
 function acidNudge(k) {   // k = -0.12 .. +0.12 of the tempo while a reel is turned; settles back by itself
@@ -9128,8 +9197,23 @@ function acidDeckBtn(id) {
     toast(acidUI.running ? 'TB-03: PLAY' : 'TB-03: STOP', 1000);
   } else if (id === 'lock') {
     acidUI.lock = (acidUI.lock + 1) % 3; acidLock.noBpm = false;
-    if (acidUI.lock) { acidUI.tempoMode = true; const b = acidLockBpm(acidUI.lock - 1); tabletNote(b ? `LOCK ${'AB'[acidUI.lock - 1]}: TB-03 follows deck ${'AB'[acidUI.lock - 1]} at ${b.toFixed(1)} BPM. Start on the downbeat, nudge with the reels` : `LOCK ${'AB'[acidUI.lock - 1]}: deck ${'AB'[acidUI.lock - 1]} has no BPM yet (load a record with one)`, 3500); }
-    else tabletNote('LOCK off: TB-03 keeps its own tempo', 2200);
+    if (acidUI.lock) { acidUI.tempoMode = true; const b = acidLockBpm(acidUI.lock - 1); acidKey.t = 0; stepAcidKey(performance.now());   // #1006 tempo and key together
+      const D = 'AB'[acidUI.lock - 1], kn = acidKey.k ? `, key ${keyName(acidKey.k.tonic, acidKey.k.minor)}` : acidKey.why ? ` (${acidKey.why}: own key)` : '';
+      tabletNote(b ? `LOCK ${D}: TB-03 follows deck ${D} at ${b.toFixed(1)} BPM${kn}. Start on the downbeat, nudge with the reels` : `LOCK ${D}: deck ${D} has no BPM yet (load a record with one)${kn}`, 3500); }
+    else { acidKey.t = 0; stepAcidKey(performance.now()); tabletNote('LOCK off: TB-03 keeps its own tempo and key', 2200); }
+  } else if (id === 'lfo') {   // #1006
+    acidUI.lfoBars = ACID_LFO_BARS[(ACID_LFO_BARS.indexOf(acidUI.lfoBars) + 1) % ACID_LFO_BARS.length]; engine.setAcidParam('lfoBars', acidUI.lfoBars); acidPlateRebuild();
+    tabletNote(acidUI.lfoBars ? `LFO: the filter sweeps open and shut every ${acidUI.lfoBars} bar${acidUI.lfoBars > 1 ? 's' : ''}` : 'LFO off', 1800);
+  } else if (id === 'build') {   // #1006
+    acidUI.build = !acidUI.build;
+    if (engine.acidNode) engine.acidNode.port.postMessage({ type: 'build', value: acidUI.build, bars: 8 });
+    tabletNote(acidUI.build ? 'BUILD: filter, resonance, reverb and echo rise over 8 bars. Tap again to DROP on the next downbeat' : 'DROP on the next downbeat', 2500);
+  } else if (id === 'ping') {   // #1006
+    acidUI.ping = acidUI.ping ? 0 : 1; engine.setAcidParam('ping', acidUI.ping);
+    tabletNote(acidUI.ping ? 'PING: the echo bounces left and right' : 'PING off: centred echo', 1800);
+  } else if (id === 'voice') {   // #1005
+    acidUI.voice = (acidUI.voice + 1) % 3; engine.setAcidParam('voice', acidUI.voice); acidPlateRebuild();
+    tabletNote(`VOICE ${ACID_VOICES[acidUI.voice]}${acidUI.voice === 1 ? ': square an octave under (Moroder / rolling bass)' : acidUI.voice === 2 ? ': 5 detuned saws (trance / melodic leads)' : ': the classic 303'}`, 2200);
   } else if (id === 'save') tabletNote('SAVE: writing to a fresh cassette comes with the cassette bank', 2500);
   else if (id === 'tray') { if (acidTray.open) acidTrayClose(); else acidTrayOpen(); }
   else if (id === 'eject') acidTapeEject();
@@ -9155,6 +9239,8 @@ const ACID_KNOBS = (() => {
     cont('tb.drive', 'knobFx', 1399.0, 162.0, 32.0, 0, 'overdrive', 'overdrive'),
     cont('tb.dtime', 'knobFx', 1496.0, 162.0, 32.0, 0, 'delayTime', 'delayTime'),
     cont('tb.dfb', 'knobFx', 1597.0, 162.0, 32.0, 0, 'delayFeedback', 'delayFeedback'),
+    cont('tb.pump', 'knobFx', ACID_FX2[0].cx, ACID_FX2[0].cy, 30.0, 0, 'pump', 'pump'),   // #1006
+    cont('tb.verb', 'knobFx', ACID_FX2[1].cx, ACID_FX2[1].cy, 30.0, 0, 'reverb', 'reverb'),
     { id: 'tb.track', img: 'knobTrack', cx: 510.0, cy: 270.0, r: 36.0, kind: 'det', n: 7, pos: () => acidUI.pattGroup, go: n => acidTrackGo(n), ang: () => ACID_TRACK_ANG[acidUI.pattGroup] || 0 },
     { id: 'tb.mode', img: 'knobMode', cx: 725.0, cy: 270.0, r: 35.0, kind: 'det', n: 4, pos: () => acidUI.mode, go: n => acidModeGo(n), ang: () => ACID_MODE_ANG[acidUI.mode] ?? 8 },
     { id: 'tb.value', img: 'knobValue', cx: 1260.0, cy: 271.0, r: 35.0, kind: 'enc', ang: () => acidUI.valueAngle },
@@ -9312,7 +9398,9 @@ function drawAcidPage(T) {
     const rx0 = ox + 462 * sx;   // #618 the strip above TUNING..ACCENT (the cassette well is top left now)
     const pCode = acidTape.active ? `TAPE ${acidTape.side}: ${acidTape.loaded.name}` : acidUI.mode <= 1 ? `TR-${acidUI.trackIdx + 1} (Bar ${acidUI.bar + 1} · P${acidPatternCode(acidUI.pattern)})` : `P${acidPatternCode(acidUI.pattern)}`;
     const trStr = acidUI.transpose !== 0 ? ` · ${acidUI.transpose > 0 ? '+' : ''}${acidUI.transpose}st` : '';
-    const lk = acidUI.lock ? ` · LOCK ${'AB'[acidUI.lock - 1]}${acidLock.noBpm ? ' (no BPM)' : ''}` : '';
+    const lk = (acidUI.lock ? ` · LOCK ${'AB'[acidUI.lock - 1]}${acidLock.noBpm ? ' (no BPM)' : ''}` : '')
+      + (acidUI.lock ? (acidKey.k ? ` · KEY ${keyName(acidKey.k.tonic, acidKey.k.minor)}${acidKey.cents ? ` ${acidKey.cents > 0 ? '+' : ''}${acidKey.cents}c` : ''}` : acidKey.why ? ` · KEY (${acidKey.why})` : '') : '')   // #1006 the key reads out here only
+      + (acidUI.voice ? ` · ${ACID_VOICES[acidUI.voice]}` : '') + (acidUI.build ? ' · BUILD' : '');
     const nz = acidUI.nudge ? ` (NUDGE ${acidUI.nudge > 0 ? '+' : ''}${(acidUI.nudge * 100).toFixed(1)}%)` : '';
     g.fillText(`${acidShownBpm().toFixed(1)} BPM${nz}${lk} · ${pCode}${trStr} · DLY ${ACID_DLY_NAMES[Math.round(acidUI.delayTime * 7)]}${acidCueOn ? ' · [CUE ON]' : ''}`, rx0, navY + 12);   // #607 master always on; #618 LOCK, synced delay
     g.restore();
@@ -9376,10 +9464,12 @@ function drawAcidPage(T) {
   const fxKnobs = [
     { cx: 1399.0, cy: 162.0, val: acidUI.overdrive,     set: v => { acidUI.overdrive = v; engine.setAcidParam('overdrive', v); } },
     { cx: 1496.0, cy: 162.0, val: acidUI.delayTime,     set: v => { acidUI.delayTime = v; engine.setAcidParam('delayTime', v); } },
-    { cx: 1597.0, cy: 162.0, val: acidUI.delayFeedback, set: v => { acidUI.delayFeedback = v; engine.setAcidParam('delayFeedback', v); } }
+    { cx: 1597.0, cy: 162.0, val: acidUI.delayFeedback, set: v => { acidUI.delayFeedback = v; engine.setAcidParam('delayFeedback', v); } },
+    { cx: ACID_FX2[0].cx, cy: ACID_FX2[0].cy, r: 30, val: acidUI.pump, set: v => { acidUI.pump = v; engine.setAcidParam('pump', v); } },   // #1006
+    { cx: ACID_FX2[1].cx, cy: ACID_FX2[1].cy, r: 30, val: acidUI.reverb, set: v => { acidUI.reverb = v; engine.setAcidParam('reverb', v); } }
   ];
   for (const fk of fxKnobs) {
-    rotKnob(acidImgs.knobFx, fk.cx, fk.cy, 32.0, fk.val, 0, 300, v => { fk.set(v); drawMixScreen(); });
+    rotKnob(acidImgs.knobFx, fk.cx, fk.cy, fk.r || 32.0, fk.val, 0, 300, v => { fk.set(v); drawMixScreen(); });
   }
 
   // 3. TRACK / PATT. GROUP 7-Position Detented Selector Knob (cx=510, cy=270, rad=36)
@@ -9593,7 +9683,8 @@ function drawAcidPage(T) {
   // #618 MICRO-CASSETTE DECK (owner): PLAY/STOP, LOCK, SAVE, TRAY in the column right of the well (buttons are on the
   // plate layer, LEDs here); the two reels nudge the sequencer like a record (turn clockwise = push, anticlockwise = hold back)
   for (const b of ACID_DECK_BTNS) {
-    const lit = b.id === 'play' ? acidUI.running : b.id === 'lock' ? acidUI.lock > 0 : false;
+    const lit = b.id === 'play' ? acidUI.running : b.id === 'lock' ? acidUI.lock > 0 : b.id === 'voice' ? acidUI.voice > 0
+      : b.id === 'lfo' ? acidUI.lfoBars > 0 : b.id === 'ping' ? acidUI.ping > 0 : b.id === 'build' ? acidUI.build && (performance.now() % 500 < 300) : false;   // #1006 BUILD blinks while rising
     const lx = ox + (b.x + 7) * sx, ly = oy + (b.y + b.h / 2 - 3.5) * sy, lw = 13 * sx, lh = 7 * sy;
     if (lit) { acidGlow(g, lx + lw / 2, ly + lh / 2, lw, lh * 1.8); g.fillStyle = '#ff3311'; } else g.fillStyle = '#320808';
     g.fillRect(lx, ly, lw, lh);
@@ -9696,7 +9787,7 @@ function drawAcidPage(T) {
       act: () => {
         if (acidUI.pitchMode) {
           acidUI.activeKey = wk.note;
-          engine.acidNoteOn(wk.note, false);   // #607 the worklet adds the transpose (it was added twice)
+          engine.acidNoteOn(acidKeyNote(wk.note, false, wk.idx), false);   // #1005 KEYSYNC remap   // #607 the worklet adds the transpose (it was added twice)
           drawMixScreen();
           setTimeout(() => { engine.acidNoteOff(); acidUI.activeKey = null; if (toolsPage === 'acid') drawMixScreen(); }, 220);
         } else {
@@ -9725,7 +9816,7 @@ function drawAcidPage(T) {
       x: kx, y: ky, w: kw, h: kh,
       act: () => {
         acidUI.activeKey = bk.note;
-        engine.acidNoteOn(bk.note, true);   // #607 the worklet adds the transpose
+        engine.acidNoteOn(acidKeyNote(bk.note, true, blackCenters.indexOf(bk)), true);   // #1005 KEYSYNC remap   // #607 the worklet adds the transpose
         drawMixScreen();
         setTimeout(() => { engine.acidNoteOff(); acidUI.activeKey = null; if (toolsPage === 'acid') drawMixScreen(); }, 220);
       }
@@ -12090,6 +12181,7 @@ function frameBody() {
   stepPlJump(dt);   // #394 playlist records jumping into a milk crate
   stepScrDir();    // #198 portrait menu
   stepAcidKnobs(dt);   // #608 raised TB-03 knobs on the ACID page (headset)
+  stepAcidKey(performance.now());   // #1005 KEYSYNC
   stepAcidLock(performance.now());   // #618 LOCK follows the deck's tempo (pitch fader moves)
   stepCas3D(dt);   // #621 3D micro-cassettes (headset)
   stepCasHeads(dt);   // #631 3D transport heads
@@ -13295,7 +13387,7 @@ if (!CAMERA_ROLE) restoreLedList();   // #222
 drawMixScreen();
 // debugging handle
 try { const cn = localStorage.getItem('vire.cardPic'); if (cn && streamer) media.getFile('Images', cn).then(f => { if (f) { streamer.setCardPic(f); cardWallSet(f, false); } }).catch(() => {}); } catch (e) {}   // #445 the CARD picture of last time
-window.vire = { get mprops() { return mprops; } /* #586 test hook */, _pics: { backBlobs, artCache, labelArt, drawSleeveArt } /* #997 test hook */, _cabin: CP /* #918 test hook */, get _dvRemote() { return dvRemote; } /* #735 test hook */, _acid: { cassStyle: st => { CAS3D.style = st; for (const m of CAS3D.meshes.values()) if (m.parent) m.parent.remove(m); CAS3D.meshes.clear(); } /* #690 look comparison hook: 'label' | 'clear' | 'png' */, AK, ACID_KNOBS, acidUI, tick: acidKnobTick, end: acidKnobEnd, acidTape, acidTray, trayPress, trayDrag, trayRelease, CAS3D, cassGrab, cassRelease, acidReelAt, acidReelTurn } /* #608 test hook */, THREE, wfx, ledFx, grab, grabLoop, cardWallSet, cardWall, setWallPx, tapWall, tapClear, wtap, stepWallFx, fxBig, setWallAuto, /* #439 */ mixScreenDrag, mixScreenRelease, mixScreenNudge, mixScreenGrabAt, mixScreenDragging, get fx() { return fx; }, get dirro() { return dirro; }, /* #435 */ skySpin, setSkySpin, /* #379 */ crateWalkStep, _lblOver, _nav: { back: navBack, get hist() { return navHist.length; }, get state() { return navState(); } } /* #363 */, _vpSet: (f, lp) => { vpFolder = f; if (lp) lookPage = lp; toolsPage = null; videoPage = true; vpLoad(); drawMixScreen(); }, _scr: { land: mixScreen.canvas, port: mixScreenP.canvas, setDir: d => { scrDir = d; drawMixScreen(); } } /* #347 test hook */, get streamer() { return streamer; }, setTools, gopro, goproTap, setMonitor, monCanvas, chat, chatPanel, chalkboard, chatPanelTap, facetWall, wallTap, portals, portalsTap, get beat() { return beat; }, dome, setDome, setDomeSize, skybox, get avatar() { return avatar; }, avatars, djcam, djSet, setDjPreset, setDjMirror, setDjAvatar, setDjStyle, perf, perfToggle, get spect() { return spect; }, TABLET, get scrDir() { return scrDir; }, drawMixScreen, tabletHold, tabletRelease, tabletDock, tabletScale, tabletGrab, setPreview, pvLid, get pvLidT() { return pvLidT; }, media, setVideoPage, vpAct, get vp() { return { videoPage, vpFolder, vpItems, vpSel, vvOverride }; }, useSkyMedia, led, deckVid, setLedMode, get ledMode() { return ledMode; }, layoutSleeves, copiesOut, crateDisc, mixScreenPress, mixScreenRelease, bpmMode, tapBeat1, beat1Of, bpmOf, taps, tapRuns, stepTaps, releaseBeat1, clearTaps, loadTapsSidecar, spawnMilk, removeMilk, extraMilk, flyingMilk, placeMilk, milks, releaseMilk, stepMilkCrates, lidGrab, lidRelease, lidSet, lidShut, setMix, neon, setNeonScale, search, setQuery, exitSearch, crateScreenPress, crateScreenRelease, drawCrateScreen, setPiece, pieceOn, lidToggle, lidSt, crateLidOpen, stepLid, milk, milkDrop, armGrab, armDrag, armRelease, pressControl, get micOn() { return micOn; }, stepLoose, testThrow() { const h = held; throwRecord(h); held = null; return h; }, _spin: { SPIN, startSpin, get loose() { return loose; } }, _spider: { spiders, spiderGrabTest, spiderGrab, spiderRelease, spidersHome, stepSpiders, spidersState, spidersApply }, _sleeve: { sleeveGrabTest, sleeveGrab, sleeveSlideTest, sleeveSlideTo, sleevePulled, sleeveReturn, sleeveRelease, sleevesHome, tidyRecords, sleeves, refreshSleeveColliders, get colliders() { return sleeveColliders; }, sleeveFollow, sleeveDepen, sleeveBox, obbPush, obbOf, mkObb, get out() { return sleeveOut; }, selectedSlotPose }, surfaceUnder, supportUnder, stage, cases, crateRig, clampStack, settleStack, stackTops, envLight, deckInst, renderer, loose, releaseHeld, crate, mixer, mixVal, xr, engine, decks, get lib() { return lib; }, crateState, pullSelected, placeOnDeck, doSync, setPitch, setMotor, dropNeedleAt, get held() { return held; }, camera, controls, setCam, skybox, applySky, key, scene, settings };
+window.vire = { get mprops() { return mprops; } /* #586 test hook */, _pics: { backBlobs, artCache, labelArt, drawSleeveArt } /* #997 test hook */, _cabin: CP /* #918 test hook */, get _dvRemote() { return dvRemote; } /* #735 test hook */, _acid: { cassStyle: st => { CAS3D.style = st; for (const m of CAS3D.meshes.values()) if (m.parent) m.parent.remove(m); CAS3D.meshes.clear(); } /* #690 look comparison hook: 'label' | 'clear' | 'png' */, AK, ACID_KNOBS, acidUI, tick: acidKnobTick, end: acidKnobEnd, acidTape, acidTray, trayPress, trayDrag, trayRelease, CAS3D, cassGrab, cassRelease, acidReelAt, acidReelTurn, acidKey, acidDeckBtn, acidTapeLoad, stepAcidKey, acidKeyNote } /* #608 test hook; #1005 */, THREE, wfx, ledFx, grab, grabLoop, cardWallSet, cardWall, setWallPx, tapWall, tapClear, wtap, stepWallFx, fxBig, setWallAuto, /* #439 */ mixScreenDrag, mixScreenRelease, mixScreenNudge, mixScreenGrabAt, mixScreenDragging, get fx() { return fx; }, get dirro() { return dirro; }, /* #435 */ skySpin, setSkySpin, /* #379 */ crateWalkStep, _lblOver, _nav: { back: navBack, get hist() { return navHist.length; }, get state() { return navState(); } } /* #363 */, _vpSet: (f, lp) => { vpFolder = f; if (lp) lookPage = lp; toolsPage = null; videoPage = true; vpLoad(); drawMixScreen(); }, _scr: { land: mixScreen.canvas, port: mixScreenP.canvas, setDir: d => { scrDir = d; drawMixScreen(); } } /* #347 test hook */, get streamer() { return streamer; }, setTools, gopro, goproTap, setMonitor, monCanvas, chat, chatPanel, chalkboard, chatPanelTap, facetWall, wallTap, portals, portalsTap, get beat() { return beat; }, dome, setDome, setDomeSize, skybox, get avatar() { return avatar; }, avatars, djcam, djSet, setDjPreset, setDjMirror, setDjAvatar, setDjStyle, perf, perfToggle, get spect() { return spect; }, TABLET, get scrDir() { return scrDir; }, drawMixScreen, tabletHold, tabletRelease, tabletDock, tabletScale, tabletGrab, setPreview, pvLid, get pvLidT() { return pvLidT; }, media, setVideoPage, vpAct, get vp() { return { videoPage, vpFolder, vpItems, vpSel, vvOverride }; }, useSkyMedia, led, deckVid, setLedMode, get ledMode() { return ledMode; }, layoutSleeves, copiesOut, crateDisc, mixScreenPress, mixScreenRelease, bpmMode, tapBeat1, beat1Of, bpmOf, taps, tapRuns, stepTaps, releaseBeat1, clearTaps, loadTapsSidecar, spawnMilk, removeMilk, extraMilk, flyingMilk, placeMilk, milks, releaseMilk, stepMilkCrates, lidGrab, lidRelease, lidSet, lidShut, setMix, neon, setNeonScale, search, setQuery, exitSearch, crateScreenPress, crateScreenRelease, drawCrateScreen, setPiece, pieceOn, lidToggle, lidSt, crateLidOpen, stepLid, milk, milkDrop, armGrab, armDrag, armRelease, pressControl, get micOn() { return micOn; }, stepLoose, testThrow() { const h = held; throwRecord(h); held = null; return h; }, _spin: { SPIN, startSpin, get loose() { return loose; } }, _spider: { spiders, spiderGrabTest, spiderGrab, spiderRelease, spidersHome, stepSpiders, spidersState, spidersApply }, _sleeve: { sleeveGrabTest, sleeveGrab, sleeveSlideTest, sleeveSlideTo, sleevePulled, sleeveReturn, sleeveRelease, sleevesHome, tidyRecords, sleeves, refreshSleeveColliders, get colliders() { return sleeveColliders; }, sleeveFollow, sleeveDepen, sleeveBox, obbPush, obbOf, mkObb, get out() { return sleeveOut; }, selectedSlotPose }, surfaceUnder, supportUnder, stage, cases, crateRig, clampStack, settleStack, stackTops, envLight, deckInst, renderer, loose, releaseHeld, crate, mixer, mixVal, xr, engine, decks, get lib() { return lib; }, crateState, pullSelected, placeOnDeck, doSync, setPitch, setMotor, dropNeedleAt, get held() { return held; }, camera, controls, setCam, skybox, applySky, key, scene, settings };
 window.vire._deck = { pullRecord, placeOnDeck, setMotor, dropNeedleAt, get held() { return held; } };
 window.vire._warp = { setVinylWarpOn, setVinylWarpLvl, armDrag, armRelease, armYawForRadius, liftNeedle };   /* #977 test hook */   // #497 test hook: put a record on a deck from the console
 window.vire._phase = { gridOf, beatPhase, phaseOff, envCache, gridCache };   // #643 test hook
