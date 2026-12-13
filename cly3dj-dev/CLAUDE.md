@@ -4263,3 +4263,7 @@ Both BEAT 1 buttons are gone for good (owner: not coming back; deck B's slot is 
 ## #1008 LOOP MASTER EDIT view: no logo, bigger buttons (owner, 14 Dec)
 - Owner: the EDIT page buttons were cramped. The Dirro LoopMaster logo band is gone from EDIT (PERFORM keeps it); the three button rows fill the space: row height 26 -> 39 px (worked out from the space left: (H - 4 - top - 8 - 2 gaps) / 3). Checked in the PC pane. sw.js v445. No Node restart.
 - (14 Dec) Released: cly3dj = cly3dj-dev again (commit 9b0ea33, #1005 to #1008: DIRROACID Mk2 tapes, LOCK = tempo + key, SUB / SUPER, PUMP / REVERB / LFO / BUILD / PING, LOOP MASTER PERFORM pads, EDIT layout; js/acid-tapes.js, acid-worklet.js, audio.js, deck-worklet.js, main.js, sw.js v445). Old avatars that exist only in cly3dj left in place. Owner pushes in GitHub Desktop.
+
+## #1009 SCROLLER page shows the holographic scroller (owner, 14 Dec)
+- The SCROLLER page (long press SCROLLER on SHOWTIME!) previewed the text in the retired colourful sine letters. Now main.js drawHoloPreview draws a mockup of the holoscroller in 2D (same look as holoscroll.js's shader): cyan system-ui bold letters with magenta / blue fringes, moving scanlines, flicker, edges fading out, a faint centre band, at the strip's 3.4 x 0.3 m shape; scrolls 11 % of its width a second while the scroller is on, STOPPED tag when off. Letters cached once per text.
+- PC pane check (landscape). Not tried on the Quest. sw.js v446. No Node restart.

@@ -7424,6 +7424,35 @@ function setTools(p) {
   drawMixScreen();
 }
 async function loadPick(folder) { pickItems = (await media.list(folder)).map(i => ({ ...i, folder })); drawMixScreen(); }
+// #1009 the SCROLLER page's preview drawn like the holoscroller's shader (holoscroll.js): cyan letters with magenta / blue
+// fringes, moving scanlines, a light flicker, edges fading out, a faint centre band; it scrolls 11 % of its width a second.
+const holoPv = { cv: document.createElement('canvas'), key: '' };
+function drawHoloPreview(g, x, y, w, h, text, t, on) {
+  g.save(); g.beginPath(); g.rect(x, y, w, h); g.clip();
+  g.fillStyle = '#03070d'; g.fillRect(x, y, w, h);
+  const band = g.createLinearGradient(0, y, 0, y + h); band.addColorStop(0, 'rgba(13,64,102,0)'); band.addColorStop(0.5, 'rgba(13,64,102,0.35)'); band.addColorStop(1, 'rgba(13,64,102,0)');
+  g.fillStyle = band; g.fillRect(x, y, w, h);
+  const fs = Math.round(h * 0.69), s = (text || 'TAP EDIT TEXT') + '      ', key = s + '|' + fs, cv = holoPv.cv;
+  if (holoPv.key !== key) {   // the letters once, as a white mask (like the shader's texture)
+    const c = cv.getContext('2d'); c.font = `800 ${fs}px system-ui, sans-serif`;
+    cv.width = Math.max(32, Math.ceil(c.measureText(s).width)); cv.height = h;
+    c.font = `800 ${fs}px system-ui, sans-serif`; c.textBaseline = 'middle'; c.fillStyle = '#fff'; c.fillText(s, 0, h * 0.52); holoPv.key = key;
+    holoPv.tint = ['#40e6ff', '#ff1a99', '#3366ff'].map(col => { const k = document.createElement('canvas'); k.width = cv.width; k.height = h; const kc = k.getContext('2d'); kc.drawImage(cv, 0, 0); kc.globalCompositeOperation = 'source-in'; kc.fillStyle = col; kc.fillRect(0, 0, k.width, h); return k; });
+  }
+  const tw = holoPv.cv.width, off = on ? (t * 0.11 * w) % tw : 0, flick = 0.9 + 0.1 * Math.sin(t * 37) * Math.sin(t * 13);
+  g.globalCompositeOperation = 'lighter';
+  for (let xx = x - off; xx < x + w; xx += tw) {
+    g.globalAlpha = 0.45 * flick; g.drawImage(holoPv.tint[1], xx + 2, y); g.drawImage(holoPv.tint[2], xx - 2, y);
+    g.globalAlpha = flick; g.drawImage(holoPv.tint[0], xx, y);
+  }
+  g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1;
+  for (let yy = 0; yy < h; yy += 2) { const a = 0.28 * (0.5 - 0.5 * Math.sin(yy / h * 90 - t * 9)); g.fillStyle = `rgba(3,7,13,${a.toFixed(3)})`; g.fillRect(x, y + yy, w, 1); }
+  const fw = w * 0.07, fl = g.createLinearGradient(x, 0, x + fw, 0), fr = g.createLinearGradient(x + w - fw, 0, x + w, 0);
+  fl.addColorStop(0, '#03070d'); fl.addColorStop(1, 'rgba(3,7,13,0)'); fr.addColorStop(0, 'rgba(3,7,13,0)'); fr.addColorStop(1, '#03070d');
+  g.fillStyle = fl; g.fillRect(x, y, fw, h); g.fillStyle = fr; g.fillRect(x + w - fw, y, fw, h);
+  g.restore();
+  if (!on) { g.font = '700 11px system-ui, sans-serif'; g.textAlign = 'right'; g.textBaseline = 'top'; g.fillStyle = '#6a7a8c'; g.fillText('STOPPED', x + w - 6, y + 4); g.textBaseline = 'alphabetic'; g.textAlign = 'left'; }
+}
 function openKbd(title, text, emoji, max, done, back) { Object.assign(kbd, { title, text: text || '', emoji, max, done, back }); setTools('kbd'); }
 // #387 the Meta system keyboard (with voice dictation) for the tablet KEYBOARD page: a real <input> focused from a user gesture,
 // like the crate search. Its text is mirrored into kbd.text; Enter in it = ENTER on the page.
@@ -11266,10 +11295,9 @@ function drawToolsPage() {
   }
   if (page === 'scroller') {
     const y0 = head('SCROLLER', scrollFromVP ? 'visuals' : 'vj');
-    g.fillStyle = '#0d1422'; g.fillRect(L, y0, R - L, 48);
-    g.save(); g.beginPath(); g.rect(L, y0, R - L, 48); g.clip();
-    drawBitText(g, scroller.text || ' ', L + 10, y0 + 11, 4, x => `hsl(${(x * 0.7) % 360},100%,62%)`); g.restore();
-    let y = y0 + 56; const bw = P ? (R - L - 6) / 2 : 200;
+    const pvH = Math.round((R - L) * 0.3 / 3.4);   // #1009 a mockup of the holographic scroller itself (same 3.4 x 0.3 m shape), not the retired sine letters
+    drawHoloPreview(g, L, y0, R - L, pvH, scroller.text || '', performance.now() / 1000, scroller.on);
+    let y = y0 + pvH + 8; const bw = P ? (R - L - 6) / 2 : 200;
     btn(L, y, bw, 38, 'EDIT TEXT', false, () => openKbd('SCROLLER TEXT', scroller.text, true, 120, t => { t = cleanText(t, 120); if (t.trim()) scroller.start(t); else scroller.stop(); }, 'scroller'));
     btn(L + bw + 6, y, bw, 38, scroller.on ? 'STOP' : 'START', scroller.on, () => { if (scroller.on) scroller.stop(); else scroller.start(); });
     y += 46;
