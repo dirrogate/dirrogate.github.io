@@ -17,6 +17,14 @@ function loadImageFromBlob(blob) {
   });
 }
 
+// #1003 just the ID3v2 tag at the head of an MP3 (10-byte header + syncsafe size, + 10 if a footer), not the whole file
+async function tagBytes(file) {
+  const h = new Uint8Array(await file.slice(0, 10).arrayBuffer());
+  if (h[0] !== 0x49 || h[1] !== 0x44 || h[2] !== 0x33) return new ArrayBuffer(0);
+  const size = ((h[6] & 0x7f) << 21) | ((h[7] & 0x7f) << 14) | ((h[8] & 0x7f) << 7) | (h[9] & 0x7f);
+  return file.slice(0, 10 + size + ((h[5] & 0x10) ? 10 : 0)).arrayBuffer();
+}
+
 function fmtMMSS(sec) {
   const s = Math.max(0, Math.floor(sec || 0));
   return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
@@ -76,8 +84,11 @@ export class VlogDecks {
   async _ensureDecoded(track) {
     if (!track) return null;
     if (track.audioBuffer) return track.audioBuffer;
-    if (!this.audioCtx || !track.ab) return null;
+    if (!this.audioCtx) return null;
     try {
+      // #1003 restored vinyls keep only their File; the full MP3 is read on first use, not at start-up
+      if (!track.ab && track.file) track.ab = await track.file.arrayBuffer();
+      if (!track.ab) return null;
       track.audioBuffer = await this.audioCtx.decodeAudioData(track.ab.slice(0));
       return track.audioBuffer;
     } catch (e) {
@@ -235,9 +246,10 @@ export class VlogDecks {
         if (old.artUrl) URL.revokeObjectURL(old.artUrl);
         if (dir) { try { await dir.removeEntry(old.name); } catch {} }
       }
-      const ab = await file.arrayBuffer();
+      // #1003 a cached vinyl (saveToOpfs false) reads only its ID3 tag (title, BPM, covers) now; the audio waits for loadToDeck
+      const ab = saveToOpfs ? await file.arrayBuffer() : null;
       let tag = {};
-      try { tag = readID3(ab) || {}; } catch {}
+      try { tag = readID3(ab || await tagBytes(file)) || {}; } catch {}
       const pic = await loadImageFromBlob(tag.picture);
       const backPic = await loadImageFromBlob(tag.back);
       const cleanName = file.name.replace(/_vlogvinyl\.mp3$/i, '').replace(/\.mp3$/i, '');
@@ -247,6 +259,7 @@ export class VlogDecks {
         artist: (tag.artist || '').trim(),
         bpm: Number(tag.bpm) || 0,
         ab,
+        file,
         audioBuffer: null,
         artUrl: pic ? pic.url : null,
         img: pic ? pic.img : null,

@@ -28,9 +28,6 @@ const startAvPlateBtn = document.getElementById('startAvPlate');
 const startAvBeanieBtn = document.getElementById('startAvBeanie');
 const avPlateBtn = document.getElementById('avPlate');
 const avBeanieBtn = document.getElementById('avBeanie');
-const bnDefaultBtn = document.getElementById('bnDefault');
-const bnDjBtn = document.getElementById('bnDj');
-const bnTwoBtn = document.getElementById('bnTwo');
 const startPortBtn = document.getElementById('startPort');
 const startLandBtn = document.getElementById('startLand');
 const fmtPortBtn = document.getElementById('fmtPort');
@@ -86,7 +83,6 @@ function toast(msg, ms = 2400) {
 
 const S = Object.assign({
   avatar: 'plate',      // 'plate' (cyberdirro_plate_51.glb) | 'beanie51' (cly3dj_beanie_plate_51.glb)
-  beanie: 'default',    // 'default' | 'dj' (dj_beanie_vlog.glb) | 'beanie2' (beanie2_vlog.glb)
   format: 'portrait',   // 'portrait' (720x1280) | 'landscape' (1280x720)
   title: 'GEN X DJs · 33 1/3 · LIVE VLOG',
   holoText: 'TONIGHT LIVE IN THE BOOTH · 33 1/3 RPM',
@@ -103,6 +99,9 @@ const S = Object.assign({
   rearGearOn: true,
   rearHoloOn: true,
   gearX: 0, gearY: -0.22, gearScale: 1.05, gearTilt: 24,
+  // #1003 SELFIE DECK: the MK2 1210 + sleeve in selfie mode too (reaction videos, live in the club), own placement
+  selfieDeck: false,
+  sGearX: 0, sGearY: -0.46, sGearScale: 0.8, sGearTilt: 30,
   holoX: 0, holoY: 0.28, holoScale: 0.65,
   // Live Cinema FX (Black Pro-Mist, 35mm Halation, Corner CA, MIAMI grade, Grain)
   cinePreset: 'off',    // 'off' | 'mist' | 'miami' | 'halation'
@@ -169,8 +168,6 @@ const headRig = new THREE.Group();
 scene.add(headRig);
 const avatarPivot = new THREE.Group();
 headRig.add(avatarPivot);
-const beaniePivot = new THREE.Group();
-avatarPivot.add(beaniePivot);
 const glassesPivot = new THREE.Group();
 headRig.add(glassesPivot);
 
@@ -242,63 +239,19 @@ function stepVisorHud(dt) {
   hudTex.needsUpdate = true;
 }
 
-// ---- Load Avatar (CYBERDIRRO PLATE 51 / CLY3DJ BEANIE 51) + Swappable Beanies + VR GLASSES ----
+// ---- Load Avatar (CYBERDIRRO PLATE 51 / CLY3DJ BEANIE 51) + VR GLASSES ----
+// #1003 the extra beanie styles (DJ BEANIE, BEANIE 2) are gone; CLY3DJ BEANIE 51 keeps its own built-in beanie
 const AVATAR_URLS = {
   plate: '../models/avatar/cyberdirro_plate_51.glb',
   beanie51: '../models/avatar/cly3dj_beanie_plate_51.glb',
 };
-const BEANIE_URLS = {
-  dj: '../models/props/dj_beanie_vlog.glb',
-  beanie2: '../models/props/beanie2_vlog.glb',
-};
 const loader = new GLTFLoader();
 if (MeshoptDecoder) loader.setMeshoptDecoder(MeshoptDecoder);
 const avatarCache = {};
-const beanieCache = {};
 let activeAvatarKey = null;
 let avatarHasFull51 = false;
 const internalMeshes = [];   // #947 AvatarCorneas, AvatarEyes, AvatarTeeth, Breastplate_InnerBaffle (hidden whenever opacity < 100%)
 const morphTargets = [];
-
-async function selectBeanie(key) {
-  const k = (key === 'dj' || key === 'beanie2') ? key : 'default';
-  S.beanie = k;
-  bnDefaultBtn.classList.toggle('active', k === 'default');
-  bnDjBtn.classList.toggle('active', k === 'dj');
-  bnTwoBtn.classList.toggle('active', k === 'beanie2');
-  saveState();
-
-  // Hide built-in Cyberdirro_Beanie on CLY3DJ BEANIE 51 when a custom beanie is selected
-  const curAv = activeAvatarKey && avatarCache[activeAvatarKey];
-  if (curAv && curAv.builtinBeanie) {
-    curAv.builtinBeanie.visible = (k === 'default');
-  }
-
-  while (beaniePivot.children.length) beaniePivot.remove(beaniePivot.children[0]);
-  if (k === 'default' || !modelsStarted) return;
-
-  let bRoot = beanieCache[k];
-  if (!bRoot) {
-    try {
-      const gltf = await loader.loadAsync(BEANIE_URLS[k]);
-      bRoot = gltf.scene;
-      bRoot.traverse(o => {
-        if (!o.isMesh) return;
-        o.frustumCulled = false;
-        // Boost IBL reflection on custom metallic/matte fabric beanies so they catch the same soft sheen as Blender's viewport!
-        const mats = Array.isArray(o.material) ? o.material : [o.material];
-        for (const mt of mats) {
-          if (mt && 'envMapIntensity' in mt) mt.envMapIntensity = 2.4;
-        }
-      });
-      beanieCache[k] = bRoot;
-    } catch (e) {
-      console.warn('Beanie load failed:', e);
-      return;
-    }
-  }
-  if (S.beanie === k) beaniePivot.add(bRoot);
-}
 
 async function selectAvatar(key) {
   const k = AVATAR_URLS[key] ? key : 'plate';
@@ -318,7 +271,7 @@ async function selectAvatar(key) {
     const root = avGltf.scene;
     root.updateMatrixWorld(true);
 
-    let headBone = null, leftEye = null, rightEye = null, leftEyeball = null, rightEyeball = null, eyesCombined = null, builtinBeanie = null;
+    let headBone = null, leftEye = null, rightEye = null, leftEyeball = null, rightEyeball = null, eyesCombined = null;
     const internals = [], morphs = [];
     let hasFull51 = false;
     root.traverse(o => {
@@ -331,7 +284,6 @@ async function selectAvatar(key) {
       if (o.isMesh) {
         o.frustumCulled = false;
         if (/cornea|eye|teeth|baffle|tongue|mouth/i.test(o.name)) internals.push(o);
-        if (!builtinBeanie && /beanie/i.test(o.name)) builtinBeanie = o;
         if (!leftEyeball && /lefteyeball/i.test(o.name)) leftEyeball = o;
         if (!rightEyeball && /righteyeball/i.test(o.name)) rightEyeball = o;
         if (!eyesCombined && /^avatareyes$/i.test(o.name)) eyesCombined = o;
@@ -363,20 +315,17 @@ async function selectAvatar(key) {
       eyePos.y += 0.055;
     }
     root.position.sub(eyePos);
-    entry = { root, internals, morphs, hasFull51, builtinBeanie };
+    entry = { root, internals, morphs, hasFull51 };
     avatarCache[k] = entry;
   }
 
-  for (const ch of [...avatarPivot.children]) {
-    if (ch !== beaniePivot) avatarPivot.remove(ch);
-  }
+  for (const ch of [...avatarPivot.children]) avatarPivot.remove(ch);
   avatarPivot.add(entry.root);
   internalMeshes.length = 0; internalMeshes.push(...entry.internals);
   morphTargets.length = 0; morphTargets.push(...entry.morphs);
   avatarHasFull51 = entry.hasFull51;
   for (const mk in smoothMorphs) delete smoothMorphs[mk];
   activeAvatarKey = k;
-  await selectBeanie(S.beanie);
   applyVisualSettings();
 }
 
@@ -406,15 +355,23 @@ async function loadModels() {
   gHit.position.set(0, 0.004, 0.025);
   glassesPivot.add(gHit);
   glassesHit = gHit;
-  // Load real DirroDJ MK2 1210 turntable.glb asynchronously so selfie starts fast
-  gearRig.load().then(() => {
+  applyVisualSettings();
+}
+
+// #1003 the MK2 1210 (turntable.glb ~2 MB + deck materials) and the cached vinyls load only when the deck is first needed
+// (rear cam, or SELFIE DECK on) or once face tracking is up, so they never sit in front of the selfie start
+let gearPromise = null, vinylsPromise = null;
+function ensureGear() {
+  if (!gearPromise) gearPromise = gearRig.load().then(() => {
     gearRig.setVolume(S.musicVol / 100);
     if (vlogDecks.tracks[vlogDecks.selected]) gearRig.showAlbum(vlogDecks.tracks[vlogDecks.selected]);
     applyVisualSettings();
     syncCameraModeUI();
-  }).catch(e => console.warn('Gear GLB load failed:', e));
-  applyVisualSettings();
+  }).catch(e => { gearPromise = null; console.warn('Gear GLB load failed:', e); });
+  if (!vinylsPromise) vinylsPromise = vlogDecks.restoreCached().then(n => { renderVinylBar(); if (n) toast(`Restored ${n} cached vinyl${n > 1 ? 's' : ''}`, 1800); }).catch(() => {});
+  return gearPromise;
 }
+const deckWanted = () => facing !== 'user' || S.selfieDeck;
 
 // ---- Local Phone MP3 Vinyl Deck (*_vlogvinyl.mp3) ----
 const vlogDecks = new VlogDecks(renderVinylBar);
@@ -453,13 +410,19 @@ function renderVinylBar() {
 }
 
 // ---- Visual & Placement Sync ----
+const selfieDeckBtn = document.getElementById('selfieDeckBtn');
+const btnDeckQuick = document.getElementById('btnDeckQuick');
+const inSelfieDeck = () => facing === 'user' && S.selfieDeck;
+function gearPlace() {
+  return inSelfieDeck() ? { x: S.sGearX, y: S.sGearY, scale: S.sGearScale, tilt: S.sGearTilt }
+                        : { x: S.gearX, y: S.gearY, scale: S.gearScale, tilt: S.gearTilt };
+}
 let rearDragMode = 'gear';   // 'gear' | 'holo' | 'lock'
 
 function applyVisualSettings() {
   const op = S.opacity / 100;
   opacityVal.textContent = S.opacity + '%';
   vOp.textContent = S.opacity + '%';
-  vGearTilt.textContent = S.gearTilt + '°';
   vMusicVol.textContent = S.musicVol + '%';
 
   const showAv = op > 0.01;
@@ -472,10 +435,13 @@ function applyVisualSettings() {
   glassesPivot.position.set(0, lift * 0.088, lift * 0.016);
   glassesPivot.rotation.set(-lift * 0.42, 0, 0);
 
-  // Rear cam placement
-  gearRig.root.position.set(S.gearX, S.gearY, 0);
-  gearRig.root.rotation.set(THREE.MathUtils.degToRad(S.gearTilt), 0, 0);
-  gearRig.root.scale.setScalar(S.gearScale);
+  // Gear placement: rear cam and SELFIE DECK each keep their own spot
+  const gp = gearPlace();
+  gearRig.root.position.set(gp.x, gp.y, 0);
+  gearRig.root.rotation.set(THREE.MathUtils.degToRad(gp.tilt), 0, 0);
+  gearRig.root.scale.setScalar(gp.scale);
+  vGearTilt.textContent = gp.tilt + '°';
+  gearTiltSlider.value = String(gp.tilt);
   gearRig.setVolume(S.musicVol / 100);
 
   holo.setText(S.holoText);
@@ -491,6 +457,9 @@ function applyVisualSettings() {
   rearHoloBtn.textContent = S.rearHoloOn ? 'SCROLLER: ON' : 'SCROLLER: OFF';
   rearHoloBtn.classList.toggle('active', S.rearHoloOn);
   btnRearTarget.textContent = rearDragMode === 'gear' ? 'DRAG: GEAR' : rearDragMode === 'holo' ? 'DRAG: SCROLLER' : 'LOCKED';
+  selfieDeckBtn.textContent = S.selfieDeck ? 'SELFIE DECK: ON' : 'SELFIE DECK: OFF';
+  selfieDeckBtn.classList.toggle('active', S.selfieDeck);
+  btnDeckQuick.classList.toggle('active', S.selfieDeck);
 }
 
 // ---- Camera + Mic + AudioWorklet Pitch Shifter ----
@@ -634,15 +603,21 @@ function syncTalkUI() {
 
 function syncCameraModeUI() {
   const isSelfie = facing === 'user';
+  const deckUI = !isSelfie || S.selfieDeck;   // #1003 vinyl tray + gear also in selfie when SELFIE DECK is on
+  if (deckUI && gearStarted) ensureGear();
+  if (isSelfie && rearDragMode === 'holo') rearDragMode = 'gear';
   headRig.visible = isSelfie;
-  gearRig.root.visible = !isSelfie && S.rearGearOn;
+  gearRig.root.visible = isSelfie ? S.selfieDeck : S.rearGearOn;
   holo.mesh.visible = !isSelfie && S.rearHoloOn;
   sideOpacity.style.display = isSelfie ? 'flex' : 'none';
-  trackBadge.style.display = isSelfie ? 'block' : 'none';
-  rearBar.classList.toggle('show', !isSelfie && !rearBarHidden);
-  btnShowBar.style.display = (!isSelfie && rearBarHidden) ? 'inline-flex' : 'none';
-  btnRearTarget.style.display = isSelfie ? 'none' : 'inline-flex';
+  trackBadge.style.display = isSelfie && !(S.selfieDeck && !rearBarHidden) ? 'block' : 'none';
+  rearBar.classList.toggle('show', deckUI && !rearBarHidden);
+  btnShowBar.style.display = (deckUI && rearBarHidden) ? 'inline-flex' : 'none';
+  btnRearTarget.style.display = deckUI ? 'inline-flex' : 'none';
+  btnDeckQuick.style.display = isSelfie ? 'inline-flex' : 'none';
+  applyVisualSettings();
 }
+let gearStarted = false;   // set once START is pressed (no deck loading behind the start screen)
 
 async function openCamera(mode) {
   facing = mode;
@@ -844,6 +819,7 @@ let pendingTap = null, maxMovePx = 0, wasPinch = false;
 
 function targetFor(kind) {
   if (kind === 'avatar') return { getX: () => S.offX, setX: v => { S.offX = THREE.MathUtils.clamp(v, -0.6, 0.6); }, getY: () => S.offY, setY: v => { S.offY = THREE.MathUtils.clamp(v, -0.6, 0.6); }, getS: () => S.scale, setS: v => { S.scale = THREE.MathUtils.clamp(v, 0.45, 2.2); } };
+  if (kind === 'gear' && inSelfieDeck()) return { getX: () => S.sGearX, setX: v => { S.sGearX = THREE.MathUtils.clamp(v, -0.9, 0.9); }, getY: () => S.sGearY, setY: v => { S.sGearY = THREE.MathUtils.clamp(v, -0.8, 0.6); }, getS: () => S.sGearScale, setS: v => { S.sGearScale = THREE.MathUtils.clamp(v, 0.3, 2.4); } };
   if (kind === 'gear') return { getX: () => S.gearX, setX: v => { S.gearX = THREE.MathUtils.clamp(v, -0.9, 0.9); }, getY: () => S.gearY, setY: v => { S.gearY = THREE.MathUtils.clamp(v, -0.7, 0.6); }, getS: () => S.gearScale, setS: v => { S.gearScale = THREE.MathUtils.clamp(v, 0.35, 2.4); } };
   if (kind === 'holo') return { getX: () => S.holoX, setX: v => { S.holoX = THREE.MathUtils.clamp(v, -0.9, 0.9); }, getY: () => S.holoY, setY: v => { S.holoY = THREE.MathUtils.clamp(v, -0.6, 0.7); }, getS: () => S.holoScale, setS: v => { S.holoScale = THREE.MathUtils.clamp(v, 0.25, 2.2); } };
   return null;
@@ -855,17 +831,18 @@ function setRayFromClient(clientX, clientY) {
   raycaster.setFromCamera(ndc, camera);
 }
 
-function pickRearTarget(clientX, clientY) {
+function pickRearTarget(clientX, clientY, selfie = false) {
   setRayFromClient(clientX, clientY);
   // 1. Pitch fader (Volume Fader) always responds to direct touch, even when positions are LOCKED!
-  if (S.rearGearOn && gearRig.root.visible && gearRig.faderHit && raycaster.intersectObject(gearRig.faderHit, false).length > 0) {
+  const gearOn = selfie ? S.selfieDeck : S.rearGearOn;
+  if (gearOn && gearRig.root.visible && gearRig.faderHit && raycaster.intersectObject(gearRig.faderHit, false).length > 0) {
     faderDragging = true;
     faderStartY = clientY;
     faderStartVol = S.musicVol;
     return null;
   }
   // 1b. Cartridge head push-to-skip: drag cartridge left/right across grooves to skip ahead/back live!
-  if (S.rearGearOn && gearRig.root.visible && gearRig.armHit && gearRig.deck && gearRig.deck.hasVinyl && raycaster.intersectObject(gearRig.armHit, false).length > 0) {
+  if (gearOn && gearRig.root.visible && gearRig.armHit && gearRig.deck && gearRig.deck.hasVinyl && raycaster.intersectObject(gearRig.armHit, false).length > 0) {
     armDragging = true;
     armStartX = clientX;
     armStartProg = vlogDecks.getProgress();
@@ -875,7 +852,7 @@ function pickRearTarget(clientX, clientY) {
   }
   // 2. Check interactive tap zones on the turntable (START/STOP, POWER, peeking vinyl, album cover, platter)
   pendingTap = null;
-  if (S.rearGearOn && gearRig.root.visible) {
+  if (gearOn && gearRig.root.visible) {
     if (gearRig.startHit && raycaster.intersectObject(gearRig.startHit, false).length > 0) {
       pendingTap = 'start';
     } else if (gearRig.powerHit && raycaster.intersectObject(gearRig.powerHit, false).length > 0) {
@@ -887,6 +864,10 @@ function pickRearTarget(clientX, clientY) {
     } else if (gearRig.platterHit && gearRig.deck && gearRig.deck.hasVinyl && raycaster.intersectObject(gearRig.platterHit, false).length > 0) {
       pendingTap = 'platter';
     }
+  }
+  if (selfie) {   // #1003 selfie: only the gear itself is grabbed; anywhere else moves the avatar
+    if (rearDragMode !== 'lock' && gearRig.root.visible && raycaster.intersectObject(gearRig.root, true).length > 0) return targetFor('gear');
+    return null;
   }
   if (rearDragMode === 'lock') return null;
   // 3. Direct touch drag/pinch: touching HoloScroller grabs HoloScroller, touching Gear grabs Gear
@@ -922,7 +903,10 @@ outCanvas.addEventListener('pointerdown', e => {
     pendingTap = null;
     maxMovePx = 0;
     wasPinch = false;
-    if (facing === 'user') {
+    const deckGrab = inSelfieDeck() ? pickRearTarget(e.clientX, e.clientY, true) : null;
+    if (deckGrab || faderDragging || armDragging || pendingTap) {
+      dragTargetObj = deckGrab;   // #1003 SELFIE DECK: fader, tonearm, buttons, sleeve and gear drag work as on the rear cam
+    } else if (facing === 'user') {
       setRayFromClient(e.clientX, e.clientY);
       if (glassesHit && glassesPivot.visible && raycaster.intersectObject(glassesHit, false).length > 0) {
         glassesDragging = true;
@@ -1225,6 +1209,9 @@ function loop(now) {
     stepTracking(now, dt);
     const avAlpha = S.opacity / 100;
     const wantGlasses = S.glasses || avAlpha <= 0.01;
+    const wantDeck = S.selfieDeck && gearRig.ready;
+    if (wantDeck) gearRig.step(dt, motorRate, vlogDecks.getProgress());
+    gearRig.root.visible = false;
     // Pass 1: Render CYBERDIRRO PLATE 100% solid opaque in 3D, then dissolve cleanly at avAlpha on 2D canvas (zero X-ray mouth sack / eyeballs!)
     if (avAlpha > 0.01) {
       avatarPivot.visible = true;
@@ -1235,15 +1222,17 @@ function loop(now) {
       outCtx.drawImage(glCanvas, 0, 0, W, H);
       outCtx.restore();
     }
-    // Pass 2: Render VR Glasses 100% opaque on top
-    if (wantGlasses) {
+    // Pass 2: Render VR Glasses (+ SELFIE DECK, same pass, no extra render) 100% opaque on top
+    if (wantGlasses || wantDeck) {
       avatarPivot.visible = false;
-      glassesPivot.visible = true;
+      glassesPivot.visible = wantGlasses;
+      gearRig.root.visible = wantDeck;
       renderer.render(scene, camera);
       outCtx.drawImage(glCanvas, 0, 0, W, H);
     }
     avatarPivot.visible = avAlpha > 0.01;
     glassesPivot.visible = wantGlasses;
+    gearRig.root.visible = S.selfieDeck;
     if (!recording) setStatus(S.trackMode === 'manual' ? 'MANUAL + MIC' : faceLocked ? '6DOF LOCKED' : (mpReady ? 'SEARCHING FACE…' : 'MIC LIP-SYNC'), faceLocked || S.trackMode === 'manual' ? 'ok' : 'warn');
     else setStatus('REC ' + recElapsed(), 'rec');
     // Update bottom selfie tracking readout (screen-only, never burned into MP4)
@@ -1315,12 +1304,6 @@ avBeanieBtn.classList.toggle('active', S.avatar === 'beanie51');
 
 startAvPlateBtn.onclick = avPlateBtn.onclick = () => selectAvatar('plate');
 startAvBeanieBtn.onclick = avBeanieBtn.onclick = () => selectAvatar('beanie51');
-bnDefaultBtn.classList.toggle('active', S.beanie === 'default');
-bnDjBtn.classList.toggle('active', S.beanie === 'dj');
-bnTwoBtn.classList.toggle('active', S.beanie === 'beanie2');
-bnDefaultBtn.onclick = () => { selectBeanie('default'); toast('Beanie: DEFAULT', 1400); };
-bnDjBtn.onclick = () => { selectBeanie('dj'); toast('Beanie: DJ BEANIE (Red Band)', 1600); };
-bnTwoBtn.onclick = () => { selectBeanie('beanie2'); toast('Beanie: BEANIE 2 (Matte Black)', 1600); };
 
 function setTitle(val) { S.title = val; startTitle.value = val; visorTitle.value = val; saveState(); }
 startTitle.oninput = () => setTitle(startTitle.value);
@@ -1345,7 +1328,13 @@ function setOpacity(v) { S.opacity = Number(v); opacitySide.value = opacitySlide
 opacitySide.oninput = () => setOpacity(opacitySide.value);
 opacitySlider.oninput = () => setOpacity(opacitySlider.value);
 
-gearTiltSlider.oninput = () => { S.gearTilt = Number(gearTiltSlider.value); applyVisualSettings(); saveState(); };
+gearTiltSlider.oninput = () => { const v = Number(gearTiltSlider.value); if (inSelfieDeck()) S.sGearTilt = v; else S.gearTilt = v; applyVisualSettings(); saveState(); };
+function setSelfieDeck(on) {
+  S.selfieDeck = !!on; saveState(); syncCameraModeUI();
+  if (facing === 'user') toast(S.selfieDeck ? 'SELFIE DECK ON: drag the deck, tap the sleeve to drop the vinyl' : 'SELFIE DECK OFF', 2000);
+}
+selfieDeckBtn.onclick = () => setSelfieDeck(!S.selfieDeck);
+btnDeckQuick.onclick = () => setSelfieDeck(!S.selfieDeck);
 modeAutoBtn.onclick = () => { S.trackMode = 'auto'; applyVisualSettings(); saveState(); toast('6DOF Face Track ON'); };
 modeManualBtn.onclick = () => { S.trackMode = 'manual'; applyVisualSettings(); saveState(); toast('Manual Lock + Mic Lip-Sync'); };
 glassesOnBtn.onclick = () => { S.glasses = true; applyVisualSettings(); saveState(); };
@@ -1369,7 +1358,7 @@ fxHaloBtn.onclick = () => { S.cinePreset = 'halation'; syncCinemaUI(); saveState
 fxStrSlider.oninput = () => { S.cineStr = Number(fxStrSlider.value); syncCinemaUI(); saveState(); };
 
 btnRearTarget.onclick = () => {
-  rearDragMode = rearDragMode === 'gear' ? 'holo' : rearDragMode === 'holo' ? 'lock' : 'gear';
+  rearDragMode = rearDragMode === 'gear' ? (facing === 'user' ? 'lock' : 'holo') : rearDragMode === 'holo' ? 'lock' : 'gear';
   applyVisualSettings();
   toast(rearDragMode === 'gear' ? 'Drag/Pinch moves Tabletop Gear' : rearDragMode === 'holo' ? 'Drag/Pinch moves HoloScroller' : 'Positions LOCKED', 1600);
 };
@@ -1377,6 +1366,7 @@ btnRearTarget.onclick = () => {
 document.getElementById('btnLoadVinyls').onclick = () => vinylInput.click();
 vinylInput.onchange = async () => {
   if (!vinylInput.files || !vinylInput.files.length) return;
+  if (vinylsPromise) await vinylsPromise;   // #1003 let the deferred cache restore finish first so it can't replace these
   const n = await vlogDecks.addFiles(vinylInput.files, true);
   vinylInput.value = '';
   if (n && gearRig.ready && vlogDecks.tracks[vlogDecks.selected]) gearRig.showAlbum(vlogDecks.tracks[vlogDecks.selected]);
@@ -1401,11 +1391,17 @@ document.getElementById('btnCloseDrawer').onclick = () => drawer.classList.remov
 document.getElementById('btnResetPose').onclick = () => {
   S.scale = 1.0; S.offX = 0; S.offY = 0; S.glassesLift = 0;
   S.gearX = 0; S.gearY = -0.22; S.gearScale = 1.05; S.gearTilt = 24;
+  S.sGearX = 0; S.sGearY = -0.46; S.sGearScale = 0.8; S.sGearTilt = 30;
   S.holoX = 0; S.holoY = 0.28; S.holoScale = 0.65;
-  gearTiltSlider.value = '24';
   applyVisualSettings(); saveState();
   toast('All positions & scales reset');
 };
+
+// #1003 faster start: the avatar, VR glasses and face tracker (MediaPipe ~16 MB) start downloading the moment the page
+// opens, while you're still on the start screen, instead of one after another after START. The turntable and cached
+// vinyls wait until the deck is needed (rear cam / SELFIE DECK) or face tracking is up.
+let modelsPromise = loadModels().catch(e => { modelsPromise = null; throw e; });
+const facePromise = initFaceTracker();
 
 document.getElementById('btnStart').onclick = async () => {
   const btn = document.getElementById('btnStart');
@@ -1414,15 +1410,17 @@ document.getElementById('btnStart').onclick = async () => {
   try {
     await startMic();
     await openCamera('user');
-    startStatus.textContent = 'Loading CYBERDIRRO PLATE, VR Glasses & cached vinyls…';
-    await loadModels();
-    const cached = await vlogDecks.restoreCached();
+    startStatus.textContent = 'Loading avatar & VR glasses…';
+    if (!modelsPromise) modelsPromise = loadModels();
+    await modelsPromise;
     renderVinylBar();
     applyVisualSettings();
     startGate.style.display = 'none';
-    if (cached) toast(`Restored ${cached} cached vinyl${cached > 1 ? 's' : ''}`, 1800);
     requestAnimationFrame(loop);
-    initFaceTracker();
+    gearStarted = true;
+    if (deckWanted()) ensureGear();
+    else facePromise.finally(() => setTimeout(ensureGear, 1500));   // fetch the deck quietly once the AI is in
+    syncCameraModeUI();
   } catch (e) {
     btn.disabled = false;
     startStatus.textContent = 'Error: ' + (e.message || e);

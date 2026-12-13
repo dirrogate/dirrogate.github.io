@@ -59,6 +59,12 @@ Before tapping **START CAMERA & MIC**, you can set:
 
 ---
 
+#### Selfie Deck (reaction videos, live in the club)
+- Tap **`💿 DECK`** on the top bar (or **SELFIE DECK** in `⚙ SETUP`) to bring the MK2 1210 + standing sleeve into selfie mode. It goes green when on.
+- Everything works as on the rear cam: vinyl tray, flip-out drop, pitch fader = volume, START/STOP, POWER wind-down, tonearm skip, cover flip. Cinema FX cover it too.
+- Drag / pinch the deck itself to place it (it keeps its own spot, separate from the rear-cam spot); touch anywhere else to move the avatar. **`DRAG: GEAR` / `LOCKED`** on the top bar locks it.
+- The deck is drawn in the same pass as the VR glasses, so it costs no extra render pass.
+
 ### 3. Rear Camera Mode (Tabletop MK2 1210 + Standing Album + HoloScroller)
 Tap **`🔄`** at any time — **even mid-recording** — to flip to the rear camera. The avatar hides automatically while your pitched voice keeps recording seamlessly into the same clip.
 
@@ -68,7 +74,7 @@ Tap **`🔄`** at any time — **even mid-recording** — to flip to the rear ca
 - **Tabletop Gear Tilt (`⚙ SETUP`):** Adjust `5°–60°` to match your phone's viewing angle over the table.
 
 #### Loading & Playing Local Vinyls (`*_vlogvinyl.mp3`)
-1. Tap **`+ MP3`** on the bottom tray and select up to **4 MP3 files** from your phone *(if your selection includes files ending in `_vlogvinyl.mp3`, those are automatically prioritized)*. Tracks & cover art are saved in your phone's browser storage (OPFS) so they reload automatically next time!
+1. Tap **`+ MP3`** on the bottom tray and select up to **4 MP3 files** from your phone *(if your selection includes files ending in `_vlogvinyl.mp3`, those are automatically prioritized)*. Tracks & cover art are saved in your phone's browser storage (OPFS). They are no longer read at start-up: only their tags and covers come back, quietly, the first time the deck is shown; the audio is read when you drop the record.
 2. Tap any **album thumbnail** → its 3D **12" album cover** stands up behind the turntable with the **vinyl half-popped out the top**.
 3. **Tap the peeking vinyl record** → launches a **2.0-second cinematic flip-out animation** from the sleeve onto the MK2 platter, drops the tonearm, and **starts playing automatically** (mixed straight into the recorded MP4 alongside your voice).
 4. **Tap the album cover** → smoothly flips **180°** to show the **Back Cover** (uses embedded ID3 back art if present, or an authentic styled vinyl back sleeve). Tap again to flip back to front.
