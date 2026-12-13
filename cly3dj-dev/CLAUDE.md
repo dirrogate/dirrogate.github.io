@@ -4262,3 +4262,4 @@ Both BEAT 1 buttons are gone for good (owner: not coming back; deck B's slot is 
 
 ## #1008 LOOP MASTER EDIT view: no logo, bigger buttons (owner, 14 Dec)
 - Owner: the EDIT page buttons were cramped. The Dirro LoopMaster logo band is gone from EDIT (PERFORM keeps it); the three button rows fill the space: row height 26 -> 39 px (worked out from the space left: (H - 4 - top - 8 - 2 gaps) / 3). Checked in the PC pane. sw.js v445. No Node restart.
+- (14 Dec) Released: cly3dj = cly3dj-dev again (commit 9b0ea33, #1005 to #1008: DIRROACID Mk2 tapes, LOCK = tempo + key, SUB / SUPER, PUMP / REVERB / LFO / BUILD / PING, LOOP MASTER PERFORM pads, EDIT layout; js/acid-tapes.js, acid-worklet.js, audio.js, deck-worklet.js, main.js, sw.js v445). Old avatars that exist only in cly3dj left in place. Owner pushes in GitHub Desktop.
