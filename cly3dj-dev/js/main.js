@@ -4784,6 +4784,7 @@ async function loadSide(d) {
   const token = ++d.loadToken;
   const rec3d = d.record; const side = rec3d.sideUp; const t = rec3d.track(side);
   d.side = side; d.track = t; d.loaded = false; d.duration = t ? t.duration : 0;
+  if (side === 'B' && t && !t.missing) sideBUpDeck = d.i;   // #1007 the last record put down / flipped with Side B up is the SIDEB-BED / SIDEB-VOX source
   engine.unload(d.i);
   if (!t || t.missing) { toast(`Deck ${d.name}: side ${side} is blank`); return; }
   d.loading = true;
@@ -5152,11 +5153,44 @@ function pressControl(c, src) { // buttons; returns true if handled (src: who pr
 const LOOP_HOLD = 0.8;
 const looper = { state: 'empty', mask: [false, false], t0: 0, len: 0, r: 0, data: null, slot: 0, hold: null, clearT: -1e9, bpm: 0 };
 const loopSlots = [null, null, null, null];
-const loopUI = { sel: 'out', zoom: 1, store: false, del: 0, msg: '', msgT: 0, loaded: null, banks: null, bankDel: '', drag: null };
+const loopUI = { sel: 'out', zoom: 1, store: false, del: 0, msg: '', msgT: 0, loaded: null, banks: null, bankDel: '', drag: null,
+  view: 'perform', padOn: [false, false, false], q: localStorage.getItem('vire.loopQ') !== '0' };   // #1007 PERFORM / EDIT views; pads sounding; light quantize
+var sideBUpDeck = -1;   // #1007 (var: loadSide can run before this line)
+const PAD_SNAP = 0.2;   // #1007 a pad tap within 0.2 beat of a beat of the bed lands on it
+const padSent = [undefined, undefined, undefined];
+function syncPads() {   // #1007 slots 2..4 -> the worklet's pad voices, when a slot changes
+  if (!engine.looper) return;
+  for (let i = 0; i < 3; i++) { const S = loopSlots[i + 1] || null; if (padSent[i] !== S) { padSent[i] = S; engine.looperPadLoad(i, S); } }
+}
+function bedBeats() {   // beats in the bed loop now playing (0 = unknown: no quantize)
+  const L = looper.data; if (!L || !L.bpm || looper.state !== 'play') return 0;
+  const n = Math.round((L.b - L.a) / L.sr * L.bpm / 60); return n >= 1 && n <= 128 ? n : 0;
+}
+function padFire(n) {   // slots 2..4
+  const S = loopSlots[n - 1]; if (!S) { loopSay(`SLOT ${n} is empty: SIDEB-VOX, or STORE a take there`, 2000); return; }
+  if (looper.state === 'rec') { loopSay('Finish the take first (press REC)'); return; }
+  syncPads(); const q = loopUI.q ? bedBeats() : 0;
+  engine.looperPadFire(n - 2, q, PAD_SNAP);
+}
+function bedTap() {   // slot 1: start / stop the bed
+  const S = loopSlots[0]; if (!S) { loopSay('SLOT 1 (BED) is empty: SIDEB-BED, or STORE a take there', 2000); return; }
+  if (looper.state === 'rec') { loopSay('Finish the take first (press REC)'); return; }
+  if (looper.data === S && looper.state === 'play') { engine.looperStop(); looper.state = 'stop'; }
+  else { if (looper.data !== S) { undoPush({ kind: 'load', L: looper.data, slot: looper.slot }); loopArm(S, 1); } engine.looperPlay(); looper.state = 'play'; }
+  drawMixScreen();
+}
+function loopPlayTap() {   // #1007 tablet PLAY/CLR: play / stop the loop in the looper (hold = clear)
+  if (looper.state === 'rec') { pressLooper('tablet'); return; }
+  if (looper.state === 'play') { engine.looperStop(); looper.state = 'stop'; }
+  else if (looper.state === 'stop') { engine.looperPlay(); looper.state = 'play'; }
+  else loopSay('Nothing to play: REC a take or tap a slot', 1800);
+  drawMixScreen();
+}
 const LOOP_ZOOMS = [1.0, 0.25, 0.05];   // half window of the close-up view, seconds
 function loopSay(s, ms = 3000) { loopUI.msg = s; loopUI.msgT = performance.now() + ms; toast(s, Math.min(ms, 2600)); if (toolsPage === 'looper' || toolsPage === 'loopbanks') drawMixScreen(); }
 engine.onLooper = m => {
   if (m.type === 'lpos') { looper.r = m.r; return; }
+  if (m.type === 'pad') { loopUI.padOn[m.i] = !!m.on; if (m.on) loopUI.padLast = { wait: m.wait, off: m.off }; if (toolsPage === 'looper') drawMixScreen(); return; }
   if (m.type === 'data') {   // a finished take: keep it for the waveform and the slots
     looper.data = { len: m.len, sr: m.sr, a: 0, b: m.len, mask: m.mask, bufs: m.bufs, src: m.mask[0] && m.mask[1] ? 'A+B' : m.mask[0] ? 'A' : 'B', bpm: looper.bpm, t: Date.now(), name: '' };
     looper.slot = 0; looper.peaks = null; if (toolsPage === 'looper') drawMixScreen(); return;
@@ -5196,17 +5230,16 @@ function pressLooper(src = 'mouse') {   // the mixer button, the tablet transpor
   const now = performance.now() / 1000;
   if (src !== 'tablet') looper.hold = { t0: now, seen: now, src, done: false };
   const st = looper.state;
-  if (st === 'empty') {
+  if (st !== 'rec') {   // #1007 LOOP / REC only records: a new take (the old loop goes on the undo list); pressed again = loop it. Hold = clear
     const mask = [cueOn[0], cueOn[1]];
     if (!mask[0] && !mask[1]) { loopSay('LOOP: switch CUE on for the channel to sample first', 2400); return; }
     const di = mask[0] ? 0 : 1, d = decks[di], rate = Math.abs(engine.state.decks[di].rate) || 0;
     looper.bpm = d && d.track && bpmOf(d.track) && rate > 0.3 ? bpmOf(d.track) * rate : 0;
+    if (looper.data) undoPush({ kind: 'clear', L: looper.data, slot: looper.slot });
     looper.mask = mask; looper.t0 = now; looper.state = 'rec'; looper.data = null; looper.slot = 0;
     engine.looperRec(mask);
     toast(`LOOP: sampling ${mask[0] && mask[1] ? 'A + B' : mask[0] ? 'A' : 'B'} (cue, before EQ). Press again to loop it`, 2400);
-  } else if (st === 'rec') { looper.recEnding = true; engine.looperPlay(); looper.state = 'play'; }
-  else if (st === 'play') { engine.looperStop(); looper.state = 'stop'; }
-  else if (st === 'stop') { engine.looperPlay(); looper.state = 'play'; }
+  } else { looper.recEnding = true; engine.looperPlay(); looper.state = 'play'; }
   if (toolsPage === 'looper') drawMixScreen();
 }
 function toggleLooper(src) { pressLooper(src); }   // #458 name kept
@@ -5305,6 +5338,7 @@ function clearLooper() {
 function holdLooper(src) { const h = looper.hold; if (h && h.src === src) h.seen = performance.now() / 1000; }
 function releaseLooper(src) { if (looper.hold && looper.hold.src === src) looper.hold = null; }
 function stepLooper() {
+  syncPads();
   const h = looper.hold; if (!h || h.done) return;
   const now = performance.now() / 1000;
   if (h.src !== 'mouse' && now - h.seen > 0.15) { looper.hold = null; return; }   // lost contact (tracking gap): no clear
@@ -5438,25 +5472,12 @@ function detectSideBBandsFromAudio(ab) {
   });
 }
 function hasSideBOnPlatter(d) { return !!(d && d.record && d.side === 'B' && d.track && !d.track.missing); }
-async function loopLoadSideB() {
+async function loopLoadSideB(part = 'bed') {   // #1007 'bed' = its loop into SLOT 1 only; 'vox' = its first 3 VOX into SLOTS 2-4 only
   if (!engine.ctx || sideBBusy) return;
-  if (looper.state === 'rec') { loopSay('Finish the take first (press LOOP)'); return; }
-  // Cycle to the next turntable first; if only one turntable has Side B up, pick it on first press (or if its record changed)
-  let target = null;
-  if (sideBLastDeck < 0) {
-    target = decks.find(hasSideBOnPlatter) || null;
-  } else {
-    const next = decks[(sideBLastDeck + 1) % decks.length];
-    const cur = decks[sideBLastDeck];
-    if (hasSideBOnPlatter(next)) target = next;
-    else if (hasSideBOnPlatter(cur) && cur.track.id !== sideBLastTrackId) target = cur;
-  }
-  if (!target) {
-    const nextName = sideBLastDeck >= 0 ? decks[(sideBLastDeck + 1) % decks.length].name : 'A/B';
-    loopSay(sideBLastDeck >= 0 ? `Deck ${nextName}: no Side B facing up` : 'No Side B facing up on Deck A or B', 2000);
-    drawMixScreen();
-    return;
-  }
+  if (looper.state === 'rec') { loopSay('Finish the take first (press REC)'); return; }
+  // the source: the last record put down / flipped with Side B up, if it is still up; else any deck with Side B up
+  const target = hasSideBOnPlatter(decks[sideBUpDeck]) ? decks[sideBUpDeck] : decks.find(hasSideBOnPlatter) || null;
+  if (!target) { loopSay('No record with Side B up on Deck A or B', 2000); drawMixScreen(); return; }
   sideBBusy = true;
   try {
     const t = target.track, ch = target.i, sr = engine.ctx.sampleRate;
@@ -5482,8 +5503,8 @@ async function loopLoadSideB() {
     if (!bands || !bands.length) bands = detectSideBBandsFromAudio(ab);
     const loops = bands.filter(b => b.kind === 'loop');
     const voxes = bands.filter(b => b.kind === 'vocal');
-    const picks = [loops[0] || null, voxes[0] || null, voxes[1] || null, voxes[2] || null];
-    if (!picks.some(Boolean)) { loopSay(`Deck ${target.name} Side B: no loops or VOX found`, 2500); return; }
+    const picks = part === 'bed' ? [loops[0] || null] : [voxes[0] || null, voxes[1] || null, voxes[2] || null];
+    if (!picks.some(Boolean)) { loopSay(`Deck ${target.name} Side B: no ${part === 'bed' ? 'loop' : 'VOX'} found`, 2500); return; }
     const maxSamp = Math.round(29.9 * sr), bpm = (tag.sideb && tag.sideb.bpm) || bpmOf(t) || 0;
     const ch0 = ab.getChannelData(0), ch1 = ab.numberOfChannels > 1 ? ab.getChannelData(1) : ch0;
     const nextSlots = picks.map(b => {
@@ -5498,22 +5519,16 @@ async function loopLoadSideB() {
       const s1 = Math.max(s0 + 64, Math.min(ch0.length, s0 + Math.min(maxSamp, Math.round(Math.max(0.25, dur) * sr))));
       const L = ch0.slice(s0, s1), R = ch1.slice(s0, s1);
       const bufs = [null, null]; bufs[ch] = [L, R];
-      return { len: L.length, sr, a: 0, b: L.length, mask: [ch === 0, ch === 1], bufs, src: target.name, bpm, t: Date.now(), name: b.label || '' };
+      return { len: L.length, sr, a: 0, b: L.length, mask: [ch === 0, ch === 1], bufs, src: target.name, bpm, t: Date.now(), name: b.label || '', from: `${t.title || ''} (DECK ${target.name})` };
     });
     undoPush({ kind: 'slots', prev: loopSlots.slice() });
-    for (let i = 0; i < loopDb.SLOTS; i++) { loopSlots[i] = nextSlots[i]; await loopDb.saveSlot(i + 1, nextSlots[i]); }
-    const firstIdx = nextSlots.findIndex(Boolean);
-    if (firstIdx >= 0) {
-      const S = nextSlots[firstIdx];
-      if (engine.looper) engine.looperLoad(S);
-      looper.data = S; looper.slot = firstIdx + 1; looper.peaks = null; looper.state = 'stop'; looper.r = S.a;
-    } else {
-      if (engine.looper) engine.looperClear();
-      looper.data = null; looper.slot = 0; looper.state = 'empty';
-    }
+    const off = part === 'bed' ? 0 : 1;
+    for (let k = 0; k < nextSlots.length; k++) { const n = off + k; if (part === 'bed' && looper.data === loopSlots[n] && looper.data) { engine.looperClear(); looper.data = null; looper.slot = 0; looper.state = 'empty'; } loopSlots[n] = nextSlots[k]; await loopDb.saveSlot(n + 1, nextSlots[k]); }
+    if (part === 'bed' && nextSlots[0] && looper.state !== 'play') loopArm(nextSlots[0], 1);   // armed: tap BED to start it
+    syncPads();
     sideBLastDeck = target.i; sideBLastTrackId = t.id;
-    const filled = nextSlots.filter(Boolean).length;
-    loopSay(`SIDE B Deck ${target.name}: ${t.title} (${filled} slots armed)`, 2600);
+    if (part === 'bed') loopUI.bedFrom = nextSlots[0] ? nextSlots[0].from : ''; else loopUI.voxFrom = `${t.title || ''} (DECK ${target.name})`;
+    loopSay(part === 'bed' ? `BED from Deck ${target.name}: ${t.title}${bpm ? ' · ' + bpm.toFixed(1) + ' BPM' : ''}` : `VOX from Deck ${target.name}: ${t.title} (${nextSlots.filter(Boolean).length} pads)`, 2600);
     drawMixScreen();
   } catch (e) {
     console.warn('sideb looper', e);
@@ -7918,6 +7933,55 @@ function lanePeaks(L, ch, s0, s1, bins) {
   }
   return out;
 }
+// #1007 LOOP MASTER PERFORM view: SLOT 1 = the BED (tap = start / stop, it keeps looping), SLOTS 2-4 = VOX pads (tap = play once
+// over the bed, tap again = restart, several at once, a light quantize to the nearest beat). Big REC and PLAY/CLR squares.
+function drawLoopPerform(T, U) {
+  const { g, W, H, txt, gad, panel, logo, tbY, tbH } = U, st = looper.state;
+  const bev = (x, y, w, h, up) => { g.fillStyle = up ? AM.hi : AM.lo; g.fillRect(x, y, w, 2); g.fillRect(x, y, 2, h); g.fillStyle = up ? AM.lo : AM.hi; g.fillRect(x, y + h - 2, w, 2); g.fillRect(x + w - 2, y, 2, h); };
+  const big = (x, y, w, h, lab, sub, on, col, act, long) => {
+    g.fillStyle = on ? col : AM.face; g.fillRect(x, y, w, h); bev(x, y, w, h, !on);
+    const lw = long ? w - 26 : w, px = lmFit(lab, lw, 3); txt(lab, x + (lw - bitWidth(cleanText(lab), px)) / 2, y + h / 2 - 7 * px / 2 - (sub ? 6 : 0), px, on ? '#fff' : col);   // room for the long-press mark
+    if (sub) { const sp = lmFit(sub, w, 1.25); txt(lmCut(sub, w - 8, sp), x + 4 + Math.max(0, (w - 8 - bitWidth(cleanText(sub), sp)) / 2), y + h - 7 * sp - 8, sp, on ? '#fff' : AM.dimT); }
+    const hit = { x, y, w, h, act }; if (long) hit.long = long; VP_HIT.push(hit); return hit;
+  };
+  const y0 = tbY + tbH + 4;
+  { const B = loopSlots[0], bpm = B && B.bpm ? ` · ${B.bpm.toFixed(1)} BPM` : '', vx = loopSlots[1] || loopSlots[2] || loopSlots[3];
+    const line = `BED: ${B ? (B.from || B.name || 'TAKE') + bpm : 'EMPTY'}    VOX: ${vx ? (vx.from || vx.name || 'TAKES') : 'EMPTY'}`;
+    txt(lmCut(line, W - 16, 1.25), 8, y0 + 2, 1.25, AM.txt); }
+  const by = y0 + 16, bh = 184;
+  // transport squares
+  const rec = st === 'rec';
+  big(8, by, 100, 100, rec ? 'LOOP IT' : 'REC', rec ? `${(performance.now() / 1000 - looper.t0).toFixed(1)} S` : 'CUE CHANNEL', rec, AM.red, () => pressLooper('tablet'), clearLooper);
+  big(112, by, 100, 100, st === 'play' ? 'STOP' : 'PLAY', 'HOLD = CLEAR', st === 'play', '#1f9a4a', loopPlayTap, clearLooper);
+  { const vy = by + 106, vh = 36, lw = 70, v = mixVal['loop.vol'] ?? 0.8, tx = 8 + lw, tw = 204 - lw;   // LOOP VOL (same as the mixer knob)
+    g.fillStyle = AM.face; g.fillRect(8, vy, 204, vh); bev(8, vy, 204, vh, true); txt('VOLUME', 14, vy + (vh - 10) / 2, 1.5, AM.txt);
+    g.fillStyle = '#1b1d22'; g.fillRect(tx, vy + 6, tw - 6, vh - 12); g.fillStyle = '#c9ccd4'; g.fillRect(tx + 3, vy + 9, Math.max(4, (tw - 12) * v), vh - 18);
+    VP_HIT.push({ x: tx, y: vy, w: tw, h: vh, drag: true, act: px => { setMix('loop.vol', clamp((px - tx - 3) / (tw - 12), 0, 1)); drawMixScreen(); } }); }
+  { const qy = by + 148, qh = 36;
+    gad(8, qy, 100, qh, loopUI.q ? 'QUANTIZE ON' : 'QUANTIZE OFF', false, () => { loopUI.q = !loopUI.q; localStorage.setItem('vire.loopQ', loopUI.q ? '1' : '0'); }, false, loopUI.q ? AM.grn : AM.txt);
+    gad(112, qy, 100, qh, loopUI.store ? 'TAP A SLOT' : 'STORE', loopUI.store, () => { if (!looper.data) { loopSay('Nothing to store: record a take first'); return; } loopUI.store = !loopUI.store; loopUI.del = 0; }, !looper.data); }
+  // the four pads
+  for (let n = 1; n <= 4; n++) {
+    const x = 220 + (n - 1) * 106, S = loopSlots[n - 1], del = loopUI.del === n, flash = loopUI.store && Math.floor(performance.now() / 300) % 2;
+    const on = n === 1 ? !!S && looper.data === S && st === 'play' : loopUI.padOn[n - 2];
+    const armed = n === 1 && !!S && looper.data === S && st === 'stop';
+    const col = del ? AM.red : on ? '#1f9a4a' : armed ? AM.amb : S ? AM.cyan : AM.dimT;
+    const lab = del ? 'EMPTY?' : n === 1 ? 'BED' : `VOX ${n - 1}`;
+    const sub = S ? `${(S.name || '').slice(0, 14)}  ${((S.b - S.a) / S.sr).toFixed(1)}S` : 'EMPTY';
+    big(x, by, 100, bh, lab, sub, on || del || flash, col, () => {
+      if (loopUI.del || loopUI.store) { loopSlotTap(n); drawMixScreen(); return; }
+      if (n === 1) bedTap(); else padFire(n);
+    });   // emptying a slot: EDIT view (hold a slot there)
+    if (n === 1 && S) { const sn = n === 1 && st === 'play' && looper.data === S ? 'TAP = STOP' : 'TAP = START'; txt(sn, x + (100 - bitWidth(sn, 1)) / 2, by + 10, 1, on ? '#fff' : AM.dimT); }
+  }
+  // SIDE B + banks
+  { const rx = 644, rw = W - 8 - rx, anySB = decks.some(hasSideBOnPlatter), c = anySB ? AM.cyan : AM.dimT;
+    gad(rx, by, rw, 44, sideBBusy ? 'LOADING…' : 'SIDEB-BED', false, () => loopLoadSideB('bed'), sideBBusy, c);
+    gad(rx, by + 48, rw, 44, sideBBusy ? 'LOADING…' : 'SIDEB-VOX', false, () => loopLoadSideB('vox'), sideBBusy, c);
+    gad(rx, by + 96, rw, 42, 'SAVE BANK', false, () => { const d = new Date(), def = `BANK ${d.getDate()} ${d.toLocaleString('en', { month: 'short' }).toUpperCase()} ${String(d.getHours()).padStart(2, '0')}${String(d.getMinutes()).padStart(2, '0')}`; openKbd('LOOP BANK NAME (saves all 4 slots)', def, false, 40, t => loopSaveBank(t.trim() || def), 'looper'); }, !loopSlots.some(Boolean));
+    gad(rx, by + 142, rw, 42, 'LOAD BANK', false, loopOpenBanks); }
+  logo(8, by + bh + 6, W - 16, H - (by + bh + 6) - 4);
+}
 function drawLooperPage(page, T) {
   const { g, W, H, P, L, R } = T;
   const txt = (s, x, y, px, col) => drawBitText(g, cleanText(s), Math.round(x), Math.round(y), px, col, px >= 1.5);
@@ -7945,10 +8009,10 @@ function drawLooperPage(page, T) {
     const word = (s, fx, fy, sz) => { g.font = `italic 700 ${sz}px "Times New Roman", Georgia, serif`;
       g.fillStyle = '#16171c'; g.fillText(s, fx + 1.5, fy + 1.5); g.fillStyle = '#a3a9b6'; g.fillText(s, fx - 1, fy - 1); g.fillStyle = '#5f6470'; g.fillText(s, fx, fy); };
     g.font = `italic 700 ${big}px "Times New Roman", Georgia, serif`; const bw = g.measureText('LoopMaster').width;
-    const sm = Math.round(big * 0.45); word('LoopMaster', cx + sm * 1.1, by, big);
-    word('Dirro', cx - bw / 2 - sm * 0.2, by - big * 0.45, sm);
+    const sm = Math.round(big * 0.45); g.font = `italic 700 ${sm}px "Times New Roman", Georgia, serif`; const dw = g.measureText('Dirro').width;
+    const x0 = cx - (dw + sm * 0.25 + bw) / 2;   // #1007 owner: the whole mark centred, no credit line
+    g.textAlign = 'left'; word('Dirro', x0, by - big * 0.45, sm); word('LoopMaster', x0 + dw + sm * 0.25, by + big * 0.12, big);
     g.restore();
-    const cr = 'DIRRODJ VINYL LOOPER  2026 DIRROGATE', cpx = P ? 1 : 1.25; txt(cr, x + (w - bitWidth(cr, cpx)) / 2, y + h - 7 * cpx - (P ? 6 : 3), cpx, '#7d838f');
   };
   g.fillStyle = AM.scr; g.fillRect(0, 0, W, H);
   // ---------- screen title bar: name, readout box, gadgets (DJ TOOLS / PREVIEW / BACK)
@@ -7959,6 +8023,7 @@ function drawLooperPage(page, T) {
   { const gh = tbH - 8, gy = tbY + 3; let gx = R;
     const nav = [['BACK', navCan() ? navBack : null, !navCan(), P ? 58 : 70], ['PREVIEW', () => setMonitor(!monOn), false, P ? 70 : 84]];
     if (!P) nav.push([page === 'loopbanks' ? 'LOOPER' : 'DJ TOOLS', () => setTools(page === 'loopbanks' ? 'looper' : 'dj'), false, 92]);
+    if (!P && page === 'looper') nav.push([loopUI.view === 'perform' ? 'EDIT' : 'PERFORM', () => { loopUI.view = loopUI.view === 'perform' ? 'edit' : 'perform'; drawMixScreen(); }, false, 84]);   // #1007
     for (const [lab, act, dim, w] of nav) { gx -= w; creamGad(gx, gy, w, gh, lab === 'PREVIEW' && monOn ? 'PREVIEW *' : lab, act, dim); gx -= 4; }
     T.navX = gx;
   }
@@ -8003,6 +8068,7 @@ function drawLooperPage(page, T) {
   else { dX = T.navX - 300; dY = tbY + 4; dW = 296; dH = tbH - 8; wx = 8; wy = tbY + tbH + 4; ww = W - 16; wh = 92; }
   if (!P) { const tw = bitWidth('LOOP MASTER', 2) + 16; dX = Math.max(L + tw, dX); dW = T.navX - 4 - dX; }
   dispBox(dX, dY, dW, dH);
+  if (!P && loopUI.view === 'perform') { drawLoopPerform(T, { g, W, H, txt, gad, panel, logo, tbY, tbH }); return; }   // #1007
   sy = wy + wh + 2;
   // ---------- view window (samples)
   if (Ld && loopUI.vFor !== Ld) { loopUI.vFor = Ld; loopUI.v0 = 0; loopUI.v1 = Ld.len; }
@@ -8090,21 +8156,23 @@ function drawLooperPage(page, T) {
   const loadG = (x, y, w, h) => gad(x, y, w, h, 'LOAD BANK', false, loopOpenBanks);
   // gemini_neon 2026-11-19: SIDE B button replaces redundant DJ TOOLS below LOAD BANK (DJ TOOLS stays in top title bar)
   const anySideB = decks.some(hasSideBOnPlatter);
-  const sideBG = (x, y, w, h) => gad(x, y, w, h, sideBBusy ? 'LOADING…' : 'SIDE B', false, loopLoadSideB, sideBBusy, anySideB ? AM.cyan : AM.dimT);
+  const sideBG = (x, y, w, h) => { const hw = (w - gap) / 2;   // #1007 SIDEB-BED (its loop -> SLOT 1) / SIDEB-VOX (first 3 VOX -> SLOTS 2-4)
+    gad(x, y, hw, h, sideBBusy ? '…' : 'SB BED', false, () => loopLoadSideB('bed'), sideBBusy, anySideB ? AM.cyan : AM.dimT);
+    gad(x + hw + gap, y, hw, h, sideBBusy ? '…' : 'SB VOX', false, () => loopLoadSideB('vox'), sideBBusy, anySideB ? AM.cyan : AM.dimT); };
   const zoomTo = f => { const c = loopUI.sel === 'in' ? Ld.a : Ld.b, s = (v1 - v0) * f; setView(c - s / 2, c + s / 2); };
   const viewGads = [[P ? 'SHOW RNG' : 'SHOW RANGE', () => { const m = (Ld.b - Ld.a) * 0.06; setView(Ld.a - m, Ld.b + m); }], ['SHOW ALL', () => setView(0, len)], ['ZOOM', () => zoomTo(0.25)], ['TELE', () => zoomTo(4)]];
   const markGads = [['IN', loopUI.sel === 'in', () => { loopUI.sel = 'in'; }], ['OUT', loopUI.sel === 'out', () => { loopUI.sel = 'out'; }], ['ALL', false, () => loopRegion(0, Ld.len)], ['FIX', false, loopFix]];   // #500 FIX LOOP
   const editGads = [['CUT', () => loopCopy(true), dimE], ['COPY', () => loopCopy(false), dimE], ['PASTE', loopPaste, !loopClip.bufs || st === 'rec'], ['UNDO', loopUndoDo, !loopUndo.length]];   // #474
   const nudgeGads = [['-10MS', () => loopNudge(-10)], ['-1MS', () => loopNudge(-1)], ['+1MS', () => loopNudge(1)], ['+10MS', () => loopNudge(10)]];
   if (!P) {
-    const gy = sy, rH = 26, gH = 3 * rH + 2 * gap + 8, x0 = 8;
+    const gy = sy, rH = Math.floor((H - 4 - sy - 8 - 2 * gap) / 3), gH = 3 * rH + 2 * gap + 8, x0 = 8;   // #1008 EDIT: no logo, the rows take its room
     const grp = (x, w) => { panel(x, gy, w, gH); return [x + 4, gy + 4, w - 8]; };
     let [x, y, w] = grp(x0, 120);   // slots
     { const hw = (w - gap) / 2; slotG(x, y, hw, rH, 1); slotG(x + hw + gap, y, hw, rH, 2); slotG(x, y + rH + gap, hw, rH, 3); slotG(x + hw + gap, y + rH + gap, hw, rH, 4); storeG(x, y + 2 * (rH + gap), w, rH); }
     [x, y, w] = grp(x0 + 126, 108);   // transport
     txt(stTxt, x + (w - bitWidth(stTxt, 2)) / 2, y + 5, 2, AM.cyan);
-    { const bh = 2 * rH + gap, hit = gad(x, y + rH, w, bh, '', st !== 'empty', () => pressLooper('tablet'), false, stCol); hit.long = clearLooper;   // #474 REC / PLAY / CLR stacked
-      const lp = 1.75, off = st !== 'empty' ? 1 : 0; ['REC', 'PLAY', 'CLEAR'].forEach((l, i) => txt(l, x + (w - bitWidth(l, lp)) / 2, y + rH + (bh - 3 * 7 * lp - 2 * 4) / 2 + i * (7 * lp + 4) + off, lp, stCol)); }
+    { const rec = st === 'rec', h1 = gad(x, y + rH, w, rH, rec ? 'LOOP IT' : 'REC', rec, () => pressLooper('tablet'), false, rec ? AM.red : AM.txt); h1.long = clearLooper;   // #1007 REC apart from PLAY/CLR
+      const h2 = gad(x, y + 2 * rH + gap, w, rH, st === 'play' ? 'STOP' : 'PLAY', st === 'play', loopPlayTap, false, st === 'play' ? AM.grn : st === 'stop' ? AM.amb : AM.txt); h2.long = clearLooper; }
     [x, y, w] = grp(x0 + 240, 196);   // markers
     { const mw = [38, 44, 40, w - 122 - 3 * gap]; let mx = x; markGads.forEach(([l, on, a], i) => { gad(mx, y, mw[i], rH, l, on, a, dimE, l === 'FIX' ? AM.grn : null); mx += mw[i] + gap; });   // #500 FIX LOOP gets the last slot
       const w4 = (w - 3 * gap) / 4; nudgeGads.forEach(([l, a], i) => gad(x + i * (w4 + gap), y + rH + gap, w4, rH, l, false, a, dimE));
@@ -8114,7 +8182,6 @@ function drawLooperPage(page, T) {
     [x, y, w] = grp(x0 + 634, W - 8 - (x0 + 634));   // banks
     saveG(x, y, w, rH); loadG(x, y + rH + gap, w, rH);
     sideBG(x, y + 2 * (rH + gap), w, rH);   // gemini_neon 2026-11-19: replaced DJ TOOLS with SIDE B
-    logo(8, gy + gH + 4, W - 16, H - (gy + gH + 4) - 4);
   } else {
     const rH = 34, x = L, w = R - L; let y = sy;
     panel(x, y, w, 2 * rH + 18); txt(stTxt, x + 8, y + 7, 2, AM.cyan); { const hit = gad(x + 4, y + 26, w - 8, rH + 18 - 6, act, st !== 'empty', () => pressLooper('tablet'), false, stCol); hit.long = clearLooper; } y += 2 * rH + 22;
@@ -13391,7 +13458,7 @@ window.vire = { get mprops() { return mprops; } /* #586 test hook */, _pics: { b
 window.vire._deck = { pullRecord, placeOnDeck, setMotor, dropNeedleAt, get held() { return held; } };
 window.vire._warp = { setVinylWarpOn, setVinylWarpLvl, armDrag, armRelease, armYawForRadius, liftNeedle };   /* #977 test hook */   // #497 test hook: put a record on a deck from the console
 window.vire._phase = { gridOf, beatPhase, phaseOff, envCache, gridCache };   // #643 test hook
-window.vire._loop = { loopFix, loopClip, loopCopy, loopPaste, loopUndo, loopUndoDo, loopDeleteBank, looper, loopSlots, loopUI, pressLooper, clearLooper, loopSlotTap, loopRegion, loopNudge, loopSaveBank, loopLoadBank, loopOpenBanks, stepLooper, releaseLooper };   // #470 test hook
+window.vire._loop = { loopFix, loopClip, loopCopy, loopPaste, loopUndo, loopUndoDo, loopDeleteBank, looper, loopSlots, loopUI, pressLooper, clearLooper, loopSlotTap, loopRegion, loopNudge, loopSaveBank, loopLoadBank, loopOpenBanks, stepLooper, releaseLooper, bedTap, padFire, loopPlayTap, loopLoadSideB, syncPads, bedBeats };   // #470 test hook (#1007 pads)
 window.vire._art = { art, maker, openArtPage, runArtSearch, openArtRelease, useArt, pressRecord, get plNow() { return plNow; } };
 window.vire._mp = { get mp() { return mprops; }, setTab: t => { mpTab = t; } };   // #478 test hook
 window.vire._laser = { laser, laserTap, camCal, camCalStart, camCalStop };   // #415 camCal test hook   // #406 test hook

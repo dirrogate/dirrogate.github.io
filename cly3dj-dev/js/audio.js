@@ -208,6 +208,16 @@ export class AudioEngine {
     for (const c of bufs) if (c) tr.push(c[0].buffer, c[1].buffer);
     this.looper.port.postMessage({ type: 'load', len: d.len, a: d.a, b: d.b, bufs }, tr);
   }
+  // #1007 PADS: slot i (0..2 = slots 2..4) loaded into its own one-shot voice; fire with q = beats in the bed, w = snap window (beats)
+  looperPadLoad(i, d) {
+    if (!this.looper) return;
+    if (!d) { this.looper.port.postMessage({ type: 'padLoad', i, len: 0 }); return; }
+    const bufs = d.bufs.map(c => c ? [c[0].slice(), c[1].slice()] : null), tr = [];
+    for (const c of bufs) if (c) tr.push(c[0].buffer, c[1].buffer);
+    this.looper.port.postMessage({ type: 'padLoad', i, len: d.len, a: d.a, b: d.b, bufs }, tr);
+  }
+  looperPadFire(i, q = 0, w = 0) { if (this.looper) this.looper.port.postMessage({ type: 'padFire', i, q, w }); }
+  looperPadStop() { if (this.looper) this.looper.port.postMessage({ type: 'padStop' }); }
   setCrossfader(x) { // x -1..1, constant power
     this.xf = x; const a = (x + 1) / 2 * Math.PI / 2;
     this._ramp(this.ch[0].xf.gain, Math.cos(a) * Math.SQRT2 > 1 ? 1 : Math.cos(a) * Math.SQRT2);

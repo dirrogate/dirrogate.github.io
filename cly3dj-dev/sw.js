@@ -10,7 +10,9 @@
 //    to the saved copies for OFFLINE_HOLD (and refreshes them in the background).
 // Songs and videos are never cached here: streamed songs (/vire-music/, range requests) go straight to the
 // network, and songs imported on the headset live in the app's own storage (OPFS).
-const CACHE = 'vire-app-v443'; // #1006 LOCK = tempo + key; PUMP, REVERB, LFO, BUILD, PING, ratchets / ghosts
+const CACHE = 'vire-app-v445'; // #1008 LOOP MASTER EDIT: logo gone, bigger buttons
+// was: const CACHE = 'vire-app-v444'; // #1007 LOOP MASTER PERFORM pads
+// was: const CACHE = 'vire-app-v443'; // #1006 LOCK = tempo + key; PUMP, REVERB, LFO, BUILD, PING, ratchets / ghosts
 // was v415: #972 PANO steppers + PANO HEIGHT
 // was v414: #971 label video 360 x 360
 // was v413: #970 label video stops while the needle is off the vinyl

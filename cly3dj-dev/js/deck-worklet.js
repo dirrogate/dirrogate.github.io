@@ -675,7 +675,38 @@ class Looper extends AudioWorkletProcessor {
     this.fade = Math.max(1, Math.round(0.004 * sampleRate));
     this.outF = Math.max(1, Math.round(0.006 * sampleRate)); this.out = 0; this.after = null;   // stop / clear fade
     this.posT = 0;
+    // #1007 PADS: slots 2 to 4 fired one-shot over the bed (the main loop). Per pad: its audio and one voice; a restart
+    // fades the old voice out over 4 ms while the new one starts. q = beats in the bed's IN..OUT (0 = no quantize).
+    this.pads = [null, null, null];
+    this.pv = [0, 1, 2].map(() => ({ on: false, p: 0, wait: 0, old: -1, oldF: 0 }));
     this.port.onmessage = e => this._msg(e.data);
+  }
+  _padFire(i, q, win) {
+    const P = this.pads[i], v = this.pv[i]; if (!P) return;
+    if (v.on && v.wait <= 0) { v.old = v.p; v.oldF = this.fade; } else { v.old = -1; v.oldF = 0; }
+    let off = 0, wait = 0;
+    if (q > 0 && this.state === 'play' && this.b - this.a > 64) {   // light quantize: only within win of a beat of the bed
+      const bl = (this.b - this.a) / q, ph = (this.r - this.a) % bl, w = win * bl;
+      if (ph <= w * 0.5) off = Math.round(ph); else if (bl - ph <= w) wait = Math.round(bl - ph);   // late taps jump in by at most half the window (keeps the vocal's attack)
+    }
+    v.p = Math.min(P.b - 1, P.a + off); v.wait = wait; v.on = true; v.fin = off ? 0 : Math.max(1, Math.round(0.002 * sampleRate)); v.fi = 0;
+    this.port.postMessage({ type: 'pad', i, on: true, wait, off });
+  }
+  _pads(outputs, n) {
+    for (let i = 0; i < 3; i++) {
+      const P = this.pads[i], v = this.pv[i]; if (!P || (!v.on && v.oldF <= 0)) continue;
+      const F = Math.min(this.fade, (P.b - P.a) >> 1);
+      for (let s = 0; s < n; s++) {
+        const add = (pos, gain) => { for (let k = 0; k < 2; k++) { const bf = P.bufs[k]; if (!bf || !outputs[k] || !outputs[k][0]) continue; const oL = outputs[k][0], oR = outputs[k][1] || oL; oL[s] += bf[0][pos] * gain; if (oR !== oL) oR[s] += bf[1][pos] * gain; } };
+        if (v.oldF > 0 && v.old >= 0 && v.old < P.b) { add(v.old, v.oldF / this.fade); v.old++; v.oldF--; }
+        if (!v.on) continue;
+        if (v.wait > 0) { v.wait--; continue; }
+        let g = P.b - v.p <= F ? (P.b - v.p) / F : 1;
+        if (v.fi < v.fin) { g *= v.fi / v.fin; v.fi++; }
+        add(v.p, g);
+        if (++v.p >= P.b) { v.on = false; this.port.postMessage({ type: 'pad', i, on: false }); }
+      }
+    }
   }
   _say() { this.port.postMessage({ type: 'looper', state: this.state, len: this.len / sampleRate, a: this.a, b: this.b, n: this.len, mask: this.mask }); }
   _msg(m) {
@@ -695,6 +726,12 @@ class Looper extends AudioWorkletProcessor {
     } else if (m.type === 'region') {
       const a = Math.max(0, Math.min(this.len - 64, m.a | 0)), b = Math.max(a + 64, Math.min(this.len, m.b | 0));
       this.a = a; this.b = b; if (this.r < a || this.r >= b) this.r = a;
+    } else if (m.type === 'padLoad') {   // #1007 { i, len, a, b, bufs: [[L, R] | null, ...] } (transferred)
+      const i = m.i | 0; if (i < 0 || i > 2) return;
+      this.pads[i] = m.len ? { len: m.len, a: Math.max(0, m.a | 0), b: Math.min(m.len, m.b || m.len), bufs: m.bufs } : null;
+      if (!this.pads[i]) { this.pv[i].on = false; this.pv[i].oldF = 0; }
+    } else if (m.type === 'padFire') { this._padFire(m.i | 0, +m.q || 0, +m.w || 0);
+    } else if (m.type === 'padStop') { for (const v of this.pv) { if (v.on) { v.old = v.p; v.oldF = this.fade; } v.on = false; }
     } else if (m.type === 'load') {   // a saved loop: { mask, len, a, b, bufs: [[L, R] | null, [L, R] | null] } -> armed (stop)
       const len = Math.min(this.max, m.len | 0);
       this.mask = [!!m.bufs[0], !!m.bufs[1]];
@@ -729,10 +766,10 @@ class Looper extends AudioWorkletProcessor {
       if (this.w >= this.max) this._endRec();
     } else if (this.state === 'play') {
       const a = this.a, b = this.b, F = Math.min(this.fade, (b - a) >> 1);
-      let r = this.r;
+      let r = this.r, stopped = false;
       for (let s = 0; s < n; s++) {
         let g = r - a < F ? (r - a) / F : b - r <= F ? (b - r) / F : 1;
-        if (this.out) { g *= this.out / this.outF; if (--this.out === 0) { this.state = this.after; this.after = null; if (this.state === 'empty') this.len = 0; this.r = this.a; this._say(); for (let t = s; t < n; t++) for (let k = 0; k < 2; k++) if (outputs[k] && outputs[k][0]) { outputs[k][0][t] = 0; if (outputs[k][1]) outputs[k][1][t] = 0; } return true; } }
+        if (this.out) { g *= this.out / this.outF; if (--this.out === 0) { this.state = this.after; this.after = null; if (this.state === 'empty') this.len = 0; this.r = this.a; this._say(); stopped = true; break; } }
         for (let k = 0; k < 2; k++) {
           if (!this.mask[k] || !outputs[k] || !outputs[k][0]) continue;
           const oL = outputs[k][0], oR = outputs[k][1] || oL, bf = this.buf[k];
@@ -740,9 +777,10 @@ class Looper extends AudioWorkletProcessor {
         }
         if (++r >= b) r = a;
       }
-      this.r = r;
-      if ((this.posT += n) >= sampleRate / 20) { this.posT = 0; this.port.postMessage({ type: 'lpos', r }); }
+      if (!stopped) this.r = r;
+      if ((this.posT += n) >= sampleRate / 20) { this.posT = 0; this.port.postMessage({ type: 'lpos', r: this.r }); }
     }
+    this._pads(outputs, n);   // #1007 pads add on top of the bed (outputs start at 0 each block)
     return true;
   }
 }
