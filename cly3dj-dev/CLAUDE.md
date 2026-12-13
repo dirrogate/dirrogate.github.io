@@ -4277,3 +4277,4 @@ Both BEAT 1 buttons are gone for good (owner: not coming back; deck B's slot is 
 
 ## #1011 SCROLLER page: Y POS is now HEIGHT of the holo scroller (owner, 14 Dec)
 - Y POS only moved the retired sine scroller. Now the slider is HEIGHT, 0.30 to 3.20 m in 5 cm steps = the holoscroller's height (holoScr.y, saved in vire.holoScrY), the same value the right-grip carry (#908) sets; the slider shows wherever it was last put either way. sw.js v448. No Node restart.
+- (14 Dec) Released #1011 to cly3dj (js/main.js, sw.js v448).
