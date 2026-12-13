@@ -1426,3 +1426,9 @@ document.getElementById('btnStart').onclick = async () => {
     startStatus.textContent = 'Error: ' + (e.message || e);
   }
 };
+
+// #1004 vlog's own small service worker (scope /vlog/ only): keeps MediaPipe, three.js and the models on the phone
+// after the first visit, and keeps the DirroDJ app's big sw.js (about 52 MB precache) away from the vlog page
+if ('serviceWorker' in navigator && location.protocol === 'https:') {
+  navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(e => console.warn('vlog sw', e));
+}
