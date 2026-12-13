@@ -34,6 +34,9 @@ It shares DirroDJ's 3D assets (`../models/`) and utilities (`../js/deck-glb.js`,
 
 ---
 
+## Loading
+After the first visit the phone keeps MediaPipe, three.js and the models (`sw.js`, scope `/vlog/` only), so later starts are quick even on bad club signal. Avatar GLBs are meshopt-compressed (about 1.6 MB each).
+
 ## User Manual
 
 ### 1. Start Screen (Before Starting Camera)
