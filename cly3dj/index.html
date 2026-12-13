@@ -320,7 +320,15 @@
     (document.getElementById('start') || document.body).prepend(d); } d.textContent += t + '\n'; };
   addEventListener('error', e => show('Error: ' + (e.message || e.target && (e.target.src || e.target.href) || 'resource failed') + (e.filename ? '  @ ' + e.filename.split('/').pop() + ':' + e.lineno : '') + '  [stage: ' + (window.__vireStage || 'loading modules') + ']'), true);
   addEventListener('unhandledrejection', e => show('Unhandled: ' + (e.reason && (e.reason.stack || e.reason.message) || e.reason) + '  [stage: ' + (window.__vireStage || 'loading modules') + ']'));
-  setTimeout(() => { if (!window.__vireReady) show('Start-up has not finished after 25 s. Last stage: ' + (window.__vireStage || 'loading modules (main.js or one of its imports never ran)')); }, 25000);
+  setTimeout(() => {
+    if (window.__vireReady) return;
+    show('Start-up has not finished after 25 s. Last stage: ' + (window.__vireStage || 'loading modules (main.js or one of its imports never ran)'));
+    if (!window.__vireStage) import('./js/main.js').catch(e => show('Module error: ' + (e && (e.message || e))));   // #1010 a module that fails to link never fires 'error': ask for the reason
+    const b = document.createElement('button'); b.textContent = 'RESET APP CACHE AND RELOAD';   // #1010 clears the offline copy (songs, settings and media are kept)
+    b.style.cssText = 'margin:6px 10px;padding:10px 14px;font:700 14px system-ui;background:#803030;color:#fff;border:0;border-radius:6px';
+    b.onclick = async () => { try { for (const r of await navigator.serviceWorker.getRegistrations()) await r.unregister(); for (const k of await caches.keys()) if (/^vire-app/.test(k)) await caches.delete(k); } catch {} location.reload(); };
+    const d = document.getElementById('vireDiag'); if (d) d.after(b);
+  }, 25000);
 })();
 </script>
 <script type="module" src="./js/main.js"></script>

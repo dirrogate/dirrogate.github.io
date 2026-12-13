@@ -10,7 +10,9 @@
 //    to the saved copies for OFFLINE_HOLD (and refreshes them in the background).
 // Songs and videos are never cached here: streamed songs (/vire-music/, range requests) go straight to the
 // network, and songs imported on the headset live in the app's own storage (OPFS).
-const CACHE = 'vire-app-v445'; // #1008 LOOP MASTER EDIT: logo gone, bigger buttons
+const CACHE = 'vire-app-v447'; // #1010 code never served stale on a slow network; holo SPEED / WAVE
+// was: const CACHE = 'vire-app-v446'; // #1009 SCROLLER page preview = the holographic scroller
+// was: const CACHE = 'vire-app-v445'; // #1008 LOOP MASTER EDIT: logo gone, bigger buttons
 // was: const CACHE = 'vire-app-v444'; // #1007 LOOP MASTER PERFORM pads
 // was: const CACHE = 'vire-app-v443'; // #1006 LOCK = tempo + key; PUMP, REVERB, LFO, BUILD, PING, ratchets / ghosts
 // was v415: #972 PANO steppers + PANO HEIGHT
@@ -247,7 +249,7 @@ self.addEventListener('fetch', e => {
     const net = fetch(nav ? req.url : req, { cache: 'no-cache' }).then(async res => {
       offlineUntil = 0; await save(cache, key, res); return nav ? clean(res) : res;
     });
-    if (Date.now() < offlineUntil) {   // recently offline: saved copy now, refresh quietly
+    if (Date.now() < offlineUntil && !/\.(m?js|html|json)$/.test(url.pathname) && !nav) {   // #1010 code still asks the network first   // recently offline: saved copy now, refresh quietly
       const hit = await saved();
       if (hit) { e.waitUntil(net.catch(() => {})); return hit; }
     }
@@ -256,6 +258,7 @@ self.addEventListener('fetch', e => {
     try {
       const first = await Promise.race([net, late]);
       if (first !== 'late') { clearTimeout(timer); return first; }
+      if (/\.(m?js|html|json)$/.test(url.pathname) || nav) return await net;   // #1010 code and pages never time out to the saved copy: one old module among new ones stopped start-up ('loading modules')
       const hit = await saved();   // network too slow: use the saved copy if there is one
       if (hit) { offlineUntil = Date.now() + OFFLINE_HOLD; e.waitUntil(net.catch(() => {})); return hit; }
       return await net;

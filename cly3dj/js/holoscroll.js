@@ -13,11 +13,13 @@ export class HoloScroller {
     this.cv = document.createElement('canvas'); this.cv.width = 512; this.cv.height = 128;
     this.tex = new THREE.CanvasTexture(this.cv); this.tex.wrapS = THREE.RepeatWrapping; this.tex.colorSpace = THREE.NoColorSpace;
     this.mat = new THREE.ShaderMaterial({
-      uniforms: { uTex: { value: this.tex }, uT: { value: 0 }, uOff: { value: 0 }, uRep: { value: 1 }, uKick: { value: 0 }, uFade: { value: 0 } },
+      uniforms: { uTex: { value: this.tex }, uT: { value: 0 }, uOff: { value: 0 }, uRep: { value: 1 }, uKick: { value: 0 }, uFade: { value: 0 }, uWave: { value: 0 } },
       vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-      fragmentShader: `uniform sampler2D uTex; uniform float uT, uOff, uRep, uKick, uFade; varying vec2 vUv;
+      fragmentShader: `uniform sampler2D uTex; uniform float uT, uOff, uRep, uKick, uFade, uWave; varying vec2 vUv;
 void main() {
-  vec2 uv = vec2(vUv.x * uRep + uOff, vUv.y); float dx = 0.0025 * uRep;
+  vec2 uv = vec2(vUv.x * uRep + uOff, vUv.y);
+  uv.y += uWave * sin(uv.x / max(uRep, 0.0001) * 25.1327 - uT * 3.0);   /* #1010 WAVE: the letters ride a travelling sine */
+  float dx = 0.0025 * uRep;
   float m = texture2D(uTex, uv).r, mr = texture2D(uTex, uv + vec2(dx, 0.0)).r, mb = texture2D(uTex, uv - vec2(dx, 0.0)).r;
   float scan = 0.72 + 0.28 * sin(vUv.y * 90.0 - uT * 9.0);
   float flick = 0.9 + 0.1 * sin(uT * 37.0) * sin(uT * 13.0);
@@ -78,6 +80,7 @@ void main() {
     this.obj.rotation.set(0, h.yaw + Math.PI, 0);   // front toward the audience
     this.t += dt; const u = this.mat.uniforms;
     u.uT.value = this.t; u.uKick.value = kick; u.uFade.value = this.fade;
-    u.uOff.value = (u.uOff.value + dt * 0.11 * u.uRep.value) % 1;
+    u.uOff.value = (u.uOff.value + dt * 0.11 * ((scroller.speed ?? 5) / 5) * u.uRep.value) % 1;   // #1010 SPEED 1..10 (5 = the old rate)
+    u.uWave.value = (scroller.wave ?? 0) * 0.011;   // #1010 WAVE 0..10
   }
 }
