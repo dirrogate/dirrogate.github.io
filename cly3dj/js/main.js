@@ -48,6 +48,7 @@ import { instanceDecks, HIDE_LAYER } from './deck-inst.js';
 import { MovieProps, holoLibrary, SURF_SLOTS, PLATE_BUILTIN, COLORS, PRESETS, NEON_FONTS, FOG_COLORS, MATTES, GRAFF_BUILTIN, DECAL_GROUND, DECAL_WALL, GRAFF_TINTS, removeFile } from './movieprops.js';   // #478 VJ TOOLS > MOVIE PROPS
 import { FX, USER_LAYER } from './fx.js';
 import { VJDude, DUDE_SECTIONS, DUDE_SEC_NAME } from './vjdude.js';
+import { AirDaw } from './airdaw.js';   // #1013 the 4-lane AIR DAW for the LOOP MASTER
 import { HoloScroller } from './holoscroll.js';   // #886 the Dirrogram hologram scroller in front of the cabin   // #884 DirroVJdude (stage 1: SAY)
 import { makeRgbdGrab } from './rgbdgrab.js';   // #520 GRAB RGB-D for DirroComics (asked from the VJ desk)   // #379 VISUALS > FX: FLOAT and WATER
 import * as store from './storage.js';
@@ -1531,6 +1532,35 @@ function dudeCutToDjcam(c) {   // the GoPro that is the camera cuts to the shot 
   djcam.cam.updateMatrixWorld(true);
 }
 const holoScr = CAMERA_ROLE ? null : new HoloScroller(rig, () => ({ p: mixer.position, yaw: mixer.rotation.y }));   // #886
+// #1013 AIR DAW: the arrangement (seconds from the BED's IN point), kept on this headset and with each loop bank
+const loopArr = (() => { const d = { on: true, clips: [], mi: 0, mo: 0, grid: 'BEAT' }; try { const o = Object.assign(d, JSON.parse(localStorage.getItem('vire.loopArr') || '{}')); delete o.rec; return o; } catch { return d; } })();   // #1015 REC ARRANGE gone (per-lane R arm)
+let arrSig = '', arrLposT = 0;
+function arrBed() { const B = loopSlots[0]; return B && looper.data === B ? B : null; }   // the arrangement only runs on slot 1's loop
+function arrSync(force) {   // send the arrangement to the worklet when it (or the loop under it) changes
+  if (!engine.looper) return; const B = arrBed(), sr = engine.ctx.sampleRate;
+  const sig = (B ? 1 : 0) + '|' + (B ? B.a + ':' + B.b : '') + '|' + JSON.stringify(loopArr.clips) + loopArr.on + loopArr.mi + ':' + loopArr.mo + ':' + (loopArr.vol || []).join() + padSent.map(p => p ? p.a + ':' + p.b : '-').join();
+  if (!force && sig === arrSig) return; arrSig = sig;
+  const vol = Array.isArray(loopArr.vol) && loopArr.vol.length === 4 ? loopArr.vol : [1, 1, 1, 1];   // #1016 lane volumes
+  if (!B) { engine.looperArr({ on: false, clips: [], mi: 0, mo: 0, vol }); return; }
+  syncPads();
+  const clips = loopArr.clips.filter(c => loopSlots[c.l + 1]).map(c => { const P = loopSlots[c.l + 1]; return { l: c.l, at: Math.round(c.at * sr), s: Math.round(c.s * P.sr), e: Math.round(c.e * P.sr) }; });
+  engine.looperArr({ on: loopArr.on, clips, mi: Math.round((loopArr.mi || 0) * sr), mo: Math.round((loopArr.mo || 0) * sr), vol });
+}
+function arrSave() { try { localStorage.setItem('vire.loopArr', JSON.stringify({ on: loopArr.on, clips: loopArr.clips, mi: loopArr.mi, mo: loopArr.mo, grid: loopArr.grid, vol: loopArr.vol })); } catch {} }
+const airDaw = CAMERA_ROLE ? null : new AirDaw(rig, () => ({ p: mixer.position, yaw: mixer.rotation.y, y: mixer.position.y + 0.55 }), {
+  arr: loopArr, userLayer: USER_LAYER,
+  bed: () => { const B = loopSlots[0]; if (!B) return null; return { L: B, len: (B.b - B.a) / B.sr, beat: B.bpm ? 60 / B.bpm : 0 }; },
+  pad: i => loopSlots[i + 1] || null,
+  padOn: i => loopUI.padOn[i],
+  playT: () => { const B = arrBed(); if (!B || looper.state !== 'play') return null; const len = (B.b - B.a) / B.sr, mi = loopArr.mi || 0, mo = loopArr.mo > 0 ? loopArr.mo : len;
+    let t = (looper.r - B.a) / B.sr + (performance.now() - arrLposT) / 1000; if (mo - mi > 0.05) t = mi + (((t - mi) % (mo - mi)) + (mo - mi)) % (mo - mi); return t; },
+  active: () => looper.state === 'play' || loopUI.padOn.some(Boolean),
+  changed: final => { arrSync(); if (final) arrSave(); if (toolsPage === 'looper') drawMixScreen(); },
+  buzz: null,
+  grab: () => grabS,   // #1015
+  grabFrom: () => { if (!grabS) return null; const d = decks[grabS.k], u = d && d.g && d.g.userData; if (!u || !u.arm || !u.stylusLocal) return null; return u.arm.userData.pitch.localToWorld(_grabV.copy(u.stylusLocal)); },   // #1016 the stylus of the grabbed channel's deck
+  armChanged: () => grabArmSync(),
+});
 if (vjdude) { vjdude.restore(); vjdude.onSend = t => vjSaySend(t); vjdude.onDrop = () => toast('Message dropped', 1400); }
 const boardTools = chalkboard ? makeBoardTools(chalkboard, rig) : null;   // #395 three magnetic markers and the duster
 const chatPanel = CAMERA_ROLE ? null : new ChatPanel(rig, () => ({ p: new THREE.Vector3(mixer.position.x - 0.75, deckGroups[0].position.y + DECK.H + 0.38, mixer.position.z + 0.05), yaw: 0.94 }));
@@ -2678,6 +2708,7 @@ let syncAnim = null;
 let syncFlash = { t: 0, color: 'blue' };
 let splitCue = false;
 const cueOn = [false, false];
+let lastCue = 0;   // #1015 the CUE pressed on last: the AIR DAW grab listens to that channel
 let acidCueOn = false;   // Gemini_acid: ACID CUE on the mixer. #607 a normal pre-listen: adds the TB-03 to the cue bus, master untouched
 
 // mixer control values (0..1, 0.5 neutral) and defaults. #965 channel faders start at minimum (owner)
@@ -5139,7 +5170,7 @@ function pressControl(c, src) { // buttons; returns true if handled (src: who pr
     if (id === 'bpmtap') { handleBpmTap(src || 'mouse'); return true; }
     if (id.endsWith('.beat1')) { tapBeat1(decks[id[0] === 'B' ? 1 : 0], src || 'mouse'); return true; }
     if (id === 'acid.cue') { acidCueOn = !acidCueOn; engine.setAcidCue(acidCueOn); toast(acidCueOn ? 'ACID CUE on: TB-03 in the headphones (pre-fader), master unchanged' : 'ACID CUE off', 1600); if (toolsPage === 'acid') drawMixScreen(); return true; }   // Gemini_acid; #607 pre-listen like a deck CUE, never mutes the master
-    if (id.endsWith('.cue')) { const i = id[0] === 'A' ? 0 : 1; cueOn[i] = !cueOn[i]; engine.setCue(i, cueOn[i]); return true; }
+    if (id.endsWith('.cue')) { const i = id[0] === 'A' ? 0 : 1; cueOn[i] = !cueOn[i]; engine.setCue(i, cueOn[i]); if (cueOn[i]) lastCue = i; grabArmSync(); return true; }
   }
   return false;
 }
@@ -5189,8 +5220,15 @@ function loopPlayTap() {   // #1007 tablet PLAY/CLR: play / stop the loop in the
 const LOOP_ZOOMS = [1.0, 0.25, 0.05];   // half window of the close-up view, seconds
 function loopSay(s, ms = 3000) { loopUI.msg = s; loopUI.msgT = performance.now() + ms; toast(s, Math.min(ms, 2600)); if (toolsPage === 'looper' || toolsPage === 'loopbanks') drawMixScreen(); }
 engine.onLooper = m => {
-  if (m.type === 'lpos') { looper.r = m.r; return; }
-  if (m.type === 'pad') { loopUI.padOn[m.i] = !!m.on; if (m.on) loopUI.padLast = { wait: m.wait, off: m.off }; if (toolsPage === 'looper') drawMixScreen(); return; }
+  if (m.type === 'lpos') { looper.r = m.r; arrLposT = performance.now(); return; }
+  if (m.type === 'pad') { loopUI.padOn[m.i] = !!m.on; if (m.on) loopUI.padLast = { wait: m.wait, off: m.off };
+    if (m.on && !m.seq && airDaw && airDaw.armed[m.i] && loopSlots[0] && loopSlots[m.i + 1] && (m.pos != null ? arrBed() : looper.state !== 'play')) {   // #1015 an ARMED lane: the tap is written at the playhead (bed stopped: the parked playhead)
+      const P = loopSlots[m.i + 1], at = Math.max(0, m.pos != null ? m.pos : airDaw.cursor);
+      if (!loopArr.clips.some(c => c.l === m.i && Math.abs(c.at - at) < 0.03)) { if (airDaw) airDaw._snapshot(); loopArr.clips.push({ l: m.i, at, s: 0, e: (P.b - P.a) / P.sr }); arrSync(); arrSave(); if (airDaw) airDaw.dirty = true; }
+    } if (toolsPage === 'looper') drawMixScreen(); return; }
+  if (m.type === 'grab') { if (grabS) grabS.pre = m.pre; return; }   // #1015
+  if (m.type === 'grabPk') { if (grabS) { grabS.w = m.w - Math.round((grabS.pre || 0) * grabS.sr); for (const v of m.pk) grabS.pk.push(v); } return; }
+  if (m.type === 'grabData') { grabDone(m); return; }
   if (m.type === 'data') {   // a finished take: keep it for the waveform and the slots
     looper.data = { len: m.len, sr: m.sr, a: 0, b: m.len, mask: m.mask, bufs: m.bufs, src: m.mask[0] && m.mask[1] ? 'A+B' : m.mask[0] ? 'A' : 'B', bpm: looper.bpm, t: Date.now(), name: '' };
     looper.slot = 0; looper.peaks = null; if (toolsPage === 'looper') drawMixScreen(); return;
@@ -5225,8 +5263,51 @@ engine.onAcid = m => {
     acidUI.build = !!m.on; if (toolsPage === 'acid') drawMixScreen();
   }
 };
+// #1015 AIR DAW GRAB: with a VOX lane ARMED, the mixer's LOOP records the last CUE'd channel (after TRIM) straight onto that
+// lane, the bed playing on. A 0.5 s pre-roll is kept while armed; the take is trimmed to its first hit, replaces that
+// lane's sample (slot 2-4) and its old clips, and goes on the lane at the playhead (snapped to the GRID). LOOP again = stop.
+let grabS = null; const _grabV = new THREE.Vector3();
+function grabCh() { return cueOn[lastCue] ? lastCue : cueOn[0] ? 0 : cueOn[1] ? 1 : -1; }
+function grabArmSync() { if (!engine.looper || grabS) return; const k = grabCh(); engine.looperGrab('grabArm', { on: !!(airDaw && airDaw.anyArmed() && k >= 0), k: Math.max(0, k) }); }
+function grabPress() {
+  if (grabS) { engine.looperGrab('grabStop'); grabS.stopping = true; loopSay('GRAB: stopped, placing it on the lane…', 1500); return; }
+  const k = grabCh(); if (k < 0) { loopSay('GRAB: switch CUE on for the channel to grab first', 2400); return; }
+  if (!loopSlots[0]) { loopSay('GRAB: the AIR DAW needs a BED in slot 1 first', 2400); return; }
+  if (looper.state === 'rec') { loopSay('Finish the take first'); return; }
+  const lane = airDaw.armed.indexOf(true); let t = airDaw.api.playT(); if (t == null) t = airDaw.cursor;
+  const at = Math.max(0, airDaw._snap(t));
+  grabS = { lane, k, at, w: 0, pk: [], sr: engine.ctx.sampleRate, pre: 0 };
+  engine.looperGrab('grabStart', { k });
+  loopSay(`GRAB from ${k ? 'B' : 'A'} onto VOX ${lane + 1}: press LOOP again to stop`, 2600);
+}
+function grabDone(m) {
+  const G = grabS; grabS = null; if (!G) return;
+  const sr = m.sr, L = m.L, R = m.R, n = m.len, pre = m.pre | 0;
+  // first hit: 5 ms frames, the first one well above the pre-roll's quiet (searched from 0.15 s before LOOP to 0.4 s after)
+  const fr = Math.max(1, Math.round(0.005 * sr)), nF = Math.floor(n / fr), en = new Float32Array(nF);
+  for (let f = 0; f < nF; f++) { let e = 0; for (let i = f * fr, j = i + fr; i < j; i++) { const v = (L[i] + R[i]) * 0.5; e += v * v; } en[f] = Math.sqrt(e / fr); }
+  let peak = 0; for (let f = 0; f < nF; f++) if (en[f] > peak) peak = en[f];
+  const f0 = Math.max(0, Math.floor((pre - 0.15 * sr) / fr)), f1 = Math.min(nF - 1, Math.ceil((pre + 0.4 * sr) / fr));
+  let floor = Infinity; for (let f = 0; f < Math.max(1, f0 + 4) && f < nF; f++) floor = Math.min(floor, en[f]);
+  const thr = Math.max(peak * 0.12, floor * 4, 1e-4); let sF = Math.floor(pre / fr);
+  for (let f = f0; f <= f1; f++) if (en[f] >= thr) { sF = Math.max(0, f - 1); break; }
+  const s0 = sF * fr, len = n - s0;
+  if (len < sr * 0.1 || peak < 1e-4) { loopSay('GRAB: too short or silent, nothing written', 2200); airDaw.dirty = true; return; }
+  const bufs = [null, null]; bufs[G.k] = [L.slice(s0), R.slice(s0)];
+  const S = { len, sr, a: 0, b: len, mask: [G.k === 0, G.k === 1], bufs, src: G.k ? 'B' : 'A', bpm: looper.bpm || 0, t: Date.now(), name: 'GRAB' }, n2 = G.lane + 2;
+  undoPush({ kind: 'slot', n: n2, prev: loopSlots[n2 - 1] || null });
+  airDaw._snapshot();
+  loopSlots[n2 - 1] = S;
+  loopArr.clips = loopArr.clips.filter(c => c.l !== G.lane);   // the lane now plays the new sample: its old clips go
+  loopArr.clips.push({ l: G.lane, at: G.at, s: 0, e: len / sr });
+  syncPads(); arrSync(true); arrSave(); airDaw.dirty = true; grabArmSync();
+  loopSay(`GRAB: ${(len / sr).toFixed(2)} s on VOX ${G.lane + 1}, saving…`, 1800);
+  loopDb.saveSlot(n2, S).then(() => loopSay(`GRAB saved in SLOT ${n2}`, 1600)).catch(e => loopSay('Saving the grab failed: ' + e.message, 4000));
+  if (toolsPage === 'looper') drawMixScreen();
+}
 function pressLooper(src = 'mouse') {   // the mixer button, the tablet transport button: same four steps
   if (!engine.ctx || !engine.looper) return;
+  if (src !== 'tablet' && airDaw && (grabS || airDaw.anyArmed())) { grabPress(); return; }   // #1015
   const now = performance.now() / 1000;
   if (src !== 'tablet') looper.hold = { t0: now, seen: now, src, done: false };
   const st = looper.state;
@@ -5404,9 +5485,26 @@ function loopFix() {
   loopReplace({ ...L, bufs, a, b, t: Date.now(), name: L.name || '' },
     `FIX LOOP: ${nBeats ? nBeats + ' BEATS' : 'seam only (no tempo found)'} = ${((b - a) / sr).toFixed(3)} S${bpm ? ' at ' + bpm.toFixed(1) + ' BPM (' + src + ')' : ''}, IN ${moved ? (dMs >= 0 ? '+' : '') + dMs + ' MS onto a hit' : 'kept'}`);
 }
+// #1016 DEMO BED: the AIR DAW needs a BED in slot 1 (its timeline and the clips run against it). With slot 1 empty, an
+// 8-bar 4-to-the-floor techno loop at 126 BPM (kick, snare / clap on 2 and 4, hats) is made here and put in slot 1 for this
+// session only (not saved: STORE or SIDEB-BED replaces it). It plays through channel A like any slot.
+function demoBed(sr) {
+  const bpm = 126, beat = 60 / bpm, len = Math.round(32 * beat * sr), L = new Float32Array(len), R = new Float32Array(len);
+  let seed = 12345; const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296 * 2 - 1; };
+  const add = (t0, n, f) => { const i0 = Math.round(t0 * sr); for (let i = 0; i < n && i0 + i < len; i++) { const v = f(i / sr); L[i0 + i] += v[0]; R[i0 + i] += v[1]; } };
+  for (let b = 0; b < 32; b++) {
+    const t = b * beat;
+    let ph = 0; add(t, Math.round(0.42 * sr), x => { const f = 45 + 110 * Math.exp(-x * 28); ph += 2 * Math.PI * f / sr; const v = Math.sin(ph) * Math.exp(-x * 7.5) * 0.85 + (x < 0.004 ? rnd() * 0.25 : 0); return [v, v]; });
+    if (b % 4 === 1 || b % 4 === 3) { let lp = 0, ps = 0; add(t, Math.round(0.22 * sr), x => { const nz = rnd(); lp += (nz - lp) * 0.55; ps += 2 * Math.PI * 190 / sr; const v = ((nz - lp) * 0.5 * Math.exp(-x * 18) + Math.sin(ps) * 0.22 * Math.exp(-x * 30)); return [v * 0.95, v]; }); }
+    for (let h = 0; h < 4; h++) { const open = h === 2, amp = open ? 0.2 : h % 2 ? 0.09 : 0.06, dk = open ? 22 : 75; let hp = 0;
+      add(t + h * beat / 4, Math.round((open ? 0.16 : 0.05) * sr), x => { const nz = rnd(), v = (nz - hp) * amp * Math.exp(-x * dk); hp = nz; return [v * (h % 2 ? 0.85 : 1), v * (h % 2 ? 1 : 0.85)]; }); }
+  }
+  for (let i = 0; i < len; i++) { L[i] = Math.tanh(L[i] * 1.1) * 0.8; R[i] = Math.tanh(R[i] * 1.1) * 0.8; }
+  return { len, sr, a: 0, b: len, mask: [true, false], bufs: [[L, R], null], src: 'A', bpm, t: Date.now(), name: 'DEMO BED 126', demo: true };
+}
 function ensureLoopSlots() {
   if (loopUI.loaded || !engine.ctx) return loopUI.loaded;
-  loopUI.loaded = loopDb.readSlots(engine.ctx.sampleRate).then(s => { s.forEach((x, i) => { if (!loopSlots[i]) loopSlots[i] = x; }); drawMixScreen(); })
+  loopUI.loaded = loopDb.readSlots(engine.ctx.sampleRate).then(s => { s.forEach((x, i) => { if (!loopSlots[i]) loopSlots[i] = x; }); if (!loopSlots[0]) loopSlots[0] = demoBed(engine.ctx.sampleRate); drawMixScreen(); })
     .catch(e => { console.warn('loop slots', e); loopUI.msg = 'Could not read the saved slots'; });
   return loopUI.loaded;
 }
@@ -5436,7 +5534,7 @@ function loopSlotTap(n) {
 }
 async function loopSaveBank(name) {
   if (!loopSlots.some(Boolean)) { loopSay('All 4 slots are empty: nothing to save'); return; }
-  try { loopSay('Saving bank…', 8000); const nm = await loopDb.saveBank(name, loopSlots); loopSay(`Bank "${nm}" saved`, 2500); }
+  try { loopSay('Saving bank…', 8000); const nm = await loopDb.saveBank(name, loopSlots); await loopDb.saveBankArr(nm, { on: loopArr.on, clips: loopArr.clips, mi: loopArr.mi, mo: loopArr.mo, grid: loopArr.grid, vol: loopArr.vol }); loopSay(`Bank "${nm}" saved`, 2500); }
   catch (e) { loopSay('Saving the bank failed: ' + e.message, 4000); }
 }
 async function loopOpenBanks() { loopUI.banks = null; loopUI.bankDel = ''; setTools('loopbanks'); try { loopUI.banks = await loopDb.listBanks(); } catch (e) { loopUI.banks = []; loopUI.msg = e.message; } drawMixScreen(); }
@@ -5445,6 +5543,7 @@ async function loopLoadBank(name) {
   try {
     loopSay(`Loading "${name}"…`, 8000);
     const s = await loopDb.loadBank(name, engine.ctx.sampleRate);
+    { const ar = await loopDb.loadBankArr(name); if (airDaw) airDaw._snapshot(); loopArr.clips = ar && Array.isArray(ar.clips) ? ar.clips : []; loopArr.mi = ar ? ar.mi || 0 : 0; loopArr.mo = ar ? ar.mo || 0 : 0; if (ar && ar.grid) loopArr.grid = ar.grid; if (ar && typeof ar.on === "boolean") loopArr.on = ar.on; loopArr.vol = ar && Array.isArray(ar.vol) ? ar.vol : [1, 1, 1, 1]; arrSave(); if (airDaw) airDaw.dirty = true; }   // #1013
     undoPush({ kind: 'slots', prev: loopSlots.slice() });
     for (let i = 0; i < loopDb.SLOTS; i++) { loopSlots[i] = s[i]; await loopDb.saveSlot(i + 1, s[i]); }
     if (looper.slot) looper.slot = 0;
@@ -7992,7 +8091,8 @@ function drawLoopPerform(T, U) {
     VP_HIT.push({ x: tx, y: vy, w: tw, h: vh, drag: true, act: px => { setMix('loop.vol', clamp((px - tx - 3) / (tw - 12), 0, 1)); drawMixScreen(); } }); }
   { const qy = by + 148, qh = 36;
     gad(8, qy, 100, qh, loopUI.q ? 'QUANTIZE ON' : 'QUANTIZE OFF', false, () => { loopUI.q = !loopUI.q; localStorage.setItem('vire.loopQ', loopUI.q ? '1' : '0'); }, false, loopUI.q ? AM.grn : AM.txt);
-    gad(112, qy, 100, qh, loopUI.store ? 'TAP A SLOT' : 'STORE', loopUI.store, () => { if (!looper.data) { loopSay('Nothing to store: record a take first'); return; } loopUI.store = !loopUI.store; loopUI.del = 0; }, !looper.data); }
+    const anyPad = loopUI.padOn.some(Boolean);   // #1012 STORE lives on the EDIT page now; here: stop the VOX pads, the BED keeps running
+    gad(112, qy, 100, qh, 'STOP PADS', false, () => { engine.looperPadStop(-1); loopUI.padOn.fill(false); }, !anyPad, anyPad ? AM.red : AM.dimT); }
   // the four pads
   for (let n = 1; n <= 4; n++) {
     const x = 220 + (n - 1) * 106, S = loopSlots[n - 1], del = loopUI.del === n, flash = loopUI.store && Math.floor(performance.now() / 300) % 2;
@@ -8004,7 +8104,7 @@ function drawLoopPerform(T, U) {
     big(x, by, 100, bh, lab, sub, on || del || flash, col, () => {
       if (loopUI.del || loopUI.store) { loopSlotTap(n); drawMixScreen(); return; }
       if (n === 1) bedTap(); else padFire(n);
-    });   // emptying a slot: EDIT view (hold a slot there)
+    }, n > 1 && S ? () => { engine.looperPadStop(n - 2); loopUI.padOn[n - 2] = false; drawMixScreen(); } : undefined);   // #1012 hold a VOX pad = stop it (a quick tap still restarts it: stutter)   // emptying a slot: EDIT view (hold a slot there)
     if (n === 1 && S) { const sn = n === 1 && st === 'play' && looper.data === S ? 'TAP = STOP' : 'TAP = START'; txt(sn, x + (100 - bitWidth(sn, 1)) / 2, by + 10, 1, on ? '#fff' : AM.dimT); }
   }
   // SIDE B + banks
@@ -8013,7 +8113,10 @@ function drawLoopPerform(T, U) {
     gad(rx, by + 48, rw, 44, sideBBusy ? 'LOADING…' : 'SIDEB-VOX', false, () => loopLoadSideB('vox'), sideBBusy, c);
     gad(rx, by + 96, rw, 42, 'SAVE BANK', false, () => { const d = new Date(), def = `BANK ${d.getDate()} ${d.toLocaleString('en', { month: 'short' }).toUpperCase()} ${String(d.getHours()).padStart(2, '0')}${String(d.getMinutes()).padStart(2, '0')}`; openKbd('LOOP BANK NAME (saves all 4 slots)', def, false, 40, t => loopSaveBank(t.trim() || def), 'looper'); }, !loopSlots.some(Boolean));
     gad(rx, by + 142, rw, 42, 'LOAD BANK', false, loopOpenBanks); }
-  logo(8, by + bh + 6, W - 16, H - (by + bh + 6) - 4);
+  { const ly = by + bh + 6, lh = H - ly - 4, on = !!(airDaw && airDaw.on);   // #1013 AIR DAW button, the logo in the rest
+    gad(8, ly, 204, lh, on ? 'AIR DAW: ON' : 'AIR DAW', on, () => { if (!airDaw) return; airDaw.setOn(!airDaw.on); arrSync(true); }, !airDaw, on ? AM.grn : AM.cyan);
+    if (on) VP_HIT[VP_HIT.length - 1].long = () => { airDaw.reset(); airDaw.setOn(true); toast('AIR DAW back in front of the mixer', 1600); };
+    logo(218, ly, W - 226, lh); }
 }
 function drawLooperPage(page, T) {
   const { g, W, H, P, L, R } = T;
@@ -12275,6 +12378,7 @@ function frameBody() {
   stepSay();
   if (vjdude) vjdude.tick(dt, xr && xr.tips && renderer.xr.isPresenting ? xr.tips() : [], renderer.xr.isPresenting, dudeMimic());   // #884 #887 mimic
   if (vjdude && vjdude.on && streamer && streamer.stuLink && performance.now() - deskRemote.watchT > 2500) { deskRemote.watchT = performance.now(); streamer.stuLink.ctl({ k: 'qdesk', act: 'watch' }); }   // #886 keep the desk's T-bar coming for his panel
+  if (airDaw) { arrSync(); airDaw.tick(dt); }   // #1013
   if (holoScr) holoScr.tick(dt, scroller, beat ? beat.pulse || 0 : 0, facetWall);   // #886 #908 also on the CYCLOWALL
   for (const lb of milkLabels()) lb.tick();   // #394 label ink: upload / save
   stepPlJump(dt);   // #394 playlist records jumping into a milk crate
@@ -12768,7 +12872,7 @@ const xr = CAMERA_ROLE ? null : setupXR({   // #161: the phone has no hands or c
   renderer, scene, crateRig, crate, mixer, decks, MOVABLE, saveLayout, mixVal, heldPitch, sleeveMap, crateState,
   stage, cases, resizeCase, deckGroups, clampStack, settleStack, gearLocked, gearLockMsg, snapYaw: isDeckKey, mixFeel: () => MIXFEEL, targetLightOn: () => !!settings.targetLight,   // #605   // #378
   REC, DECK, CRATE, ARM,
-  castRay, interactive, pointerDown, pointerMove, pointerUp, tabletGrab, tabletHold, tabletRelease, tabletScale, saveTablet, scrDir: () => scrDir, gopro, get props() { return [gopro, gopro2, eyewear, laser, ...(boardTools ? boardTools.props() : []), chatPanel, chalkboard, vjdude, holoScr, ...(portals ? portals.active() : []), facetWall, ...(fx ? fx.props() : []), ...(mprops ? mprops.props() : [])].filter(Boolean); },   // #806 + eyewear; #379 + FLOAT balls, WATER   // #337 #340 #345 #346 (every portal frame that is out)
+  castRay, interactive, pointerDown, pointerMove, pointerUp, tabletGrab, tabletHold, tabletRelease, tabletScale, saveTablet, scrDir: () => scrDir, gopro, get props() { return [gopro, gopro2, eyewear, laser, ...(boardTools ? boardTools.props() : []), chatPanel, chalkboard, vjdude, holoScr, airDaw && airDaw.on ? airDaw : null, ...(portals ? portals.active() : []), facetWall, ...(fx ? fx.props() : []), ...(mprops ? mprops.props() : [])].filter(Boolean); },   // #806 + eyewear; #379 + FLOAT balls, WATER   // #337 #340 #345 #346 (every portal frame that is out)
   setMix, pressControl, setPitch, setPower, pitchFromLocalZ, sliderFromLocal, setLastTouched: i => { lastTouched = i; },
   trayScreen: () => (acidTray.open ? pvScreen : null), trayPress, trayDrag, trayRelease,   // #619
   reelAt: acidReelAt, reelTurn: acidReelTurn, reelEnd: () => acidNudge(0), cassGrab, cassRelease,   // #621
@@ -13491,6 +13595,7 @@ window.vire._deck = { pullRecord, placeOnDeck, setMotor, dropNeedleAt, get held(
 window.vire._warp = { setVinylWarpOn, setVinylWarpLvl, armDrag, armRelease, armYawForRadius, liftNeedle };   /* #977 test hook */   // #497 test hook: put a record on a deck from the console
 window.vire._phase = { gridOf, beatPhase, phaseOff, envCache, gridCache };   // #643 test hook
 window.vire._loop = { loopFix, loopClip, loopCopy, loopPaste, loopUndo, loopUndoDo, loopDeleteBank, looper, loopSlots, loopUI, pressLooper, clearLooper, loopSlotTap, loopRegion, loopNudge, loopSaveBank, loopLoadBank, loopOpenBanks, stepLooper, releaseLooper, bedTap, padFire, loopPlayTap, loopLoadSideB, syncPads, bedBeats };   // #470 test hook (#1007 pads)
+window.vire._airdaw = { airDaw, loopArr, arrSync, arrBed, grabPress, get grabS() { return grabS; }, grabArmSync, get lastCue() { return lastCue; }, demoBed };   // #1013 test hook
 window.vire._art = { art, maker, openArtPage, runArtSearch, openArtRelease, useArt, pressRecord, get plNow() { return plNow; } };
 window.vire._mp = { get mp() { return mprops; }, setTab: t => { mpTab = t; } };   // #478 test hook
 window.vire._laser = { laser, laserTap, camCal, camCalStart, camCalStop };   // #415 camCal test hook   // #406 test hook

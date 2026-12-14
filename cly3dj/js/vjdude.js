@@ -649,6 +649,7 @@ export class VJDude {
     const inR = ([x, y, w, h]) => px > x && px < x + w && py > y && py < y + h;
     if (inR(MV.rec)) return 'mvrec'; if (inR(MV.on)) return 'mvon'; if (inR(MV.del)) return 'mvdel';
     for (let i = 0; i < MOVE_MAX; i++) if (inR(this._chipR(i))) return 'mv:' + i;
+    if (px > 30 && px < 30 + 1400 - 60 && py > 632 && py < 694) return 'say';   // #1014 the SAY strip opens SAY
     if (py > ROW.y0 && py < ROW.y0 + ROW.n * ROW.h && px > ROW.x0 && px < ROW.x0 + ROW.w) return 'row:' + Math.floor((py - ROW.y0) / ROW.h);
     if (px > ROW.x0 && px < ROW.x0 + ROW.w && py > ROW.y0 + ROW.n * ROW.h + 8 && py < ROW.y0 + ROW.n * ROW.h + 56) return px < ROW.x0 + ROW.w / 2 ? 'up' : 'down';
     return null;
@@ -665,6 +666,7 @@ export class VJDude {
     if (c === 'back') { this.back(); return; }
     if (c === 'cuts') { this.cuts = !this.cuts; if (!this.cuts) this.cut = null; this.save(); this.pDirty = true; return; }
     if (c === 'newmix') { this.newMix(); return; }
+    if (c === 'say') { this.opts.edit && this.opts.edit(); return; }   // #1014
     if (c === 'mvrec') { this.recMove(); return; }
     if (c === 'mvon') { this.moves.on = !this.moves.on; this._saveMoves(); this.pDirty = true; return; }
     if (c === 'mvdel') { const L = this.moves.list; if (this._delArm && performance.now() - this._delArm < 3000 && L.length) { L.pop(); this._saveMoves(); this._delArm = 0; this.setStatus('LAST MOVE DELETED'); } else { this._delArm = performance.now(); this.setStatus('TAP DEL AGAIN'); } this.pDirty = true; return; }
@@ -776,7 +778,7 @@ export class VJDude {
     g.font = '600 32px system-ui, sans-serif'; g.fillStyle = '#eafcff';
     const shown = this.shown + (this.typing && Math.floor(performance.now() / 300) % 2 ? '▌' : '');
     if (shown) { let s = shown; while (s.length > 1 && g.measureText(s).width > W - 110) s = s.slice(1); g.fillText(s, 52, 664); }
-    else { g.fillStyle = 'rgba(160,230,255,0.5)'; g.font = '500 24px system-ui, sans-serif'; g.fillText(this.sayArm ? 'LET GO TO TALK' : 'SAY: hold the right grip 1 s in empty air, then let go', 52, 664); }
+    else { g.fillStyle = 'rgba(160,230,255,0.5)'; g.font = '500 24px system-ui, sans-serif'; g.fillText('SAY: tap here, then the keyboard mic (or a trigger press)', 52, 664); }
     { // #893 MOVE REC block (left of the keys) and MOVES on / DEL (right of the keys)
       const r = this.mrec, recOn = !!r, lab = !r ? '● REC MOVE' : r.phase === 'count' ? `MOVE IN ${Math.ceil(3 - r.t)}` : `■ ${r.t.toFixed(1)} / ${MOVE_S} s`;
       this._btn(g, ...MV.rec, lab, recOn, 'mvrec', '#ff5a5a');

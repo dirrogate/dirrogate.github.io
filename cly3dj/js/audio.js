@@ -217,7 +217,9 @@ export class AudioEngine {
     this.looper.port.postMessage({ type: 'padLoad', i, len: d.len, a: d.a, b: d.b, bufs }, tr);
   }
   looperPadFire(i, q = 0, w = 0) { if (this.looper) this.looper.port.postMessage({ type: 'padFire', i, q, w }); }
-  looperPadStop() { if (this.looper) this.looper.port.postMessage({ type: 'padStop' }); }
+  looperGrab(type, d = {}) { if (this.looper) this.looper.port.postMessage({ type, ...d }); }   // #1015 grabArm / grabStart / grabStop
+  looperArr(d) { if (this.looper) this.looper.port.postMessage({ type: 'arr', ...d }); }   // #1013 AIR DAW arrangement (samples)
+  looperPadStop(i = -1) { if (this.looper) this.looper.port.postMessage({ type: 'padStop', i }); }   // #1012 i = one pad (0..2), -1 = all
   setCrossfader(x) { // x -1..1, constant power
     this.xf = x; const a = (x + 1) / 2 * Math.PI / 2;
     this._ramp(this.ch[0].xf.gain, Math.cos(a) * Math.SQRT2 > 1 ? 1 : Math.cos(a) * Math.SQRT2);

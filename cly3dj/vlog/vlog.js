@@ -109,12 +109,12 @@ const S = Object.assign({
   cinePreset: 'off',    // 'off' | 'mist' | 'miami' | 'halation'
   cineStr: 75,          // 0..100
   blinds: 70, bAng: -12, bSize: 8, bSoft: 8, vig: 45, accent: true,   // #1007 NOIR window blinds
-  noirShadow: 'slats', goboShape: 'window', goboSpin: 40, goboFileName: '', goboFileType: '', goboAmt: 75, goboSoft: 30, goboX: 0.5, goboY: 0.32, goboS: 0.55, goboRot: 0,   // #1020 NOIR gobo
+  noirShadow: 'slats', goboShape: 'window', goboFollow: 'wall', goboFileName: '', goboFileType: '', goboAmt: 75, goboSoft: 30, goboX: 0.5, goboY: 0.32, goboS: 0.55, goboRot: 0,   // #1020 NOIR gobo
   ptt: 'off',           // #963 'off' | 'lips' | 'voice'
   duck: true,           // #963 music ducks under the voice in the recording while TALK is held
   micClean: true,       // #1017 mic without the phone's echo / noise / gain filters (wired headset)
 }, (() => { try { return JSON.parse(localStorage.getItem(STORE_KEY) || '{}'); } catch { return {}; } })());
-if (!['window', 'vent', 'file'].includes(S.goboShape)) S.goboShape = 'window';   // #1022 fan / fedora / palm / emblem removed
+if (!['window', 'file'].includes(S.goboShape)) S.goboShape = 'window';   // #1022 fan / fedora / palm / emblem removed
 
 function saveState() { try { localStorage.setItem(STORE_KEY, JSON.stringify(S)); } catch {} }
 
@@ -189,10 +189,10 @@ let goboEdit = false;
 const goboCanvas = document.createElement('canvas'); goboCanvas.width = goboCanvas.height = 256;
 const goboSmall = document.createElement('canvas'); goboSmall.width = goboSmall.height = 128;
 let goboBuiltKey = '';
-// #1022 gobo shapes: WINDOW (still), VENT (grille + spinning blades, SPIN slider), FILE (your own still or animated
+// #1022 gobo shapes: WINDOW (still), FILE (your own still or animated
 // GIF / PNG / WebP from the phone). Each is drawn black on clear at 128 px (alpha = shadow), blurred up to 256 px.
-const GOBO_SHAPES = ['window', 'vent', 'file'];
-const GOBO_NAMES = { window: 'WINDOW FRAME', vent: 'EXHAUST VENT', file: 'YOUR FILE' };
+const GOBO_SHAPES = ['window', 'file'];   // #1023 VENT removed
+const GOBO_NAMES = { window: 'WINDOW FRAME', file: 'YOUR FILE' };
 const goboFile = { frames: [], durs: [], total: 0, name: '' };   // 128 px shadow canvases + frame times (ms)
 function drawGoboShape(c, shape, tMs) {
   const N = 128; c.clearRect(0, 0, N, N); c.fillStyle = '#000'; c.strokeStyle = '#000'; c.lineCap = 'round'; c.lineJoin = 'round';
@@ -200,20 +200,6 @@ function drawGoboShape(c, shape, tMs) {
     c.lineWidth = 9; c.strokeRect(10, 6, 108, 116);
     c.fillRect(60, 6, 8, 116); c.fillRect(10, 58, 108, 8);
     c.lineWidth = 3; c.beginPath(); c.moveTo(36, 6); c.lineTo(36, 58); c.moveTo(92, 66); c.lineTo(92, 122); c.stroke();
-    return;
-  }
-  if (shape === 'vent') {   // round exhaust vent: housing ring, five blades turning behind a grille
-    const ang = (tMs / 1000) * (S.goboSpin / 100) * Math.PI * 2 * 1.6;
-    c.lineWidth = 7; c.beginPath(); c.arc(64, 64, 58, 0, Math.PI * 2); c.stroke();
-    c.save(); c.translate(64, 64); c.rotate(ang);
-    for (let k = 0; k < 5; k++) {
-      c.rotate(Math.PI * 2 / 5);
-      c.beginPath(); c.moveTo(0, -6); c.bezierCurveTo(22, -16, 46, -12, 54, 4); c.bezierCurveTo(40, 12, 20, 12, 0, 6); c.closePath(); c.fill();
-    }
-    c.beginPath(); c.arc(0, 0, 10, 0, Math.PI * 2); c.fill(); c.restore();
-    c.lineWidth = 2.2; c.beginPath();   // grille: thin bars across the front
-    for (let y = 16; y <= 112; y += 12) { const h = Math.sqrt(Math.max(0, 58 * 58 - (y - 64) * (y - 64))); c.moveTo(64 - h, y); c.lineTo(64 + h, y); }
-    c.stroke();
     return;
   }
   if (shape === 'file' && goboFile.frames.length) {
@@ -226,7 +212,6 @@ function drawGoboShape(c, shape, tMs) {
 function goboKey(tMs) {   // what would be drawn now; the gobo is only rebuilt when this changes
   const sh = GOBO_SHAPES.includes(S.goboShape) ? S.goboShape : 'window';
   let f = 0;
-  if (sh === 'vent' && S.goboSpin > 0) f = Math.floor(tMs / 41);
   if (sh === 'file' && goboFile.frames.length > 1 && goboFile.total > 0) { let t = tMs % goboFile.total; while (f < goboFile.durs.length - 1 && t >= goboFile.durs[f]) { t -= goboFile.durs[f]; f++; } }
   return sh + '|' + S.goboSoft + '|' + f + '|' + goboFile.frames.length + goboFile.name;
 }
@@ -286,6 +271,42 @@ async function saveGoboFile(file) {
   if (!S.goboFileName) return;
   try { const f = await (await (await goboStore()).getFileHandle('gobo')).getFile(); await loadGoboFile(new File([f], S.goboFileName, { type: S.goboFileType || f.type })); goboBuiltKey = ''; } catch {}
 })();
+
+// #1023 The gobo stays put on the wall when the phone turns or tilts. The phone's orientation (deviceorientation, same
+// maths as three's DeviceOrientationControls, screen turn included) is taken as a reference when the gobo is placed; the
+// gobo's centre and its "right" direction are fixed in the room at that moment and projected back through the camera
+// every frame (front camera: shown mirrored, looks out of the screen; rear camera: looks into it). Slats stay on screen.
+const GY = { q: null, q0: null, has: false };
+{
+  const eu = new THREE.Euler(), zee = new THREE.Vector3(0, 0, 1), qa = new THREE.Quaternion(), q1 = new THREE.Quaternion(-Math.sqrt(0.5), 0, 0, Math.sqrt(0.5));
+  window.addEventListener('deviceorientation', e => {
+    if (e.alpha == null && e.beta == null) return;
+    const d = THREE.MathUtils.degToRad;
+    const orient = d((screen.orientation && screen.orientation.angle) || window.orientation || 0);
+    eu.set(d(e.beta || 0), d(e.alpha || 0), -d(e.gamma || 0), 'YXZ');
+    const q = (GY.q || new THREE.Quaternion()).setFromEuler(eu).multiply(q1).multiply(qa.setFromAxisAngle(zee, -orient));
+    GY.q = q; GY.has = true;
+    if (!GY.q0) GY.q0 = q.clone();
+  });
+}
+function goboAnchor() { if (GY.q) GY.q0 = GY.q.clone(); }   // the gobo's saved screen place = its place in the room now
+const GOBO_VFOV = { portrait: 62, landscape: 42 };   // camera picture height in degrees (phone selfie / main camera, roughly)
+const _gv = new THREE.Vector3(), _gt = new THREE.Vector3(), _gq = new THREE.Quaternion();
+function goboOnWall() {   // -> { x, y, rot, vis } on screen
+  const out = { x: S.goboX, y: S.goboY, rot: S.goboRot, vis: 1 };
+  if (S.goboFollow === 'screen' || goboEdit || !GY.has || !GY.q0) return out;
+  const f = 0.5 / Math.tan(THREE.MathUtils.degToRad(GOBO_VFOV[S.format === 'landscape' ? 'landscape' : 'portrait']) / 2);
+  const asp = W / H, zs = facing === 'user' ? 1 : -1;   // front camera looks out of the screen (+z)
+  _gq.copy(GY.q).invert().multiply(GY.q0);   // reference frame -> now
+  _gv.set((S.goboX - 0.5) * asp / f, -(S.goboY - 0.5) / f, zs).applyQuaternion(_gq);
+  const depth = _gv.z * zs;
+  if (depth < 0.15) { out.vis = 0; return out; }
+  out.x = 0.5 + (_gv.x / depth) * f / asp;
+  out.y = 0.5 - (_gv.y / depth) * f;
+  _gt.set(1, 0, 0).applyQuaternion(_gq);
+  out.rot = S.goboRot + Math.atan2(-_gt.y, _gt.x);
+  return out;
+}
 function goboOn() { return S.cinePreset === 'noir' && S.noirShadow !== 'slats'; }
 
 // ---- Live phosphor-green VR visor HUD ----
@@ -1525,7 +1546,7 @@ function loop(now) {
   // 3. Live single-pass Cinema FX (Black Pro-Mist, 35mm Halation, Corner CA, MIAMI Grade, Film Grain)
   if (S.cinePreset && S.cinePreset !== 'off' && S.cineStr > 0) {
     if (goboOn() && goboBuiltKey !== goboKey(now)) buildGobo(now);
-    const nx = S.cinePreset === 'noir' ? { gobo: goboOn() ? { x: S.goboX, y: S.goboY, size: S.goboS, rot: S.goboRot, amt: S.goboAmt / 100 } : null, blinds: S.noirShadow === 'gobo' ? 0 : S.blinds / 100, angle: S.bAng * Math.PI / 180, size: S.bSize / 100, soft: S.bSoft / 100, vig: S.vig / 100, accent: S.accent, face: faceSpot() } : null;
+    const nx = S.cinePreset === 'noir' ? { gobo: goboOn() ? (gw => ({ x: gw.x, y: gw.y, size: S.goboS, rot: gw.rot, amt: S.goboAmt / 100 * gw.vis }))(goboOnWall()) : null, blinds: S.noirShadow === 'gobo' ? 0 : S.blinds / 100, angle: S.bAng * Math.PI / 180, size: S.bSize / 100, soft: S.bSoft / 100, vig: S.vig / 100, accent: S.accent, face: faceSpot() } : null;
     cinemaFx.apply(outCanvas, outCtx, S.cinePreset, S.cineStr / 100, now * 0.001, nx);
   }
 
@@ -1616,8 +1637,7 @@ function syncCinemaUI() {
   const gbx = document.getElementById('goboBox'); if (gbx) gbx.style.display = S.noirShadow !== 'slats' ? '' : 'none';
   si('goboSlider', S.goboAmt); sv('vGobo', S.goboAmt + '%');
   for (const k of GOBO_SHAPES) { const e = document.getElementById('gs_' + k); if (e) e.classList.toggle('active', S.goboShape === k); }
-  { const e = document.getElementById('spinRow'); if (e) e.style.display = S.goboShape === 'vent' ? '' : 'none'; }
-  si('goboSpinSlider', S.goboSpin); sv('vGoboSpin', S.goboSpin + '%');
+  for (const [id, v] of [['gfWall', 'wall'], ['gfScreen', 'screen']]) { const e = document.getElementById(id); if (e) e.classList.toggle('active', (S.goboFollow || 'wall') === v); }
   { const e = document.getElementById('gs_file'); if (e) e.textContent = S.goboFileName ? 'FILE: ' + (S.goboFileName.length > 14 ? S.goboFileName.slice(0, 13) + '…' : S.goboFileName) : 'PICK FILE…'; }
   si('goboSoftSlider', S.goboSoft); sv('vGoboSoft', S.goboSoft + '%');
   if (!goboOn()) goboEdit = false;
@@ -1639,7 +1659,7 @@ for (const [id, key] of [['blindsSlider', 'blinds'], ['bAngSlider', 'bAng'], ['b
 }
 for (const [id, v] of [['accOff', false], ['accOn', true]]) { const e = document.getElementById(id); if (e) e.onclick = () => { S.accent = v; syncCinemaUI(); saveState(); }; }
 // #1020 gobo
-for (const k of ['window', 'vent']) { const e = document.getElementById('gs_' + k); if (e) e.onclick = () => { S.goboShape = k; syncCinemaUI(); saveState(); toast('Gobo: ' + GOBO_NAMES[k], 1400); }; }
+for (const k of ['window']) { const e = document.getElementById('gs_' + k); if (e) e.onclick = () => { S.goboShape = k; syncCinemaUI(); saveState(); toast('Gobo: ' + GOBO_NAMES[k], 1400); }; }
 { const e = document.getElementById('gs_file'), inp = document.getElementById('goboFileInput');
   if (e && inp) {
     e.onclick = () => { if (S.goboShape !== 'file' && goboFile.frames.length) { S.goboShape = 'file'; syncCinemaUI(); saveState(); return; } inp.value = ''; inp.click(); };
@@ -1655,12 +1675,12 @@ for (const k of ['window', 'vent']) { const e = document.getElementById('gs_' + 
   };
   const ch = document.getElementById('goboChange'); if (ch && inp) ch.onclick = () => { inp.value = ''; inp.click(); };
 }
-{ const e = document.getElementById('goboSpinSlider'); if (e) e.oninput = () => { S.goboSpin = Number(e.value); syncCinemaUI(); saveState(); }; }
 for (const [id, v] of [['shSlats', 'slats'], ['shGobo', 'gobo'], ['shBoth', 'both']]) { const e = document.getElementById(id); if (e) e.onclick = () => { S.noirShadow = v; syncCinemaUI(); saveState(); }; }
 for (const [id, key] of [['goboSlider', 'goboAmt'], ['goboSoftSlider', 'goboSoft']]) { const e = document.getElementById(id); if (e) e.oninput = () => { S[key] = Number(e.value); syncCinemaUI(); saveState(); }; }
 { const e = document.getElementById('goboMove'); if (e) e.onclick = () => { goboEdit = true; drawer.classList.remove('open'); syncCinemaUI(); toast('Drag the gobo, pinch to size, twist to turn', 2400); }; }
-{ const e = document.getElementById('goboReset'); if (e) e.onclick = () => { Object.assign(S, { goboX: 0.5, goboY: 0.32, goboS: 0.55, goboRot: 0 }); saveState(); toast('Gobo back in the middle', 1400); }; }
-{ const e = document.getElementById('btnGoboDone'); if (e) e.onclick = () => { goboEdit = false; syncCinemaUI(); saveState(); }; }
+{ const e = document.getElementById('goboReset'); if (e) e.onclick = () => { Object.assign(S, { goboX: 0.5, goboY: 0.32, goboS: 0.55, goboRot: 0 }); goboAnchor(); saveState(); toast('Gobo back in the middle', 1400); }; }
+{ const e = document.getElementById('btnGoboDone'); if (e) e.onclick = () => { goboEdit = false; goboAnchor(); syncCinemaUI(); saveState(); }; }
+for (const [id, v] of [['gfWall', 'wall'], ['gfScreen', 'screen']]) { const e = document.getElementById(id); if (e) e.onclick = () => { S.goboFollow = v; goboAnchor(); syncCinemaUI(); saveState(); toast(v === 'wall' ? 'Gobo stays on the wall when the phone moves' : 'Gobo stays on the screen', 1800); }; }
 
 btnRearTarget.onclick = () => {
   rearDragMode = rearDragMode === 'gear' ? (facing === 'user' ? 'lock' : 'holo') : rearDragMode === 'holo' ? 'lock' : 'gear';
