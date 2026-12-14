@@ -9,7 +9,7 @@ import * as THREE from 'three';
 import { peaks } from './loopbank.js';
 
 const CW = 1024, CH = 470, PW = 0.96, PH = PW * CH / CW;
-const TX0 = 74, TX1 = 1010, RU = [46, 78], LY0 = 84, LH = 92, LG = 4;
+const TX0 = 74, TX1 = 1010, RU = [46, 78], LY0 = 84, LH = 86, LG = 4;
 const COL = ['#7fe9ff', '#7fe9ff', '#7fe9ff', '#7fe9ff'], HOT = '#ffd65a', NAME = ['BED', 'VOX 1', 'VOX 2', 'VOX 3'];
 export const GRIDS = ['BAR', 'BEAT', '1/16', 'OFF'];
 const _v = new THREE.Vector3(), _m = new THREE.Matrix4(), _s = new THREE.Vector3();
@@ -31,7 +31,7 @@ export class AirDaw {
     this.head.position.set(0, PH / 2 - ((RU[0] + LY0 + 4 * (LH + LG)) / 2) / CH * PH, 0.002); this.head.renderOrder = 9; this.obj.add(this.head);
     this.obj.visible = false; rig.add(this.obj);
     this.on = false; this.cam = true; this.t = 0; this.dim = 1; this.idle = 0; this.drag = null; this.dirty = true; this.drawT = 0; this.sendT = 0;
-    this.lanesOn = [false, false, false]; this.undo = []; this.pk = new WeakMap(); this.clearArm = 0;
+    this.lanesOn = [false, false, false]; this.armed = [false, false, false]; this.cursor = 0; this.blink = false; this.undo = []; this.pk = new WeakMap(); this.clearArm = 0;   // #1015 R (arm) per VOX lane; the parked playhead while the bed is stopped
     this._restore();
   }
   // ---------- placement ----------
@@ -101,6 +101,13 @@ export class AirDaw {
       const T = this._T(), mo = A.mo > 0 ? A.mo : T, which = Math.abs(c.x - this._tx(A.mi || 0)) <= Math.abs(c.x - this._tx(mo)) ? 'mi' : 'mo';
       this._snapshot(); this.drag = { kind: 'mark', which, c0: c, changed: false }; this._move(c); return;
     }
+    if (c.x < TX0 - 2) {   // #1015 the lane's R (arm) button
+      const l = Math.floor((c.y - LY0) / (LH + LG)); if (l >= 1 && l <= 3) { this.setArm(l - 1, !this.armed[l - 1]); this.api.buzz && this.api.buzz(); }
+      return;
+    }
+    if (c.y >= LY0 && c.y < LY0 + LH) {   // #1015 a tap on the BED lane parks the playhead there (used while the bed is stopped)
+      this.cursor = Math.max(0, Math.min(this._T() - 0.01, this._snap(this._xt(c.x)))); this.dirty = true; this.drag = { kind: 'cur', c0: c }; return;
+    }
     const h = this._clipAt(c); if (!h) return;
     if (h.C) {
       if (h.part === 'del') { this._snapshot(); A.clips.splice(h.k, 1); this.dirty = true; this.api.changed(true); this.api.buzz && this.api.buzz(); return; }
@@ -117,6 +124,7 @@ export class AirDaw {
       if (Math.abs(c.x - d.c0.x) > 8 || Math.abs(c.y - d.c0.y) > 8) { if (d.kind === 'pend') d.kind = 'move'; else { d.kind = 'none'; this.undo.pop(); return; } }
       else return;
     }
+    if (d.kind === 'cur') { this.cursor = Math.max(0, Math.min(this._T() - 0.01, this._snap(this._xt(c.x)))); this.dirty = true; return; }
     if (d.kind === 'move') { d.C.at = Math.max(0, Math.min(T - 0.01, this._snap(d.at0 + dt))); }
     else if (d.kind === 'trimL') {
       const s = Math.max(0, Math.min(d.e0 - 0.05, this._snap(d.s0 + dt, true))); const at = d.at0 + (s - d.s0);
@@ -140,6 +148,8 @@ export class AirDaw {
     if (d.kind === 'pend') { this.undo.pop(); return; }
     if (d.changed) this.api.changed(true); else if (d.kind !== 'none') this.undo.pop();
   }
+  setArm(i, on) { this.armed[i] = !!on; this.dirty = true; this.api.armChanged && this.api.armChanged(i, this.armed[i]); }
+  anyArmed() { return this.armed.some(Boolean); }
   _button(c) {
     const B = this.btns.find(b => c.x >= b.x && c.x <= b.x + b.w); if (!B) return;
     B.act(); this.dirty = true; this.api.buzz && this.api.buzz();
@@ -154,13 +164,15 @@ export class AirDaw {
     }
     const act = this.api.active() || !!d;
     this.idle = act ? 0 : this.idle + dt;
-    const want = this.idle > 8 ? 0.35 : 1; this.dim += (want - this.dim) * Math.min(1, dt * 3); this.mat.opacity = this.dim; this.head.material.opacity = this.dim;
+    const want = this.idle > 8 ? 0.35 : 1; this.dim += (want - this.dim) * Math.min(1, dt * 3); this.mat.opacity = this.dim;
     for (let i = 0; i < 3; i++) { const o = !!this.api.padOn(i); if (o !== this.lanesOn[i]) { this.lanesOn[i] = o; this.dirty = true; } }
-    const now = performance.now();
+    const now = performance.now(), bl = this.anyArmed() && Math.floor(now / 320) % 2 === 0, G = this.api.grab && this.api.grab();
+    if (bl !== this.blink) { this.blink = bl; this.dirty = true; }
+    if (G && G.w !== this._gw) { this._gw = G.w; this.dirty = true; }
     if (this.dirty && now - this.drawT > 33) { this.drawT = now; this.dirty = false; this._draw(); }
-    const t = this.api.playT();
-    this.head.visible = t != null;
-    if (t != null) this.head.position.x = (this._tx(t) / CW - 0.5) * PW;
+    let t = this.api.playT(); const parked = t == null; if (parked) t = this.cursor;   // #1015 stopped: the parked playhead
+    this.head.visible = true; this.head.material.opacity = this.dim * (parked ? 0.45 : 1);
+    this.head.position.x = (this._tx(t) / CW - 0.5) * PW;
   }
   // ---------- drawing ----------
   _peaks(L, s0, s1) {   // waveform of a slot, cached per slot object at 2048 columns over its IN..OUT
@@ -192,7 +204,6 @@ export class AirDaw {
     };
     this.btns = []; let x = 140;
     btn(x, 110, A.on ? 'SEQ ON' : 'SEQ OFF', A.on, null, () => { A.on = !A.on; this.api.changed(true); }); x += 116;
-    btn(x, 160, A.rec ? '● REC ARRANGE' : 'REC ARRANGE', A.rec, 'rgba(255,80,80,0.9)', () => { A.rec = !A.rec; if (A.rec) A.on = true; this.api.changed(true); }); x += 166;
     btn(x, 120, 'GRID ' + (A.grid || 'BEAT'), false, null, () => { A.grid = GRIDS[(GRIDS.indexOf(A.grid || 'BEAT') + 1) % GRIDS.length]; this.api.changed(true); }); x += 126;
     btn(x, 80, 'UNDO', false, null, () => this.doUndo()); x += 86;
     const armed = performance.now() - this.clearArm < 3000;
@@ -214,7 +225,13 @@ export class AirDaw {
       const ly = LY0 + l * (LH + LG), col = COL[l], lit = l > 0 && this.lanesOn[l - 1];
       g.fillStyle = lit ? 'rgba(255,214,90,0.16)' : 'rgba(0,0,0,0.25)'; this._rr(g, TX0, ly, TX1 - TX0, LH, 8); g.fill();
       if (lit) { g.strokeStyle = 'rgba(255,214,90,0.9)'; g.lineWidth = 2; this._rr(g, TX0, ly, TX1 - TX0, LH, 8); g.stroke(); }
-      g.font = '700 16px system-ui, sans-serif'; g.fillStyle = lit ? HOT : 'rgba(160,230,255,0.85)'; g.fillText(NAME[l], 10, ly + LH / 2);
+      g.font = '700 16px system-ui, sans-serif'; g.fillStyle = lit ? HOT : 'rgba(160,230,255,0.85)'; g.fillText(NAME[l], 10, l ? ly + 22 : ly + LH / 2);
+      if (l) {   // #1015 R = arm this lane: a pad tap (or a LOOP grab) writes a clip at the playhead
+        const ar = this.armed[l - 1], on = ar && this.blink, cx = 34, cy = ly + 58;
+        g.beginPath(); g.arc(cx, cy, 17, 0, Math.PI * 2); g.fillStyle = on ? 'rgba(255,80,80,0.95)' : ar ? 'rgba(255,80,80,0.35)' : 'rgba(80,220,255,0.14)'; g.fill();
+        g.lineWidth = 2; g.strokeStyle = ar ? 'rgba(255,110,110,0.95)' : 'rgba(80,220,255,0.55)'; g.stroke();
+        g.font = '800 17px system-ui, sans-serif'; g.fillStyle = on ? '#fff' : ar ? '#ffb0b0' : 'rgba(210,248,255,0.92)'; g.textAlign = 'center'; g.fillText('R', cx, cy + 1); g.textAlign = 'left';
+      }
       if (l === 0) {
         if (B && B.L) { this._wave(g, B.L, B.L.a, B.L.b, TX0, TX1, ly + LH / 2, LH * 0.45, col, 0.9);
           g.fillStyle = 'rgba(2,10,18,0.7)'; g.fillRect(TX0, ly + 1, this._tx(mi) - TX0, LH - 2); g.fillRect(this._tx(mo), ly + 1, TX1 - this._tx(mo), LH - 2); }
@@ -238,7 +255,15 @@ export class AirDaw {
       }
     }
     flag(mi, HOT, 'IN', true); flag(mo, 'rgba(255,80,80,0.95)', 'OUT', false);
-    if (A.rec) { g.font = '600 14px system-ui, sans-serif'; g.fillStyle = 'rgba(255,110,110,0.95)'; g.fillText('● REC ARRANGE: pad taps are written to their lanes', TX0 + 6, CH - 12); }
+    const G = this.api.grab && this.api.grab();
+    if (G) {   // #1015 the grab growing on its lane
+      const ly = LY0 + (G.lane + 1) * (LH + LG), x0 = this._tx(G.at), x1 = Math.min(TX1, this._tx(G.at + G.w / G.sr));
+      g.fillStyle = 'rgba(255,80,80,0.16)'; this._rr(g, x0, ly + 4, Math.max(6, x1 - x0), LH - 8, 7); g.fill();
+      g.strokeStyle = 'rgba(255,110,110,0.95)'; g.lineWidth = 2; this._rr(g, x0, ly + 4, Math.max(6, x1 - x0), LH - 8, 7); g.stroke();
+      const np = G.pk.length >> 1, ym = ly + LH / 2, hh = LH * 0.38; g.fillStyle = 'rgba(255,150,150,0.95)';
+      for (let xx = Math.floor(x0) + 2; xx < x1 - 1; xx++) { const i = Math.min(np - 1, Math.floor((xx - x0) / Math.max(1, x1 - x0) * np)); if (i < 0) continue; const lo = G.pk[2 * i], hi = G.pk[2 * i + 1]; g.fillRect(xx, ym - hi * hh, 1, Math.max(1, (hi - lo) * hh)); }
+      g.font = '600 14px system-ui, sans-serif'; g.fillText('● GRAB · press LOOP again to stop', TX0 + 6, CH - 12);
+    } else if (this.anyArmed()) { g.font = '600 14px system-ui, sans-serif'; g.fillStyle = 'rgba(255,110,110,0.95)'; g.fillText('ARMED: a pad tap writes a clip at the playhead · LOOP on the mixer grabs from the last CUE channel', TX0 + 6, CH - 12); }
     this.tex.needsUpdate = true;
   }
 }

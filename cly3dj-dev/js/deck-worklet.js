@@ -682,6 +682,9 @@ class Looper extends AudioWorkletProcessor {
     // #1013 AIR DAW: the arrangement (clips on the VOX lanes, fired against the bed's playhead, sample-exact) and the
     // master IN / OUT that the bed loops between. Positions are samples from the bed's own start (this.a).
     this.arr = { on: false, clips: [], mi: 0, mo: 0 };
+    // #1015 GRAB: a second recorder for the AIR DAW's armed VOX lane, running alongside the bed. While armed it keeps the
+    // last 0.5 s of the cue channel in a ring (pre-roll: the hand presses LOOP after the record is let go).
+    this.gr = { arm: false, k: 0, on: false, pre: Math.round(0.5 * sampleRate), ring: null, rw: 0, rn: 0, buf: null, w: 0, pk: 0, pkN: 0, pkLo: 0, pkHi: 0, pkOut: [], pkT: 0 };
     this.port.onmessage = e => this._msg(e.data);
   }
   _padFire(i, q, win) {
@@ -745,6 +748,19 @@ class Looper extends AudioWorkletProcessor {
     } else if (m.type === 'arr') {   // #1013 { on, clips: [{ l, at, s, e }] (samples), mi, mo }
       this.arr = { on: !!m.on, clips: (m.clips || []).filter(c => c.l >= 0 && c.l < 3).map(c => ({ l: c.l | 0, at: c.at | 0, s: c.s | 0, e: c.e | 0 })), mi: m.mi | 0, mo: m.mo | 0 };
       if (this.state === 'play') { const la = this._la(), lb = this._lb(); if (this.r < la || this.r >= lb) this.r = la; }
+    } else if (m.type === 'grabArm') {   // #1015 { on, k: channel 0 = A, 1 = B }
+      const G = this.gr; G.arm = !!m.on; G.k = m.k ? 1 : 0;
+      if (G.arm && !G.ring) G.ring = [new Float32Array(G.pre), new Float32Array(G.pre)];
+      if (!G.arm) G.rn = 0;
+    } else if (m.type === 'grabStart') {
+      const G = this.gr; if (!G.ring) G.ring = [new Float32Array(G.pre), new Float32Array(G.pre)];
+      if (!G.buf) G.buf = [new Float32Array(this.max), new Float32Array(this.max)];
+      G.k = m.k ? 1 : 0; G.w = 0;
+      const n = Math.min(G.rn, G.pre);   // the pre-roll first, oldest sample first
+      for (let i = 0; i < n; i++) { const j = (G.rw - n + i + G.pre) % G.pre; G.buf[0][i] = G.ring[0][j]; G.buf[1][i] = G.ring[1][j]; }
+      G.w = n; G.preN = n; G.on = true; G.pkN = 0; G.pkLo = 0; G.pkHi = 0; G.pkOut = []; G.pkT = 0;
+      this.port.postMessage({ type: 'grab', on: true, pre: n / sampleRate });
+    } else if (m.type === 'grabStop') { this._grabEnd();
     } else if (m.type === 'padLoad') {   // #1007 { i, len, a, b, bufs: [[L, R] | null, ...] } (transferred)
       const i = m.i | 0; if (i < 0 || i > 2) return;
       this.pads[i] = m.len ? { len: m.len, a: Math.max(0, m.a | 0), b: Math.min(m.len, m.b || m.len), bufs: m.bufs } : null;
@@ -762,6 +778,24 @@ class Looper extends AudioWorkletProcessor {
       this.len = len; this.a = Math.max(0, Math.min(len - 64, m.a | 0)); this.b = Math.max(this.a + 64, Math.min(len, m.b || len));
       this.r = this.a; this.out = 0; this.state = 'stop'; this._say();
     }
+  }
+  _grabEnd() {   // #1015
+    const G = this.gr; if (!G.on) return; G.on = false;
+    const L = G.buf[0].slice(0, G.w), R = G.buf[1].slice(0, G.w);
+    this.port.postMessage({ type: 'grabData', k: G.k, len: G.w, pre: G.preN, sr: sampleRate, L, R }, [L.buffer, R.buffer]);
+  }
+  _grab(inputs, n) {   // #1015 the ring while armed, the take while grabbing; peaks (min / max per 256 samples) ~10 a second
+    const G = this.gr; if (!G.arm && !G.on) return;
+    const inp = inputs[G.k], iL = inp && inp[0], iR = inp && (inp[1] || inp[0]);
+    if (!G.on) { for (let s = 0; s < n; s++) { G.ring[0][G.rw] = iL ? iL[s] : 0; G.ring[1][G.rw] = iR ? iR[s] : 0; if (++G.rw >= G.pre) G.rw = 0; } G.rn = Math.min(G.pre, G.rn + n); return; }
+    const take = Math.min(n, this.max - G.w);
+    for (let s = 0; s < take; s++) {
+      const l = iL ? iL[s] : 0, r = iR ? iR[s] : 0; G.buf[0][G.w] = l; G.buf[1][G.w] = r; G.w++;
+      const v = (l + r) * 0.5; if (v < G.pkLo) G.pkLo = v; if (v > G.pkHi) G.pkHi = v;
+      if (++G.pkN >= 256) { G.pkOut.push(G.pkLo, G.pkHi); G.pkN = 0; G.pkLo = 0; G.pkHi = 0; }
+    }
+    if ((G.pkT += n) >= sampleRate / 10 || G.w >= this.max) { G.pkT = 0; if (G.pkOut.length) { this.port.postMessage({ type: 'grabPk', w: G.w, pk: G.pkOut }); G.pkOut = []; } }
+    if (G.w >= this.max) this._grabEnd();
   }
   _endRec(stopAfter) {
     if (this.w < sampleRate * 0.25) { this.state = 'empty'; this.len = 0; this.port.postMessage({ type: 'looper', state: 'empty', len: 0, short: true }); return; }
@@ -802,6 +836,7 @@ class Looper extends AudioWorkletProcessor {
       if (!stopped) this.r = r;
       if ((this.posT += n) >= sampleRate / 20) { this.posT = 0; this.port.postMessage({ type: 'lpos', r: this.r }); }
     }
+    this._grab(inputs, n);   // #1015
     this._pads(outputs, n);   // #1007 pads add on top of the bed (outputs start at 0 each block)
     return true;
   }
