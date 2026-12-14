@@ -4359,3 +4359,8 @@ Both BEAT 1 buttons are gone for good (owner: not coming back; deck B's slot is 
 - PC pane: clips fired at 0.5 / 1.5 s every 2 s loop; with OUT 1.0 only the 0.5 s clip, every 1 s; REC ARRANGE wrote two live taps at 0.50 / 1.21 s; move, trim, ✕, add, IN drag, hold-copy and UNDO through the knob path; panel and PERFORM page drawn. Test data removed. Not tried on the Quest (grab feel, readability at arm's length).
 - sw.js v450 (+ airdaw). No Node restart. Backups backups/pre1013/.
 - #1013b (owner, 14 Dec): the AIR DAW panel now looks like the DirroVJdude's desk: translucent dark-blue glass (rgba 6,26,42,0.55), cyan rim, rounded rows and clips, his button style (filled cyan with dark text when on, red for REC ARRANGE / CLEAR), cyan waveforms, yellow #ffd65a for the playing lane, the IN marker, the playhead and the IN..OUT band, red OUT. Plain MeshBasicMaterial with normal transparency (no scanline shader, no additive blend). sw.js v451.
+
+## #1014 No right-grip hold for SAY (owner, 14 Dec: it interfered with hand gestures)
+- xr.js: the #884 / #885 right-controller GRIP held 1 s in empty air (then let go = Quest keyboard / dictation for the DirroVJdude's SAY) is removed, with its 'LET GO TO TALK' arm state and the #887 trigger cancel. The grip now only grabs.
+- SAY now opens from the dude's panel: tap the SAY strip at the bottom ('SAY: tap here, then the keyboard mic (or a trigger press)'); if the poke doesn't count as a gesture for the keyboard, the next trigger press opens it (the existing pending-gesture fallback). The draft card's text still reopens it. Other keyboard / mic routes (tablet MIC / KEYS, crate search mic, chat REPLY) unchanged.
+- sw.js v452. No Node restart. Backups backups/pre1014/.
