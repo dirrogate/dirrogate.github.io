@@ -101,11 +101,12 @@ Runs live in one WebGL pass over both the camera feed and 3D overlays (previewed
 ---
 
 ### 5. Recording & Saving
-- Tap the **Red Record Button** to start recording at **24 fps** (matches DirroDJ Quest **GOPRO 2 `720p24`** clips for seamless Instagram Reels editing).
-- Tap again to stop — the `.mp4` (or `.webm` fallback) downloads automatically to your phone's **Downloads** folder as `cyberdirro_vlog_<format>_<date>_<time>.mp4`.
-- *(Note: On-screen buttons, sliders, and the album thumbnail tray are never burned into the recorded video — only the camera, 3D overlays, and Cinema FX are recorded!)*
-- The screen stays on while you record. While recording, the take is saved to the phone's own storage every 2 seconds, so a long take doesn't fill the phone's memory and a crash loses at most the last 2 seconds.
-- If you leave the app while recording (screen off, switching apps), the take stops and is kept. Back in the app, a **⬇ SAVE TAKE** button at the top downloads it. The same button appears for a take cut short by a crash. The last 3 takes are kept on the phone.
+- Tap the **Red Record Button** to start recording at a constant **24 fps** (matches DirroDJ Quest **GOPRO 2 `720p24`** clips).
+- The video is encoded on the phone's hardware H.264 encoder, every frame stamped exactly 1/24 s apart (if the phone is slow for a moment, the picture is held, so the length always matches real time), sound as AAC, into a normal MP4 with its length in the header: galleries and Instagram show the right length. Phones without that encoder fall back to the old recorder.
+- Tap again to stop: the `.mp4` downloads to your phone's **Downloads** folder as `cyberdirro_vlog_<format>_<date>_<time>.mp4`.
+- *(On-screen buttons, sliders and the album tray are never recorded: only the camera, 3D overlays and Cinema FX.)*
+- The screen stays on while you record. The take is written to the phone's own storage as it goes, so a long take doesn't fill the phone's memory.
+- If you leave the app while recording (screen off, switching apps), the take stops and is finished; back in the app, **⬇ SAVE TAKE** at the top downloads it. A take cut off by a crash can't be rebuilt (the MP4 header is written at the end). The last 3 takes are kept on the phone.
 - Your voice and the music go through a limiter before they are recorded, so loud moments don't distort.
 
 ### 6. Push to Talk (`⚙ SETUP`)

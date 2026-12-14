@@ -7,6 +7,7 @@ import { MeshoptDecoder } from '../vendor/three/libs/meshopt_decoder.module.js';
 import { RoomEnvironment } from '../vendor/three/RoomEnvironment.js';
 import { TabletopGear, HoloScroller } from './gear.js';
 import { VlogDecks } from './decks.js';
+import { CfrRecorder, cfrSupported, assembleTake } from './cfrrec.js';   // #1006 constant 24 fps MP4
 import { CinemaFX } from './cinemafx.js';
 
 const STORE_KEY = 'vire.vlog.v2';
@@ -1028,6 +1029,7 @@ outCanvas.addEventListener('pointercancel', endPtr);
 // ---- Direct-to-Phone-Storage MediaRecorder (exact 24 fps wall-clock frame pacer so duration ALWAYS matches real time!) ----
 let recording = false, recorder = null, recChunks = [], recStartT = 0;
 let recVideoTrack = null, recNextFrameT = 0;
+let cfr = null, cfrFailed = false;   // #1006 WebCodecs recorder (constant 24 fps, proper MP4 header); MediaRecorder only as a fallback
 
 function recElapsed() {
   const s = Math.floor((performance.now() - recStartT) / 1000);
@@ -1071,13 +1073,65 @@ function download(blob, fname) {
 async function saveTake(id) {
   try {
     const root = await recRoot(), dir = await root.getDirectoryHandle(id), meta = (await takeMeta(dir)) || { id, mime: '' };
-    const blob = await takeBlob(dir, meta.mime);
+    if (meta.kind === 'cfr' && !meta.final) {   // app was killed before the file was finished: the MP4 header was never written
+      toast('That take was cut off before it was finished and cannot be rebuilt. Removed.', 5000);
+      await root.removeEntry(id, { recursive: true }); checkTakes(); return;
+    }
+    const blob = meta.kind === 'cfr' ? await cfrFile(dir) : await takeBlob(dir, meta.mime);
     if (!blob.size) { toast('That take is empty', 2500); return; }
     download(blob, takeName(meta));
     meta.done = true; await takeMark(dir, meta);
     toast(`Saved ${takeName(meta)} (${(blob.size / 1e6).toFixed(1)} MB) to Downloads`, 4000);
   } catch (e) { toast('Save failed: ' + e.message, 4000); }
   checkTakes();
+}
+async function cfrFile(dir) {   // #1006 the finished MP4 (assembled once, the pieces removed after)
+  try { return await (await dir.getFileHandle('take.mp4')).getFile(); } catch {}
+  const f = await assembleTake(dir);
+  if (!f) return new Blob([]);
+  for await (const [n, h] of dir.entries()) if (h.kind === 'file' && /^w\d+_\d+$/.test(n)) { try { await dir.removeEntry(n); } catch {} }
+  return f;
+}
+async function startCfr() {
+  const d = new Date(), p = n => String(n).padStart(2, '0');
+  const id = `${S.format}_${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}_${p(d.getHours())}-${p(d.getMinutes())}-${p(d.getSeconds())}`;
+  recording = true; btnRec.classList.add('recording'); drawer.classList.remove('open');
+  recStartT = performance.now();
+  try {
+    const dir = await (await recRoot()).getDirectoryHandle(id, { create: true });
+    const meta = { id, mime: 'video/mp4', kind: 'cfr' };
+    await takeMark(dir, meta);
+    const c = new CfrRecorder();
+    const aStream = recAudioDest ? recAudioDest.stream : micStream;
+    const aTrack = aStream ? aStream.getAudioTracks()[0] : null;
+    const ok = await c.start({ canvas: outCanvas, audioTrack: aTrack, dir, sampleRate: audioCtx ? audioCtx.sampleRate : 48000, onError: m => toast(m, 4000) });
+    if (!ok) throw new Error('no H.264 encoder');
+    if (!recording) { await c.stop(); return; }   // stopped while starting
+    recTake = { id, dir, meta }; cfr = c; recStartT = c.t0;
+    lockScreen(true);
+    toast(`● Recording ${outCanvas.width}×${outCanvas.height} 24fps MP4${ok.audio ? '' : ' (no sound encoder)'}`, 1500);
+  } catch (e) {
+    recording = false; btnRec.classList.remove('recording');
+    cfrFailed = true; console.warn('cfr', e);
+    try { await (await recRoot()).removeEntry(id, { recursive: true }); } catch {}
+    toggleRec();   // fall back to MediaRecorder
+  }
+}
+async function finishCfr(c, hidden) {
+  const take = recTake;
+  try {
+    await c.stop();
+    if (!take) return;
+    take.meta.final = true; await takeMark(take.dir, take.meta);
+    recTake = null;
+    if (hidden) { toast('Recording stopped (app left). Tap SAVE TAKE to download it.', 5000); checkTakes(); return; }
+    const f = await cfrFile(take.dir), fname = takeName(take.meta);
+    if (!f.size) { toast('That take is empty', 2500); return; }
+    download(f, fname);
+    take.meta.done = true; await takeMark(take.dir, take.meta);
+    toast(`Saved ${fname} (${(f.size / 1e6).toFixed(1)} MB, ${c.frames} frames = ${(c.frames / 24).toFixed(1)} s) to Downloads`, 5000);
+  } catch (e) { toast('Save failed: ' + e.message + ' (tap SAVE TAKE)', 5000); }
+  recTake = null; checkTakes();
 }
 async function checkTakes() {   // SAVE TAKE button for unsaved takes; prune old ones
   let btn = document.getElementById('btnSaveTake');
@@ -1108,14 +1162,16 @@ function toggleRec(hidden) {
   if (recording) {
     recording = false;
     btnRec.classList.remove('recording');
+    if (cfr) { const c = cfr; cfr = null; lockScreen(false); finishCfr(c, hidden === true); return; }
     if (recorder) recorder.vHidden = hidden === true;
     if (recorder && recorder.state !== 'inactive') recorder.stop();
     if (recVideoTrack) { try { recVideoTrack.stop(); } catch {} recVideoTrack = null; }
     lockScreen(false);
     return;
   }
+  if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+  if (cfrSupported() && !cfrFailed) { startCfr(); return; }
   try {
-    if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
     const mime = pickMime(); recMime = mime;
     // Use captureStream(0) + manual requestFrame() on a 24.0 fps wall-clock pacer so MediaRecorder
     // never shortens video duration when the phone's GPU dips below 24 fps!
@@ -1277,6 +1333,7 @@ function loop(now) {
     cinemaFx.apply(outCanvas, outCtx, S.cinePreset, S.cineStr / 100, now * 0.001);
   }
 
+  if (cfr) cfr.tick(now);   // #1006 constant 24 fps encode of the finished frame
   // 4. Push exact 24.0 fps wall-clock frames to MediaRecorder (duplicates current frame if GPU dipped so duration stays 1:1!)
   if (recording && recVideoTrack && typeof recVideoTrack.requestFrame === 'function') {
     let pushed = 0;
