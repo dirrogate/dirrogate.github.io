@@ -4385,3 +4385,14 @@ Both BEAT 1 buttons are gone for good (owner: not coming back; deck B's slot is 
 - SAVE BANK already stored the 4 slot loops (with their IN / OUT) and the arrangement (clips, master IN / OUT, grid, lane volumes, #1016). Now it also stores whether the arrangement plays (loopArr.on), and LOAD BANK puts it back. Older banks without it keep the current setting.
 - AIR DAW grab flight: point size 0.0095 -> 0.01045 m, colours x1.1 (for the cameras).
 - Released #1012 to #1017 to cly3dj (owner OK). sw.js v455. No Node restart. Backup backups/pre1017/.
+
+## #1018 AIR DAW: tray handles, clips / BED stretched in glass tubes (varispeed), master BPM dial, no dimming, wave flight (owner, 15 Dec)
+- Panel moves only by its two side tray handles (glowing bars outside the panel): one grip = carry / turn, a second grip on the other handle = size. `hit()` = handles only.
+- New prop hooks in xr.js: `gripAt(P, isHand)` / `gripMove(id, P)` / `gripEnd(id)` (kind 'propGrip'), tried before the props' plain grab.
+- Controller GRIP on a VOX clip (or the BED lane) pulls it out into a holographic glass tube (Fresnel glass, the clip's waveform inside, yellow end rings, a label). GRIP a tube end and pull = stretch / squeeze it like a record's pitch (varispeed: pitch and length together, 0.5x to 2x, a small detent at 1x); GRIP its middle = move it; let go of the middle at the panel = back in (a session thing). Hands: a pinch drag on a clip pulled 7 cm off the face becomes a tube. Label (and the clip's top-left on the track): original BPM, +/- %, final BPM. The clip's rate `C.r` is saved with the arrangement / bank; the lane's live taps use the same rate (`loopArr.lr`).
+- GRIP a clip's start / end edge on the track = stretch it there (the other end stays put).
+- BED tube / master BPM dial (left column above BED): the user's master BPM printed in the middle; drag up / down = coarse (5 px = 1 BPM), - / + = 0.1, a tap = type it (Quest keyboard, sysKb target 'airbpm'). The BED is varispeeded to it (`loopArr.bpm`, rate = master / bed BPM, 0.5x to 2x); VOX clips keep their place in bars. Needs the bed's BPM (shows 'BPM' only otherwise).
+- Worklet: fractional bed read with interpolation at `br`, clips at their own rate `r`, quantize uses `br` / lane rate.
+- Panel never dims (X turns it off). Grab flight: ~900 round dots 0.0099 m (5 % thinner) in a waveform line whose height follows the take's level as it travels from the stylus to the lane.
+- SEQ ON (answered): the clips on the VOX lanes fire as the bed loops; the bed itself starts / stops from slot 1. SEQ OFF = bed alone, pads live.
+- PC pane: handles hit, panel face does not; edge stretch r 0.667; tube pulled, stretched 1.5x = -33.3 %; BED tube -> master 138.6, - / + and drag on the dial; dock back; wave flight seen. Slots backed up and restored byte for byte. Not tried on the Quest. sw.js v456. No Node restart. Backup backups/pre1018/.

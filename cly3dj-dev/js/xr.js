@@ -299,6 +299,8 @@ export function setupXR(ctx) {
       if (holder && (btn === 'grip' || st.isHand) && pr.hit(P)) {
         st.direct = { kind: 'propStretch', prop: pr, other: holder, d0: Math.max(0.02, pinchOf(holder).distanceTo(P)), s0: pr.obj.scale.x }; buzz(st, 0.5, 40); buzz(holder, 0.5, 40); return true;
       }
+      // #1018 props with grip spots of their own (the AIR DAW's clips, the BED and the floating tubes): grip (hands: pinch, tubes only) = drag that spot
+      if (pr.gripAt && (btn === 'grip' || st.isHand)) { const id = pr.gripAt(P, st.isHand); if (id) { st.direct = { kind: 'propGrip', prop: pr, id }; buzz(st, 0.4, 25); return true; } }
       // #795 GOPRO 2 red record button on top: finger pinch or controller trigger toggles 720p30 recording
       if (pr.recBtnHit && (st.isHand || btn !== 'grip') && pr.recBtnHit(P)) { pr.onRecTap(); buzz(st, 0.5, 40); return true; }
       // CyberCinematics near-lens side tap buttons (MIST / DoF)
@@ -747,6 +749,8 @@ export function setupXR(ctx) {
       else g.prop.scaleTo(g.s0 * pinchOf(g.other).distanceTo(P) / g.d0);
     } else if (g.kind === 'propKnob') {   // #379
       g.prop.knobMove(P);
+    } else if (g.kind === 'propGrip') {   // #1018
+      g.prop.gripMove(g.id, P);
     } else if (g.kind === 'propScale') {   // #341 corner drag: size follows the distance from the centre
       g.prop.scaleTo(g.s0 * g.c0.distanceTo(P) / g.d0);
     } else if (g.kind === 'gopro') {   // #337
@@ -785,6 +789,7 @@ export function setupXR(ctx) {
     else if (g.kind === 'gopro') { for (const o of inputs) if (o !== st && o.direct && o.direct.kind === 'propStretch' && o.direct.prop === g.prop) o.direct = null; g.prop.release(); }   // #337 (#340 any prop)
     else if (g.kind === 'propStretch' || g.kind === 'propScale') g.prop.save();   // #341
     else if (g.kind === 'propKnob') { if (g.prop.knobEnd) g.prop.knobEnd(); }   // #379
+    else if (g.kind === 'propGrip') g.prop.gripEnd(g.id);   // #1018
     else if (g.kind === 'knob') { if (ctx.knobEnd) ctx.knobEnd(g.id); }   // #608 detented TB-03 knobs settle on their notch
     else if (g.kind === 'reel') { if (ctx.reelEnd) ctx.reelEnd(); }   // #621
     else if (g.kind === 'cassette') { if (ctx.cassRelease) ctx.cassRelease(st.anchor); buzz(st, 0.15, 8); }   // #621 into the well = load, else back to the tray
