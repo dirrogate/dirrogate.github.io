@@ -4397,3 +4397,4 @@ Both BEAT 1 buttons are gone for good (owner: not coming back; deck B's slot is 
 - SEQ ON (answered): the clips on the VOX lanes fire as the bed loops; the bed itself starts / stops from slot 1. SEQ OFF = bed alone, pads live.
 - PC pane: handles hit, panel face does not; edge stretch r 0.667; tube pulled, stretched 1.5x = -33.3 %; BED tube -> master 138.6, - / + and drag on the dial; dock back; wave flight seen. Slots backed up and restored byte for byte. Not tried on the Quest. sw.js v456. No Node restart. Backup backups/pre1018/.
 - #1018b (owner, same day): no yellow tube end rings; the tubes are closed capsules, rounded ends in the same blue holographic glass. Ends still grab within 5 cm. Checked in the PC pane (render of the end).
+- #1018 / #1018b released to cly3dj (commit 281319f): airdaw.js, main.js, deck-worklet.js, xr.js, sw.js v457.
