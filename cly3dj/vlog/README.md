@@ -20,16 +20,18 @@ It shares DirroDJ's 3D assets (`../models/`) and utilities (`../js/deck-glb.js`,
 
 ### App Code (`web/vlog/`)
 - `index.html` — Mobile-first viewfinder UI, Start/Setup gate, collapsible album tray, and in-app `⚙ SETUP` drawer.
-- `vlog.js` — Main 24 fps render loop, MediaPipe `FaceLandmarker` 6DOF head + 51-ARKit blendshape driver, 2-pass clean avatar dissolve, touch raycasting, and direct-to-Downloads `MediaRecorder`.
+- `vlog.js` — Main 24 fps render loop, MediaPipe `FaceLandmarker` 6DOF head + 51-ARKit blendshape driver, 2-pass clean avatar dissolve, real lips / lower face cut-out, touch raycasting, and recording to Downloads.
 - `gear.js` — Single real MK2 1210 turntable (`turntable.glb` + slipmat + soft blob shadow, no flightcase), pitch-as-volume fader, standing 3D album cover with front/back flip & 2-second vinyl flip-out drop, plus the additive Dirrogram-style `HoloScroller`.
 - `decks.js` — Local `*_vlogvinyl.mp3` loader (up to 4 tracks), ID3 title/artist/BPM/cover/back-cover reader, OPFS phone persistence, WebAudio mixer into the recorded MP4, and authentic vinyl brake / power-off pitch wind-down physics.
 - `pitch-worklet.js` — Off-main-thread dual-tap Hann-windowed granular `AudioWorkletProcessor` for real-time voice pitch shifting (`-12` to `+12` semitones, clean zero-latency bypass at `0.0 st`).
-- `cinemafx.js` — Single-pass WebGL live Cinema FX shader: Radial DoF (Circle of Isolation bokeh), Black Pro-Mist highlight bloom, 35mm warm Halation, corner Chromatic Aberration (CA), MIAMI color grade, film grain, and vignette.
+- `cinemafx.js` — Single-pass WebGL live Cinema FX shader: Radial DoF (Circle of Isolation bokeh), Black Pro-Mist highlight bloom, 35mm warm Halation, corner Chromatic Aberration (CA), MIAMI color grade, NOIR (black and white + window-blind shadows), film grain, and vignette.
+- `cfrrec.js` — The recorder: hardware H.264 at a constant 24 fps + AAC sound, written as a normal MP4 (right length in galleries and Instagram).
+- `sw.js` — The vlog's own offline cache (faster repeat visits).
 
 ### Dedicated 3D Assets (`web/models/` & `blender/avatar_photo/`)
-- `web/models/avatar/cyberdirro_plate_51.glb` (`4.18 MB`) — `CYBERDIRRO PLATE` upgraded with all 51 ARKit facial blendshapes (stripped body armature).
-- `web/models/avatar/cly3dj_beanie_plate_51.glb` (`4.06 MB`) — Full 51-ARKit MetaPerson head + `CYBERDIRRO` eyes, teeth, breastplate, and fitted/decimated knit beanie (hidden scalp culled).
-- `web/models/props/vr_glasses_vlog.glb` (`78.1 KB`) — Noseless VR glasses with live phosphor-green `Visor_HUD`.
+- `web/models/avatar/cyberdirro_plate_51.glb` (`1.60 MB`, compressed) — `CYBERDIRRO PLATE` upgraded with all 51 ARKit facial blendshapes (stripped body armature).
+- `web/models/avatar/cly3dj_beanie_plate_51.glb` (`1.54 MB`, compressed) — Full 51-ARKit MetaPerson head + `CYBERDIRRO` eyes, teeth, breastplate, and fitted/decimated knit beanie (hidden scalp culled).
+- `web/models/props/vr_glasses_vlog.glb` (`80 KB`, kept uncompressed so the HUD keeps its texture coordinates) — Noseless VR glasses with live phosphor-green `Visor_HUD`.
 - `blender/avatar_photo/cly3dj_beanie_plate_51.blend` — Editable Blender master scene for `CLY3DJ BEANIE 51`.
 
 ---
@@ -96,6 +98,7 @@ Runs live in one WebGL pass over both the camera feed and 3D overlays (previewed
 - **`MIST 1/2`** — Black Pro-Mist highlight bloom + Radial DoF (Circle of Isolation edge bokeh) + corner CA + 35mm grain + vignette.
 - **`MIAMI`** — DirroDJ's signature MIAMI grade (teal shadows + pink-magenta highlights) + Black Pro-Mist + Radial DoF.
 - **`HALATION`** — Stronger warm 35mm red-orange club halation + Black Pro-Mist + Radial DoF + CA.
+- **`NOIR`** — Black and white with hard contrast and window-blind shadows (see Film Noir below).
 - **`Cinema FX Strength`** (`0–100%`) — Dial the overall intensity live.
 
 ---
@@ -109,7 +112,7 @@ Runs live in one WebGL pass over both the camera feed and 3D overlays (previewed
 - If you leave the app while recording (screen off, switching apps), the take stops and is finished; back in the app, **⬇ SAVE TAKE** at the top downloads it. A take cut off by a crash can't be rebuilt (the MP4 header is written at the end). The last 3 takes are kept on the phone.
 - Your voice and the music go through a limiter before they are recorded, so loud moments don't distort.
 
-### Film Noir and Real Face (`⚙ SETUP`)
+### 5b. Film Noir and Real Face (`⚙ SETUP`)
 - **Live Cinema FX > NOIR**: black and white with hard contrast, grain and shadows of window blinds across you and the wall. Sliders: Window Blinds (how dark the shadows are), Slat Angle, Slat Size, Shadow Softness. The slats bend over your face while face tracking is locked, and drift slowly. GREEN HUD: COLOUR keeps the visor's green text in colour in a black-and-white picture.
 - **Real Face**: AVATAR (as before), REAL LIPS (your real mouth shows through the avatar's mouth, with a soft edge) or REAL LOWER FACE (your real face from the nose down; the visor, beanie and breastplate stay CG). Needs 6DOF FACE TRACK. NOIR hides the colour difference at the edge.
 
@@ -129,5 +132,6 @@ In a busy club the mic hears the crowd and your own records, and the avatar's mo
 - **Audio feedback while using Voice Pitch:** Keep **`MONITOR: OFF`** unless you are wearing wired/Bluetooth headphones.
 - **Face tracking doesn't load:** it now loads from the app itself (no internet needed after the first visit); if it still fails, a message says so and the mouth follows the mic only.
 - **Mouth moving with crowd noise:** turn on Push to Talk (section 6).
+- **Instagram reaction (Remix) videos:** Instagram can't use the vlog as its camera (Android doesn't allow that). Record your reaction in the vlog, then in Instagram open the reel > Remix > Layout (picture-in-picture) and pick your vlog clip from the gallery instead of recording; trim it to line up.
 - **Reset everything:** Open `⚙ SETUP` and tap **`Reset Avatar, Gear & Scroller Positions`** (also snaps lifted VR glasses back onto the eyes).
 - **Performance on older phones:** Set Cinema FX to `OFF` or lower strength if you want maximum facial tracking speed in dim light; newer Snapdragon/Dimensity/Apple chips run full Cinema FX + 51-morph tracking effortlessly at locked 24 fps.
