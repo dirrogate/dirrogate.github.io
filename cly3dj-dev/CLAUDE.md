@@ -4303,3 +4303,14 @@ Both BEAT 1 buttons are gone for good (owner: not coming back; deck B's slot is 
 - PROJECT.md: header to #1014, vlog line in Status (14 Dec).
 - User manual (.docx + .pdf): LOOP button / LOOP MASTER rewritten for PERFORM (BED + VOX pads, QUANTIZE, SIDEB-BED / SIDEB-VOX, EDIT), Figure 24 caption notes it shows EDIT; sine scroller -> holo scroller (desk approve, HoloSMS TO HOLO / TO SCROLLER); new part 'CYBERDIRRO vlog on a phone' at the end of section 9 (what it is, SETUP incl. NOIR / Real Face, Instagram Remix from the gallery). PDF remade with LibreOffice. Old copies backups/pre1015/. Figure 24 still shows the old editor (no new screenshot).
 - Project doc claude/cly3dj-project.md not refreshed (PROJECT.md too long to send in one go).
+
+## #1016 Vlog: adjustable NOIR vignette (owner, 14 Dec)
+- SETUP > NOIR box: Vignette slider 0-100 % (S.vig, default 45). cinemafx.js uVig (only with NOIR): col *= 1 - vig x smoothstep(0.06, 0.95, 2 r2) x (0.55 + 0.45 x 2 r2), on top of the light lens vignette all presets have. PC pane: centre unchanged at any setting; corners 141 -> 78 (45 %) -> 2 (100 %). README updated. cly3dj-dev only; backup backups/pre1016/.
+- (14 Dec) #1016 released to cly3dj.
+
+## #1017 Vlog: no more lost voice, no ducking under room music (owner, 14 Dec)
+- Owner (M33, wired 3.5 mm headset): the voice had gaps in recordings, and seemed ducked when music played in the room.
+- Gaps: the recorder (#1013) read the sound through MediaStreamTrackProcessor on the main thread; while face tracking, drawing and video encoding kept it busy, Chrome dropped audio frames and the timestamps jumped over them. New web/vlog/rectap-worklet.js taps the recording mix after the limiter on the audio thread and posts 2048-sample stereo blocks (queued, never dropped); cfrrec.js builds AudioData from them with timestamps from a running sample count, so the sound is continuous from the first video frame. stop() waits up to 1.2 s for the queued blocks to reach the last video frame. MediaStreamTrackProcessor stays only as a fallback.
+- Ducking: the mic was opened with echoCancellation / noiseSuppression / autoGainControl all on; with room music the phone's noise suppression and auto gain pull the voice down. SETUP > Mic Sound: CLEAN (HEADSET MIC) (default, all three off) / PHONE FILTERS (all on, for the phone's own mic and speaker). Switching reopens the mic (not during a take). Saved (S.micClean).
+- PC pane test: 5 s recording with a tone through the mix and 350 ms main-thread stalls every 10 frames: no gaps in the decoded sound, audio 5.08 s against video 5.04 s (before: 4.57 s, the queued tail cut off). Not tried on the M33.
+- No Node restart. Backup backups/pre1017/.

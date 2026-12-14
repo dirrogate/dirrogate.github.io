@@ -112,6 +112,7 @@ const S = Object.assign({
   realFace: 'off',      // #1007 'off' | 'lips' | 'lower': the real mouth / lower face shows through the avatar
   ptt: 'off',           // #963 'off' | 'lips' | 'voice'
   duck: true,           // #963 music ducks under the voice in the recording while TALK is held
+  micClean: true,       // #1017 mic without the phone's echo / noise / gain filters (wired headset)
 }, (() => { try { return JSON.parse(localStorage.getItem(STORE_KEY) || '{}'); } catch { return {}; } })());
 
 function saveState() { try { localStorage.setItem(STORE_KEY, JSON.stringify(S)); } catch {} }
@@ -471,6 +472,7 @@ const camVideo = Object.assign(document.createElement('video'), { muted: true, p
 let facing = 'user';
 let videoStream = null, micStream = null;
 let audioCtx = null, analyser = null, micBuf = null, micRms = 0;
+let micSrc = null, recTapNode = null;   // #1017
 let pitchNode = null, recAudioDest = null, recMix = null, monGain = null, voiceGate = null, musicDuck = null;
 let flipping = false;
 
@@ -489,12 +491,9 @@ function syncVoiceAudio() {
 
 async function startMic() {
   if (micStream && micStream.getAudioTracks().some(t => t.readyState === 'live')) return;
-  micStream = await navigator.mediaDevices.getUserMedia({
-    audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-    video: false
-  });
+  micStream = await navigator.mediaDevices.getUserMedia({ audio: micConstraints(), video: false });
   audioCtx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'interactive' });
-  const src = audioCtx.createMediaStreamSource(micStream);
+  const src = micSrc = audioCtx.createMediaStreamSource(micStream);
   analyser = audioCtx.createAnalyser();
   analyser.fftSize = 256;
   micBuf = new Uint8Array(analyser.fftSize);
@@ -506,6 +505,7 @@ async function startMic() {
   const recLim = audioCtx.createDynamicsCompressor();
   recLim.threshold.value = -6; recLim.knee.value = 4; recLim.ratio.value = 14; recLim.attack.value = 0.003; recLim.release.value = 0.15;
   recMix.connect(recLim).connect(recAudioDest);
+  recTapNode = recLim;
   // #963 push to talk: the voice reaches the recording through voiceGate, the music through musicDuck
   voiceGate = audioCtx.createGain(); voiceGate.gain.value = 1; voiceGate.connect(recMix);
   musicDuck = audioCtx.createGain(); musicDuck.gain.value = 1; musicDuck.connect(recMix);
@@ -528,6 +528,25 @@ async function startMic() {
   // Attach local MP3 vinyl decks to the exact same AudioContext + recAudioDest!
   vlogDecks.attachAudio(audioCtx, musicDuck);
   syncVoiceAudio();
+}
+
+// #1017 Mic processing. CLEAN (default) = the phone's echo cancelling, noise suppression and auto gain are off: with a
+// wired headset they only hurt (noise suppression takes room music for noise and pulls the voice down with it, auto gain
+// pumps). PHONE FILTERS = all three on, for the phone's own speaker + mic.
+function micConstraints() {
+  const f = S.micClean === false;
+  return { echoCancellation: f, noiseSuppression: f, autoGainControl: f, channelCount: 1 };
+}
+async function reopenMic() {
+  if (!audioCtx || !micSrc) return;
+  const old = micStream, oldSrc = micSrc;
+  const ns = await navigator.mediaDevices.getUserMedia({ audio: micConstraints(), video: false });
+  const src = audioCtx.createMediaStreamSource(ns);
+  src.connect(analyser);
+  if (pitchNode) src.connect(pitchNode); else { src.connect(voiceGate); src.connect(monGain); }
+  try { oldSrc.disconnect(); } catch {}
+  micSrc = src; micStream = ns;
+  try { old.getTracks().forEach(t => t.stop()); } catch {}
 }
 
 function readMicRms() {
@@ -603,6 +622,18 @@ function syncTalkUI() {
   if (d0) d0.onclick = () => { S.duck = false; saveState(); syncTalkUI(); };
   if (d1) d1.onclick = () => { S.duck = true; saveState(); syncTalkUI(); };
   syncTalkUI();
+  // #1017 Mic Sound
+  const syncMicUI = () => { const c = document.getElementById('micClean'), f = document.getElementById('micFilt'); if (c) c.classList.toggle('active', S.micClean !== false); if (f) f.classList.toggle('active', S.micClean === false); };
+  for (const [id, v] of [['micClean', true], ['micFilt', false]]) {
+    const e = document.getElementById(id);
+    if (e) e.onclick = async () => {
+      if ((S.micClean !== false) === v) return;
+      S.micClean = v; saveState(); syncMicUI();
+      if (recording) { toast('Mic change applies after this take', 2400); return; }
+      try { await reopenMic(); toast(v ? 'Mic: clean (no phone filters)' : 'Mic: phone filters on', 1800); } catch (err) { toast('Mic reopen failed: ' + err.message, 3000); }
+    };
+  }
+  syncMicUI();
 }
 
 function syncCameraModeUI() {
@@ -1164,7 +1195,7 @@ async function startCfr() {
     const c = new CfrRecorder();
     const aStream = recAudioDest ? recAudioDest.stream : micStream;
     const aTrack = aStream ? aStream.getAudioTracks()[0] : null;
-    const ok = await c.start({ canvas: outCanvas, audioTrack: aTrack, dir, sampleRate: audioCtx ? audioCtx.sampleRate : 48000, onError: m => toast(m, 4000) });
+    const ok = await c.start({ canvas: outCanvas, audioTrack: aTrack, audioNode: recTapNode, audioCtx, dir, sampleRate: audioCtx ? audioCtx.sampleRate : 48000, onError: m => toast(m, 4000) });
     if (!ok) throw new Error('no H.264 encoder');
     if (!recording) { await c.stop(); return; }   // stopped while starting
     recTake = { id, dir, meta }; cfr = c; recStartT = c.t0;

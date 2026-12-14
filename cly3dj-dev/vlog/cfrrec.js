@@ -24,8 +24,8 @@ async function pickVideo(W, H, bitrate) {
   }
   return null;
 }
-async function pickAudio(rate, ch) {
-  if (typeof AudioEncoder === 'undefined' || typeof MediaStreamTrackProcessor === 'undefined') return null;
+async function pickAudio(rate, ch, needProc = true) {
+  if (typeof AudioEncoder === 'undefined' || (needProc && typeof MediaStreamTrackProcessor === 'undefined')) return null;
   for (const [mp4Codec, codec, bitrate] of [['aac', 'mp4a.40.2', 160000], ['opus', 'opus', 160000]]) {
     const cfg = { codec, sampleRate: rate, numberOfChannels: ch, bitrate };
     try { const s = await AudioEncoder.isConfigSupported(cfg); if (s && s.supported) return { mp4Codec, cfg }; } catch {}
@@ -35,13 +35,19 @@ async function pickAudio(rate, ch) {
 
 export class CfrRecorder {
   // dir: the take's OPFS directory handle; audioTrack: the recording mix (voice + music) or null
-  async start({ canvas, audioTrack, dir, bitrate = 6_000_000, sampleRate = 48000, onError = () => {} }) {
+  // audioNode + audioCtx (#1017): the sound is tapped straight from the Web Audio graph by an AudioWorklet (no drops);
+  // audioTrack is only the fallback.
+  async start({ canvas, audioTrack, audioNode = null, audioCtx = null, dir, bitrate = 6_000_000, sampleRate = 48000, onError = () => {} }) {
     const W = canvas.width & ~1, H = canvas.height & ~1;
     const vCfg = await pickVideo(W, H, bitrate);
     if (!vCfg) return false;
-    const aSet = audioTrack && audioTrack.getSettings ? audioTrack.getSettings() : {};
-    const rate = aSet.sampleRate || sampleRate, ch = Math.min(2, aSet.channelCount || 2);
-    const aPick = audioTrack ? await pickAudio(rate, ch) : null;
+    let tapOk = false;
+    if (audioNode && audioCtx && typeof AudioData !== 'undefined') {
+      try { await audioCtx.audioWorklet.addModule(new URL('./rectap-worklet.js', import.meta.url)); tapOk = true; } catch (e) { console.warn('rec tap', e); }
+    }
+    const aSet = !tapOk && audioTrack && audioTrack.getSettings ? audioTrack.getSettings() : {};
+    const rate = tapOk ? audioCtx.sampleRate : (aSet.sampleRate || sampleRate), ch = tapOk ? 2 : Math.min(2, aSet.channelCount || 2);
+    const aPick = (tapOk || audioTrack) ? await pickAudio(rate, ch, !tapOk) : null;
 
     this.canvas = canvas; this.dir = dir; this.W = W; this.H = H; this.onError = onError;
     this.seq = 0; this.bytes = 0; this.write = Promise.resolve(); this.failed = false;
@@ -75,9 +81,27 @@ export class CfrRecorder {
     this.ae = null; this.aStop = false;
     if (aPick) {
       try {
-        const ae = new AudioEncoder({ output: (c, m) => { try { this.muxer.addAudioChunk(c, m); } catch {} }, error: e => console.warn('vlog audio enc', e) });
+        const ae = new AudioEncoder({ output: (c, m) => { try { this.muxer.addAudioChunk(c, m); } catch {} }, error: e => { console.warn('vlog audio enc', e); onError('Sound encoder: ' + e.message); } });
         ae.configure(aPick.cfg);
         this.ae = ae;
+        if (tapOk) {
+          // every sample, stamped by its count: continuous sound, starting with the first video frame
+          const tap = this.tap = new AudioWorkletNode(audioCtx, 'vlog-rectap', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1], channelCount: 2, channelCountMode: 'explicit' });
+          this.tapSink = audioCtx.createGain(); this.tapSink.gain.value = 0;
+          audioNode.connect(tap); tap.connect(this.tapSink).connect(audioCtx.destination);
+          this.tapNode = audioNode;
+          let samples = 0;
+          tap.port.onmessage = e => {
+            if (this.aStop || !this.ae || this.ae.state !== 'configured') return;
+            const { L, R } = e.data, n = L.length;
+            const buf = new Float32Array(n * 2); buf.set(L, 0); buf.set(R, n);
+            try {
+              const ad = new AudioData({ format: 'f32-planar', sampleRate: rate, numberOfFrames: n, numberOfChannels: 2, timestamp: Math.round(samples / rate * 1e6), data: buf });
+              this.ae.encode(ad); ad.close();
+            } catch (err) { console.warn('rec tap encode', err); }
+            samples += n; this.aSamples = samples; this.aRate = rate;
+          };
+        } else {
         const reader = this.reader = new MediaStreamTrackProcessor({ track: audioTrack }).readable.getReader();
         let first = null, offUs = 0;
         (async () => {
@@ -99,6 +123,7 @@ export class CfrRecorder {
             a.close();
           }
         })();
+        }
       } catch (e) { console.warn('vlog audio setup', e); this.ae = null; }
     }
     this.tick(performance.now());
@@ -127,8 +152,15 @@ export class CfrRecorder {
 
   async stop() {
     if (!this.on) return;
-    this.on = false; this.aStop = true;
+    this.on = false;
+    // #1017 let the tapped sound catch up with the last video frame (queued blocks), up to 1.2 s, so the take ends together
+    if (this.tap) {
+      const vSecs = this.frames / CFR_FPS, t = performance.now();
+      while ((this.aSamples || 0) / (this.aRate || 48000) < vSecs && performance.now() - t < 1200) await new Promise(r => setTimeout(r, 30));
+    }
+    this.aStop = true;
     try { if (this.reader) this.reader.cancel().catch(() => {}); } catch {}
+    try { if (this.tap) { this.tap.port.postMessage('stop'); this.tapNode.disconnect(this.tap); this.tap.disconnect(); this.tapSink.disconnect(); } } catch {}
     try { await this.ve.flush(); } catch {}
     try { if (this.ae && this.ae.state === 'configured') await this.ae.flush(); } catch {}
     try { this.ve.close(); } catch {}
