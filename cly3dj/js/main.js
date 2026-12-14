@@ -1535,31 +1535,35 @@ const holoScr = CAMERA_ROLE ? null : new HoloScroller(rig, () => ({ p: mixer.pos
 // #1013 AIR DAW: the arrangement (seconds from the BED's IN point), kept on this headset and with each loop bank
 const loopArr = (() => { const d = { on: true, clips: [], mi: 0, mo: 0, grid: 'BEAT' }; try { const o = Object.assign(d, JSON.parse(localStorage.getItem('vire.loopArr') || '{}')); delete o.rec; return o; } catch { return d; } })();   // #1015 REC ARRANGE gone (per-lane R arm)
 let arrSig = '', arrLposT = 0;
+function arrBR() { const B = loopSlots[0], m = +loopArr.bpm || 0; return B && B.bpm > 0 && m > 0 ? Math.max(0.5, Math.min(2, m / B.bpm)) : 1; }   // #1018 the bed's rate: master BPM / the bed's own BPM
+function arrLR() { const L = Array.isArray(loopArr.lr) && loopArr.lr.length === 3 ? loopArr.lr : [1, 1, 1]; return L.map(v => Math.max(0.5, Math.min(2, +v || 1))); }
 function arrBed() { const B = loopSlots[0]; return B && looper.data === B ? B : null; }   // the arrangement only runs on slot 1's loop
 function arrSync(force) {   // send the arrangement to the worklet when it (or the loop under it) changes
   if (!engine.looper) return; const B = arrBed(), sr = engine.ctx.sampleRate;
-  const sig = (B ? 1 : 0) + '|' + (B ? B.a + ':' + B.b : '') + '|' + JSON.stringify(loopArr.clips) + loopArr.on + loopArr.mi + ':' + loopArr.mo + ':' + (loopArr.vol || []).join() + padSent.map(p => p ? p.a + ':' + p.b : '-').join();
+  const sig = (B ? 1 : 0) + '|' + (B ? B.a + ':' + B.b : '') + '|' + JSON.stringify(loopArr.clips) + loopArr.on + loopArr.mi + ':' + loopArr.mo + ':' + (loopArr.vol || []).join() + ':' + arrBR() + ':' + arrLR().join() + padSent.map(p => p ? p.a + ':' + p.b : '-').join();
   if (!force && sig === arrSig) return; arrSig = sig;
   const vol = Array.isArray(loopArr.vol) && loopArr.vol.length === 4 ? loopArr.vol : [1, 1, 1, 1];   // #1016 lane volumes
-  if (!B) { engine.looperArr({ on: false, clips: [], mi: 0, mo: 0, vol }); return; }
+  if (!B) { engine.looperArr({ on: false, clips: [], mi: 0, mo: 0, vol, br: 1, lr: [1, 1, 1] }); return; }
   syncPads();
-  const clips = loopArr.clips.filter(c => loopSlots[c.l + 1]).map(c => { const P = loopSlots[c.l + 1]; return { l: c.l, at: Math.round(c.at * sr), s: Math.round(c.s * P.sr), e: Math.round(c.e * P.sr) }; });
-  engine.looperArr({ on: loopArr.on, clips, mi: Math.round((loopArr.mi || 0) * sr), mo: Math.round((loopArr.mo || 0) * sr), vol });
+  const clips = loopArr.clips.filter(c => loopSlots[c.l + 1]).map(c => { const P = loopSlots[c.l + 1]; return { l: c.l, at: Math.round(c.at * sr), s: Math.round(c.s * P.sr), e: Math.round(c.e * P.sr), r: c.r || 1 }; });
+  engine.looperArr({ on: loopArr.on, clips, mi: Math.round((loopArr.mi || 0) * sr), mo: Math.round((loopArr.mo || 0) * sr), vol, br: arrBR(), lr: arrLR() });
 }
-function arrSave() { try { localStorage.setItem('vire.loopArr', JSON.stringify({ on: loopArr.on, clips: loopArr.clips, mi: loopArr.mi, mo: loopArr.mo, grid: loopArr.grid, vol: loopArr.vol })); } catch {} }
+function arrSave() { try { localStorage.setItem('vire.loopArr', JSON.stringify({ on: loopArr.on, clips: loopArr.clips, mi: loopArr.mi, mo: loopArr.mo, grid: loopArr.grid, vol: loopArr.vol, bpm: loopArr.bpm || 0, lr: loopArr.lr })); } catch {} }
 const airDaw = CAMERA_ROLE ? null : new AirDaw(rig, () => ({ p: mixer.position, yaw: mixer.rotation.y, y: mixer.position.y + 0.55 }), {
   arr: loopArr, userLayer: USER_LAYER,
   bed: () => { const B = loopSlots[0]; if (!B) return null; return { L: B, len: (B.b - B.a) / B.sr, beat: B.bpm ? 60 / B.bpm : 0 }; },
   pad: i => loopSlots[i + 1] || null,
   padOn: i => loopUI.padOn[i],
   playT: () => { const B = arrBed(); if (!B || looper.state !== 'play') return null; const len = (B.b - B.a) / B.sr, mi = loopArr.mi || 0, mo = loopArr.mo > 0 ? loopArr.mo : len;
-    let t = (looper.r - B.a) / B.sr + (performance.now() - arrLposT) / 1000; if (mo - mi > 0.05) t = mi + (((t - mi) % (mo - mi)) + (mo - mi)) % (mo - mi); return t; },
+    let t = (looper.r - B.a) / B.sr + (performance.now() - arrLposT) / 1000 * arrBR(); if (mo - mi > 0.05) t = mi + (((t - mi) % (mo - mi)) + (mo - mi)) % (mo - mi); return t; },
   active: () => looper.state === 'play' || loopUI.padOn.some(Boolean),
   changed: final => { arrSync(); if (final) arrSave(); if (toolsPage === 'looper') drawMixScreen(); },
   buzz: null,
   grab: () => grabS,   // #1015
   grabFrom: () => { if (!grabS) return null; const d = decks[grabS.k], u = d && d.g && d.g.userData; if (!u || !u.arm || !u.stylusLocal) return null; return u.arm.userData.pitch.localToWorld(_grabV.copy(u.stylusLocal)); },   // #1016 the stylus of the grabbed channel's deck
   armChanged: () => grabArmSync(),
+  bedRate: () => arrBR(),   // #1018
+  typeBpm: () => sysKbTap('airbpm'),
 });
 if (vjdude) { vjdude.restore(); vjdude.onSend = t => vjSaySend(t); vjdude.onDrop = () => toast('Message dropped', 1400); }
 const boardTools = chalkboard ? makeBoardTools(chalkboard, rig) : null;   // #395 three magnetic markers and the duster
@@ -5224,7 +5228,7 @@ engine.onLooper = m => {
   if (m.type === 'pad') { loopUI.padOn[m.i] = !!m.on; if (m.on) loopUI.padLast = { wait: m.wait, off: m.off };
     if (m.on && !m.seq && airDaw && airDaw.armed[m.i] && loopSlots[0] && loopSlots[m.i + 1] && (m.pos != null ? arrBed() : looper.state !== 'play')) {   // #1015 an ARMED lane: the tap is written at the playhead (bed stopped: the parked playhead)
       const P = loopSlots[m.i + 1], at = Math.max(0, m.pos != null ? m.pos : airDaw.cursor);
-      if (!loopArr.clips.some(c => c.l === m.i && Math.abs(c.at - at) < 0.03)) { if (airDaw) airDaw._snapshot(); loopArr.clips.push({ l: m.i, at, s: 0, e: (P.b - P.a) / P.sr }); arrSync(); arrSave(); if (airDaw) airDaw.dirty = true; }
+      if (!loopArr.clips.some(c => c.l === m.i && Math.abs(c.at - at) < 0.03)) { if (airDaw) airDaw._snapshot(); loopArr.clips.push({ l: m.i, at, s: 0, e: (P.b - P.a) / P.sr, r: arrLR()[m.i] }); arrSync(); arrSave(); if (airDaw) airDaw.dirty = true; }
     } if (toolsPage === 'looper') drawMixScreen(); return; }
   if (m.type === 'grab') { if (grabS) grabS.pre = m.pre; return; }   // #1015
   if (m.type === 'grabPk') { if (grabS) { grabS.w = m.w - Math.round((grabS.pre || 0) * grabS.sr); for (const v of m.pk) grabS.pk.push(v); } return; }
@@ -5276,7 +5280,7 @@ function grabPress() {
   if (looper.state === 'rec') { loopSay('Finish the take first'); return; }
   const lane = airDaw.armed.indexOf(true); let t = airDaw.api.playT(); if (t == null) t = airDaw.cursor;
   const at = Math.max(0, airDaw._snap(t));
-  grabS = { lane, k, at, w: 0, pk: [], sr: engine.ctx.sampleRate, pre: 0 };
+  { const d = decks[k], rt = Math.abs(engine.state.decks[k].rate) || 0; grabS = { lane, k, at, w: 0, pk: [], sr: engine.ctx.sampleRate, pre: 0, bpm: d && d.track && bpmOf(d.track) && rt > 0.3 ? bpmOf(d.track) * rt : 0 }; }   // #1018 the record's BPM as grabbed = the clip's original BPM
   engine.looperGrab('grabStart', { k });
   loopSay(`GRAB from ${k ? 'B' : 'A'} onto VOX ${lane + 1}: press LOOP again to stop`, 2600);
 }
@@ -5294,7 +5298,7 @@ function grabDone(m) {
   const s0 = sF * fr, len = n - s0;
   if (len < sr * 0.1 || peak < 1e-4) { loopSay('GRAB: too short or silent, nothing written', 2200); airDaw.dirty = true; return; }
   const bufs = [null, null]; bufs[G.k] = [L.slice(s0), R.slice(s0)];
-  const S = { len, sr, a: 0, b: len, mask: [G.k === 0, G.k === 1], bufs, src: G.k ? 'B' : 'A', bpm: looper.bpm || 0, t: Date.now(), name: 'GRAB' }, n2 = G.lane + 2;
+  const S = { len, sr, a: 0, b: len, mask: [G.k === 0, G.k === 1], bufs, src: G.k ? 'B' : 'A', bpm: G.bpm || looper.bpm || 0, t: Date.now(), name: 'GRAB' }, n2 = G.lane + 2;
   undoPush({ kind: 'slot', n: n2, prev: loopSlots[n2 - 1] || null });
   airDaw._snapshot();
   loopSlots[n2 - 1] = S;
@@ -5534,7 +5538,7 @@ function loopSlotTap(n) {
 }
 async function loopSaveBank(name) {
   if (!loopSlots.some(Boolean)) { loopSay('All 4 slots are empty: nothing to save'); return; }
-  try { loopSay('Saving bank…', 8000); const nm = await loopDb.saveBank(name, loopSlots); await loopDb.saveBankArr(nm, { on: loopArr.on, clips: loopArr.clips, mi: loopArr.mi, mo: loopArr.mo, grid: loopArr.grid, vol: loopArr.vol }); loopSay(`Bank "${nm}" saved`, 2500); }
+  try { loopSay('Saving bank…', 8000); const nm = await loopDb.saveBank(name, loopSlots); await loopDb.saveBankArr(nm, { on: loopArr.on, clips: loopArr.clips, mi: loopArr.mi, mo: loopArr.mo, grid: loopArr.grid, vol: loopArr.vol, bpm: loopArr.bpm || 0, lr: loopArr.lr }); loopSay(`Bank "${nm}" saved`, 2500); }
   catch (e) { loopSay('Saving the bank failed: ' + e.message, 4000); }
 }
 async function loopOpenBanks() { loopUI.banks = null; loopUI.bankDel = ''; setTools('loopbanks'); try { loopUI.banks = await loopDb.listBanks(); } catch (e) { loopUI.banks = []; loopUI.msg = e.message; } drawMixScreen(); }
@@ -5543,7 +5547,7 @@ async function loopLoadBank(name) {
   try {
     loopSay(`Loading "${name}"…`, 8000);
     const s = await loopDb.loadBank(name, engine.ctx.sampleRate);
-    { const ar = await loopDb.loadBankArr(name); if (airDaw) airDaw._snapshot(); loopArr.clips = ar && Array.isArray(ar.clips) ? ar.clips : []; loopArr.mi = ar ? ar.mi || 0 : 0; loopArr.mo = ar ? ar.mo || 0 : 0; if (ar && ar.grid) loopArr.grid = ar.grid; if (ar && typeof ar.on === "boolean") loopArr.on = ar.on; loopArr.vol = ar && Array.isArray(ar.vol) ? ar.vol : [1, 1, 1, 1]; arrSave(); if (airDaw) airDaw.dirty = true; }   // #1013
+    { const ar = await loopDb.loadBankArr(name); if (airDaw) airDaw._snapshot(); loopArr.clips = ar && Array.isArray(ar.clips) ? ar.clips : []; loopArr.mi = ar ? ar.mi || 0 : 0; loopArr.mo = ar ? ar.mo || 0 : 0; if (ar && ar.grid) loopArr.grid = ar.grid; if (ar && typeof ar.on === "boolean") loopArr.on = ar.on; loopArr.vol = ar && Array.isArray(ar.vol) ? ar.vol : [1, 1, 1, 1]; loopArr.bpm = ar && ar.bpm > 0 ? ar.bpm : 0; loopArr.lr = ar && Array.isArray(ar.lr) ? ar.lr : [1, 1, 1]; arrSave(); if (airDaw) airDaw.dirty = true; }   // #1013
     undoPush({ kind: 'slots', prev: loopSlots.slice() });
     for (let i = 0; i < loopDb.SLOTS; i++) { loopSlots[i] = s[i]; await loopDb.saveSlot(i + 1, s[i]); }
     if (looper.slot) looper.slot = 0;
@@ -7571,6 +7575,7 @@ sysKbInput.addEventListener('blur', () => { sysKbInput.style.opacity = 0; sysKbI
 sysKbInput.addEventListener('focus', () => { if (sysKbTarget === 'say') sayMicOff(); });   // #884 dictation never reaches the master
 sysKbInput.addEventListener('input', () => {
   if (sysKbTarget === 'say') { if (vjdude) vjdude.setDraft([...sysKbInput.value].slice(0, 120).join('')); return; }   // #884 the draft card
+  if (sysKbTarget === 'airbpm') return;   // #1018 the AIR DAW master BPM: read on Enter
   if (sysKbTarget === 'chat') {
     chatDraft = [...sysKbInput.value].slice(0, 240).join('');
     if (chatPanel && chatPanel.on && chat) chatPanel.draw(chat, chatRedraw, chatDraft);
@@ -7584,7 +7589,8 @@ sysKbInput.addEventListener('keydown', e => {
   e.stopPropagation();
   if (e.key === 'Enter') {
     sysKbInput.blur();
-    if (sysKbTarget === 'say') { /* #884 the green tick on the draft card sends it */ }
+    if (sysKbTarget === 'airbpm') { const v = parseFloat(String(sysKbInput.value).replace(',', '.')); if (airDaw && v > 0) airDaw.setMaster(v); }   // #1018
+    else if (sysKbTarget === 'say') { /* #884 the green tick on the draft card sends it */ }
     else if (sysKbTarget === 'chat') {
       chatDraft = [...sysKbInput.value].slice(0, 240).join('').trim();
       if (chatPanel && chatPanel.on && chat) chatPanel.draw(chat, chatRedraw, chatDraft);
@@ -7593,7 +7599,9 @@ sysKbInput.addEventListener('keydown', e => {
   if (e.key === 'Escape') sysKbInput.blur();
 });
 function openSysKb() {
-  if (sysKbTarget === 'say') { sysKbInput.maxLength = 120; sysKbInput.value = vjdude ? vjdude.draft : ''; }
+  sysKbInput.inputMode = sysKbTarget === 'airbpm' ? 'decimal' : 'text';
+  if (sysKbTarget === 'airbpm') { sysKbInput.maxLength = 7; sysKbInput.value = airDaw ? airDaw.masterBpm().toFixed(1) : ''; }
+  else if (sysKbTarget === 'say') { sysKbInput.maxLength = 120; sysKbInput.value = vjdude ? vjdude.draft : ''; }
   else if (sysKbTarget === 'chat') { sysKbInput.maxLength = 240; sysKbInput.value = chatDraft || ''; }
   else { sysKbInput.maxLength = kbd.max || 200; sysKbInput.value = kbd.text || ''; }
   try { sysKbInput.focus({ preventScroll: true }); sysKbInput.setSelectionRange(sysKbInput.value.length, sysKbInput.value.length); } catch (e) {}
