@@ -48,6 +48,7 @@ import { instanceDecks, HIDE_LAYER } from './deck-inst.js';
 import { MovieProps, holoLibrary, SURF_SLOTS, PLATE_BUILTIN, COLORS, PRESETS, NEON_FONTS, FOG_COLORS, MATTES, GRAFF_BUILTIN, DECAL_GROUND, DECAL_WALL, GRAFF_TINTS, removeFile } from './movieprops.js';   // #478 VJ TOOLS > MOVIE PROPS
 import { FX, USER_LAYER } from './fx.js';
 import { VJDude, DUDE_SECTIONS, DUDE_SEC_NAME } from './vjdude.js';
+import { AirDaw } from './airdaw.js';   // #1013 the 4-lane AIR DAW for the LOOP MASTER
 import { HoloScroller } from './holoscroll.js';   // #886 the Dirrogram hologram scroller in front of the cabin   // #884 DirroVJdude (stage 1: SAY)
 import { makeRgbdGrab } from './rgbdgrab.js';   // #520 GRAB RGB-D for DirroComics (asked from the VJ desk)   // #379 VISUALS > FX: FLOAT and WATER
 import * as store from './storage.js';
@@ -1531,6 +1532,31 @@ function dudeCutToDjcam(c) {   // the GoPro that is the camera cuts to the shot 
   djcam.cam.updateMatrixWorld(true);
 }
 const holoScr = CAMERA_ROLE ? null : new HoloScroller(rig, () => ({ p: mixer.position, yaw: mixer.rotation.y }));   // #886
+// #1013 AIR DAW: the arrangement (seconds from the BED's IN point), kept on this headset and with each loop bank
+const loopArr = (() => { const d = { on: true, rec: false, clips: [], mi: 0, mo: 0, grid: 'BEAT' }; try { return Object.assign(d, JSON.parse(localStorage.getItem('vire.loopArr') || '{}'), { rec: false }); } catch { return d; } })();
+let arrSig = '', arrLposT = 0;
+function arrBed() { const B = loopSlots[0]; return B && looper.data === B ? B : null; }   // the arrangement only runs on slot 1's loop
+function arrSync(force) {   // send the arrangement to the worklet when it (or the loop under it) changes
+  if (!engine.looper) return; const B = arrBed(), sr = engine.ctx.sampleRate;
+  const sig = (B ? 1 : 0) + '|' + (B ? B.a + ':' + B.b : '') + '|' + JSON.stringify(loopArr.clips) + loopArr.on + loopArr.mi + ':' + loopArr.mo + padSent.map(p => p ? p.a + ':' + p.b : '-').join();
+  if (!force && sig === arrSig) return; arrSig = sig;
+  if (!B) { engine.looperArr({ on: false, clips: [], mi: 0, mo: 0 }); return; }
+  syncPads();
+  const clips = loopArr.clips.filter(c => loopSlots[c.l + 1]).map(c => { const P = loopSlots[c.l + 1]; return { l: c.l, at: Math.round(c.at * sr), s: Math.round(c.s * P.sr), e: Math.round(c.e * P.sr) }; });
+  engine.looperArr({ on: loopArr.on, clips, mi: Math.round((loopArr.mi || 0) * sr), mo: Math.round((loopArr.mo || 0) * sr) });
+}
+function arrSave() { try { localStorage.setItem('vire.loopArr', JSON.stringify({ on: loopArr.on, clips: loopArr.clips, mi: loopArr.mi, mo: loopArr.mo, grid: loopArr.grid })); } catch {} }
+const airDaw = CAMERA_ROLE ? null : new AirDaw(rig, () => ({ p: mixer.position, yaw: mixer.rotation.y, y: mixer.position.y + 0.55 }), {
+  arr: loopArr, userLayer: USER_LAYER,
+  bed: () => { const B = loopSlots[0]; if (!B) return null; return { L: B, len: (B.b - B.a) / B.sr, beat: B.bpm ? 60 / B.bpm : 0 }; },
+  pad: i => loopSlots[i + 1] || null,
+  padOn: i => loopUI.padOn[i],
+  playT: () => { const B = arrBed(); if (!B || looper.state !== 'play') return null; const len = (B.b - B.a) / B.sr, mi = loopArr.mi || 0, mo = loopArr.mo > 0 ? loopArr.mo : len;
+    let t = (looper.r - B.a) / B.sr + (performance.now() - arrLposT) / 1000; if (mo - mi > 0.05) t = mi + (((t - mi) % (mo - mi)) + (mo - mi)) % (mo - mi); return t; },
+  active: () => looper.state === 'play' || loopUI.padOn.some(Boolean),
+  changed: final => { arrSync(); if (final) arrSave(); if (toolsPage === 'looper') drawMixScreen(); },
+  buzz: null,
+});
 if (vjdude) { vjdude.restore(); vjdude.onSend = t => vjSaySend(t); vjdude.onDrop = () => toast('Message dropped', 1400); }
 const boardTools = chalkboard ? makeBoardTools(chalkboard, rig) : null;   // #395 three magnetic markers and the duster
 const chatPanel = CAMERA_ROLE ? null : new ChatPanel(rig, () => ({ p: new THREE.Vector3(mixer.position.x - 0.75, deckGroups[0].position.y + DECK.H + 0.38, mixer.position.z + 0.05), yaw: 0.94 }));
@@ -5189,8 +5215,12 @@ function loopPlayTap() {   // #1007 tablet PLAY/CLR: play / stop the loop in the
 const LOOP_ZOOMS = [1.0, 0.25, 0.05];   // half window of the close-up view, seconds
 function loopSay(s, ms = 3000) { loopUI.msg = s; loopUI.msgT = performance.now() + ms; toast(s, Math.min(ms, 2600)); if (toolsPage === 'looper' || toolsPage === 'loopbanks') drawMixScreen(); }
 engine.onLooper = m => {
-  if (m.type === 'lpos') { looper.r = m.r; return; }
-  if (m.type === 'pad') { loopUI.padOn[m.i] = !!m.on; if (m.on) loopUI.padLast = { wait: m.wait, off: m.off }; if (toolsPage === 'looper') drawMixScreen(); return; }
+  if (m.type === 'lpos') { looper.r = m.r; arrLposT = performance.now(); return; }
+  if (m.type === 'pad') { loopUI.padOn[m.i] = !!m.on; if (m.on) loopUI.padLast = { wait: m.wait, off: m.off };
+    if (m.on && !m.seq && m.pos != null && loopArr.rec && arrBed() && loopSlots[m.i + 1]) {   // #1013 REC ARRANGE: a live tap is written to its lane
+      const P = loopSlots[m.i + 1], at = Math.max(0, m.pos);
+      if (!loopArr.clips.some(c => c.l === m.i && Math.abs(c.at - at) < 0.03)) { if (airDaw) airDaw._snapshot(); loopArr.clips.push({ l: m.i, at, s: 0, e: (P.b - P.a) / P.sr }); arrSync(); arrSave(); if (airDaw) airDaw.dirty = true; }
+    } if (toolsPage === 'looper') drawMixScreen(); return; }
   if (m.type === 'data') {   // a finished take: keep it for the waveform and the slots
     looper.data = { len: m.len, sr: m.sr, a: 0, b: m.len, mask: m.mask, bufs: m.bufs, src: m.mask[0] && m.mask[1] ? 'A+B' : m.mask[0] ? 'A' : 'B', bpm: looper.bpm, t: Date.now(), name: '' };
     looper.slot = 0; looper.peaks = null; if (toolsPage === 'looper') drawMixScreen(); return;
@@ -5436,7 +5466,7 @@ function loopSlotTap(n) {
 }
 async function loopSaveBank(name) {
   if (!loopSlots.some(Boolean)) { loopSay('All 4 slots are empty: nothing to save'); return; }
-  try { loopSay('Saving bank…', 8000); const nm = await loopDb.saveBank(name, loopSlots); loopSay(`Bank "${nm}" saved`, 2500); }
+  try { loopSay('Saving bank…', 8000); const nm = await loopDb.saveBank(name, loopSlots); await loopDb.saveBankArr(nm, { clips: loopArr.clips, mi: loopArr.mi, mo: loopArr.mo, grid: loopArr.grid }); loopSay(`Bank "${nm}" saved`, 2500); }
   catch (e) { loopSay('Saving the bank failed: ' + e.message, 4000); }
 }
 async function loopOpenBanks() { loopUI.banks = null; loopUI.bankDel = ''; setTools('loopbanks'); try { loopUI.banks = await loopDb.listBanks(); } catch (e) { loopUI.banks = []; loopUI.msg = e.message; } drawMixScreen(); }
@@ -5445,6 +5475,7 @@ async function loopLoadBank(name) {
   try {
     loopSay(`Loading "${name}"…`, 8000);
     const s = await loopDb.loadBank(name, engine.ctx.sampleRate);
+    { const ar = await loopDb.loadBankArr(name); if (airDaw) airDaw._snapshot(); loopArr.clips = ar && Array.isArray(ar.clips) ? ar.clips : []; loopArr.mi = ar ? ar.mi || 0 : 0; loopArr.mo = ar ? ar.mo || 0 : 0; if (ar && ar.grid) loopArr.grid = ar.grid; arrSave(); if (airDaw) airDaw.dirty = true; }   // #1013
     undoPush({ kind: 'slots', prev: loopSlots.slice() });
     for (let i = 0; i < loopDb.SLOTS; i++) { loopSlots[i] = s[i]; await loopDb.saveSlot(i + 1, s[i]); }
     if (looper.slot) looper.slot = 0;
@@ -8014,7 +8045,10 @@ function drawLoopPerform(T, U) {
     gad(rx, by + 48, rw, 44, sideBBusy ? 'LOADING…' : 'SIDEB-VOX', false, () => loopLoadSideB('vox'), sideBBusy, c);
     gad(rx, by + 96, rw, 42, 'SAVE BANK', false, () => { const d = new Date(), def = `BANK ${d.getDate()} ${d.toLocaleString('en', { month: 'short' }).toUpperCase()} ${String(d.getHours()).padStart(2, '0')}${String(d.getMinutes()).padStart(2, '0')}`; openKbd('LOOP BANK NAME (saves all 4 slots)', def, false, 40, t => loopSaveBank(t.trim() || def), 'looper'); }, !loopSlots.some(Boolean));
     gad(rx, by + 142, rw, 42, 'LOAD BANK', false, loopOpenBanks); }
-  logo(8, by + bh + 6, W - 16, H - (by + bh + 6) - 4);
+  { const ly = by + bh + 6, lh = H - ly - 4, on = !!(airDaw && airDaw.on);   // #1013 AIR DAW button, the logo in the rest
+    gad(8, ly, 204, lh, on ? 'AIR DAW: ON' : 'AIR DAW', on, () => { if (!airDaw) return; airDaw.setOn(!airDaw.on); arrSync(true); }, !airDaw, on ? AM.grn : AM.cyan);
+    if (on) VP_HIT[VP_HIT.length - 1].long = () => { airDaw.reset(); airDaw.setOn(true); toast('AIR DAW back in front of the mixer', 1600); };
+    logo(218, ly, W - 226, lh); }
 }
 function drawLooperPage(page, T) {
   const { g, W, H, P, L, R } = T;
@@ -12276,6 +12310,7 @@ function frameBody() {
   stepSay();
   if (vjdude) vjdude.tick(dt, xr && xr.tips && renderer.xr.isPresenting ? xr.tips() : [], renderer.xr.isPresenting, dudeMimic());   // #884 #887 mimic
   if (vjdude && vjdude.on && streamer && streamer.stuLink && performance.now() - deskRemote.watchT > 2500) { deskRemote.watchT = performance.now(); streamer.stuLink.ctl({ k: 'qdesk', act: 'watch' }); }   // #886 keep the desk's T-bar coming for his panel
+  if (airDaw) { arrSync(); airDaw.tick(dt); }   // #1013
   if (holoScr) holoScr.tick(dt, scroller, beat ? beat.pulse || 0 : 0, facetWall);   // #886 #908 also on the CYCLOWALL
   for (const lb of milkLabels()) lb.tick();   // #394 label ink: upload / save
   stepPlJump(dt);   // #394 playlist records jumping into a milk crate
@@ -12769,7 +12804,7 @@ const xr = CAMERA_ROLE ? null : setupXR({   // #161: the phone has no hands or c
   renderer, scene, crateRig, crate, mixer, decks, MOVABLE, saveLayout, mixVal, heldPitch, sleeveMap, crateState,
   stage, cases, resizeCase, deckGroups, clampStack, settleStack, gearLocked, gearLockMsg, snapYaw: isDeckKey, mixFeel: () => MIXFEEL, targetLightOn: () => !!settings.targetLight,   // #605   // #378
   REC, DECK, CRATE, ARM,
-  castRay, interactive, pointerDown, pointerMove, pointerUp, tabletGrab, tabletHold, tabletRelease, tabletScale, saveTablet, scrDir: () => scrDir, gopro, get props() { return [gopro, gopro2, eyewear, laser, ...(boardTools ? boardTools.props() : []), chatPanel, chalkboard, vjdude, holoScr, ...(portals ? portals.active() : []), facetWall, ...(fx ? fx.props() : []), ...(mprops ? mprops.props() : [])].filter(Boolean); },   // #806 + eyewear; #379 + FLOAT balls, WATER   // #337 #340 #345 #346 (every portal frame that is out)
+  castRay, interactive, pointerDown, pointerMove, pointerUp, tabletGrab, tabletHold, tabletRelease, tabletScale, saveTablet, scrDir: () => scrDir, gopro, get props() { return [gopro, gopro2, eyewear, laser, ...(boardTools ? boardTools.props() : []), chatPanel, chalkboard, vjdude, holoScr, airDaw && airDaw.on ? airDaw : null, ...(portals ? portals.active() : []), facetWall, ...(fx ? fx.props() : []), ...(mprops ? mprops.props() : [])].filter(Boolean); },   // #806 + eyewear; #379 + FLOAT balls, WATER   // #337 #340 #345 #346 (every portal frame that is out)
   setMix, pressControl, setPitch, setPower, pitchFromLocalZ, sliderFromLocal, setLastTouched: i => { lastTouched = i; },
   trayScreen: () => (acidTray.open ? pvScreen : null), trayPress, trayDrag, trayRelease,   // #619
   reelAt: acidReelAt, reelTurn: acidReelTurn, reelEnd: () => acidNudge(0), cassGrab, cassRelease,   // #621
@@ -13492,6 +13527,7 @@ window.vire._deck = { pullRecord, placeOnDeck, setMotor, dropNeedleAt, get held(
 window.vire._warp = { setVinylWarpOn, setVinylWarpLvl, armDrag, armRelease, armYawForRadius, liftNeedle };   /* #977 test hook */   // #497 test hook: put a record on a deck from the console
 window.vire._phase = { gridOf, beatPhase, phaseOff, envCache, gridCache };   // #643 test hook
 window.vire._loop = { loopFix, loopClip, loopCopy, loopPaste, loopUndo, loopUndoDo, loopDeleteBank, looper, loopSlots, loopUI, pressLooper, clearLooper, loopSlotTap, loopRegion, loopNudge, loopSaveBank, loopLoadBank, loopOpenBanks, stepLooper, releaseLooper, bedTap, padFire, loopPlayTap, loopLoadSideB, syncPads, bedBeats };   // #470 test hook (#1007 pads)
+window.vire._airdaw = { airDaw, loopArr, arrSync, arrBed };   // #1013 test hook
 window.vire._art = { art, maker, openArtPage, runArtSearch, openArtRelease, useArt, pressRecord, get plNow() { return plNow; } };
 window.vire._mp = { get mp() { return mprops; }, setTab: t => { mpTab = t; } };   // #478 test hook
 window.vire._laser = { laser, laserTap, camCal, camCalStart, camCalStop };   // #415 camCal test hook   // #406 test hook

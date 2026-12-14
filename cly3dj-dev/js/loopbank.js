@@ -87,6 +87,8 @@ export async function saveBank(name, slots) {
   return name;
 }
 export async function loadBank(name, sr) { const d = await (await dir(['banks'])).getDirectoryHandle(name); const out = []; for (let n = 1; n <= SLOTS; n++) out.push(await readLoop(d, n, sr)); return out; }
+export async function saveBankArr(name, obj) { try { const d = await (await dir(['banks'])).getDirectoryHandle(safeBank(name)); await writeFile(d, 'arr.json', JSON.stringify(obj)); } catch (e) { console.warn('bank arr', e); } }   // #1013 the AIR DAW arrangement with the bank
+export async function loadBankArr(name) { try { const d = await (await dir(['banks'])).getDirectoryHandle(name); const f = await readFile(d, 'arr.json'); return f ? JSON.parse(await f.text()) : null; } catch (e) { return null; } }
 export async function deleteBank(name) { await rm(await dir(['banks']), name); }
 export async function listBanks() {
   const b = await dir(['banks']), out = [];
