@@ -22,6 +22,11 @@ uniform float uCa;
 uniform float uGrain;
 uniform float uMiami;
 uniform vec3 uHaloTint;
+uniform float uNoir;      // #1007 NOIR: black and white, hard contrast
+uniform vec4 uBlind;      // amount, slat angle (rad), slat size (frame heights), softness
+uniform vec3 uFace;       // face centre (uv) + radius (frame heights): slats bend over the face
+uniform float uAccent;    // keep saturated green (the visor HUD) in colour
+uniform float uAspect;
 varying vec2 vUv;
 
 float hash12(vec2 p) {
@@ -101,6 +106,37 @@ void main() {
     col = mix(col, clamp(g, 0.0, 1.0), uMiami * uStrength);
   }
 
+  // 3b. #1007 FILM NOIR + window blinds
+  if (uNoir > 0.001) {
+    vec3 orig = col;
+    float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
+    l = smoothstep(0.03, 0.97, l);
+    l = pow(l, 1.18);
+    vec3 mono = vec3(l) * vec3(1.02, 1.0, 0.96);
+    float shade = 1.0;
+    if (uBlind.x > 0.001) {
+      vec2 p = (vUv - 0.5) * vec2(uAspect, 1.0);
+      float a = uBlind.y;
+      float s = dot(p, vec2(-sin(a), cos(a)));
+      if (uFace.z > 0.0) {
+        vec2 fc = (uFace.xy - 0.5) * vec2(uAspect, 1.0);
+        float d = length(p - fc) / uFace.z;
+        float dome = max(0.0, 1.0 - d * d);
+        s -= dome * dome * uFace.z * 0.32;
+      }
+      s += sin(uTime * 0.35) * 0.006 + uTime * 0.0025;
+      float f = fract(s / max(uBlind.z, 0.01));
+      float sf = max(uBlind.w, 0.005);
+      float band = smoothstep(0.0, sf, f) * (1.0 - smoothstep(0.52, 0.52 + sf, f));
+      shade = mix(1.0, 0.22 + band * 0.88, uBlind.x);
+    }
+    vec3 nc = clamp(mono * shade, 0.0, 1.0);
+    float green = orig.g - max(orig.r, orig.b);
+    float acc = smoothstep(0.07, 0.22, green) * smoothstep(0.18, 0.40, orig.g) * uAccent;
+    nc = mix(nc, clamp(orig * (0.55 + 0.6 * shade), 0.0, 1.0), acc);
+    col = mix(col, nc, clamp(uNoir * (0.35 + uStrength * 0.65), 0.0, 1.0));
+  }
+
   // 4. Gentle vintage lens vignette
   col *= 1.0 - r2 * (0.16 + uVeil * uStrength * 0.35);
 
@@ -119,6 +155,7 @@ const PRESETS = {
   mist:     { halo: 0.52, veil: 0.11, ca: 1.0, grain: 0.018, miami: 0.00, tint: [1.06, 0.99, 0.92] },
   miami:    { halo: 0.56, veil: 0.12, ca: 1.1, grain: 0.020, miami: 0.85, tint: [1.08, 0.94, 1.02] },
   halation: { halo: 0.78, veil: 0.15, ca: 1.4, grain: 0.024, miami: 0.22, tint: [1.26, 0.76, 0.56] },
+  noir:     { halo: 0.34, veil: 0.09, ca: 0.6, grain: 0.034, miami: 0.00, tint: [1.0, 1.0, 1.0], noir: 1 },
 };
 
 export class CinemaFX {
@@ -167,12 +204,12 @@ export class CinemaFX {
     this.gl = gl;
     this.prog = prog;
     this.tex = tex;
-    for (const k of ['uTex', 'uTexel', 'uTime', 'uStrength', 'uHalo', 'uVeil', 'uCa', 'uGrain', 'uMiami', 'uHaloTint']) {
+    for (const k of ['uTex', 'uTexel', 'uTime', 'uStrength', 'uHalo', 'uVeil', 'uCa', 'uGrain', 'uMiami', 'uHaloTint', 'uNoir', 'uBlind', 'uFace', 'uAccent', 'uAspect']) {
       this.u[k] = gl.getUniformLocation(prog, k);
     }
   }
 
-  apply(srcCanvas, dstCtx, presetKey, strength, timeSec) {
+  apply(srcCanvas, dstCtx, presetKey, strength, timeSec, nx = null) {
     const p = PRESETS[presetKey];
     if (!p || strength <= 0.01 || !this.gl) return false;
     const gl = this.gl;
@@ -196,6 +233,13 @@ export class CinemaFX {
     gl.uniform1f(this.u.uGrain, p.grain);
     gl.uniform1f(this.u.uMiami, p.miami);
     gl.uniform3f(this.u.uHaloTint, p.tint[0], p.tint[1], p.tint[2]);
+    const n = nx || {};
+    gl.uniform1f(this.u.uNoir, p.noir || 0);
+    gl.uniform4f(this.u.uBlind, n.blinds || 0, n.angle || 0, n.size || 0.08, n.soft || 0.08);
+    const fc = n.face;
+    gl.uniform3f(this.u.uFace, fc ? fc[0] : 0.5, fc ? fc[1] : 0.5, fc ? fc[2] : 0);
+    gl.uniform1f(this.u.uAccent, n.accent ? 1 : 0);
+    gl.uniform1f(this.u.uAspect, w / h);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 
     dstCtx.drawImage(this.canvas, 0, 0, w, h);

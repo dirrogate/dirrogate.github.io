@@ -109,6 +109,10 @@ Runs live in one WebGL pass over both the camera feed and 3D overlays (previewed
 - If you leave the app while recording (screen off, switching apps), the take stops and is finished; back in the app, **⬇ SAVE TAKE** at the top downloads it. A take cut off by a crash can't be rebuilt (the MP4 header is written at the end). The last 3 takes are kept on the phone.
 - Your voice and the music go through a limiter before they are recorded, so loud moments don't distort.
 
+### Film Noir and Real Face (`⚙ SETUP`)
+- **Live Cinema FX > NOIR**: black and white with hard contrast, grain and shadows of window blinds across you and the wall. Sliders: Window Blinds (how dark the shadows are), Slat Angle, Slat Size, Shadow Softness. The slats bend over your face while face tracking is locked, and drift slowly. GREEN HUD: COLOUR keeps the visor's green text in colour in a black-and-white picture.
+- **Real Face**: AVATAR (as before), REAL LIPS (your real mouth shows through the avatar's mouth, with a soft edge) or REAL LOWER FACE (your real face from the nose down; the visor, beanie and breastplate stay CG). Needs 6DOF FACE TRACK. NOIR hides the colour difference at the edge.
+
 ### 6. Push to Talk (`⚙ SETUP`)
 In a busy club the mic hears the crowd and your own records, and the avatar's mouth moves when you aren't speaking. Push to talk stops that.
 - **OFF:** as before (the mouth follows the mic whenever it hears sound).
