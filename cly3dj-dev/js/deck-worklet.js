@@ -682,6 +682,7 @@ class Looper extends AudioWorkletProcessor {
     // #1013 AIR DAW: the arrangement (clips on the VOX lanes, fired against the bed's playhead, sample-exact) and the
     // master IN / OUT that the bed loops between. Positions are samples from the bed's own start (this.a).
     this.arr = { on: false, clips: [], mi: 0, mo: 0 };
+    this.vt = [1, 1, 1, 1]; this.vs = [1, 1, 1, 1]; this.vk = 1 - Math.exp(-1 / (0.012 * sampleRate));   // #1016 AIR DAW lane volumes (BED, VOX 1-3), eased ~12 ms
     // #1015 GRAB: a second recorder for the AIR DAW's armed VOX lane, running alongside the bed. While armed it keeps the
     // last 0.5 s of the cue channel in a ring (pre-roll: the hand presses LOOP after the record is let go).
     this.gr = { arm: false, k: 0, on: false, pre: Math.round(0.5 * sampleRate), ring: null, rw: 0, rn: 0, buf: null, w: 0, pk: 0, pkN: 0, pkLo: 0, pkHi: 0, pkOut: [], pkT: 0 };
@@ -714,8 +715,10 @@ class Looper extends AudioWorkletProcessor {
     for (let i = 0; i < 3; i++) {
       const P = this.pads[i], v = this.pv[i]; if (!P || (!v.on && v.oldF <= 0)) continue;
       const E = v.end > 0 ? Math.min(v.end, P.b) : P.b, F = Math.min(this.fade, (E - P.a) >> 1);
+      const vi = i + 1;
       for (let s = 0; s < n; s++) {
-        const add = (pos, gain) => { for (let k = 0; k < 2; k++) { const bf = P.bufs[k]; if (!bf || !outputs[k] || !outputs[k][0]) continue; const oL = outputs[k][0], oR = outputs[k][1] || oL; oL[s] += bf[0][pos] * gain; if (oR !== oL) oR[s] += bf[1][pos] * gain; } };
+        this.vs[vi] += (this.vt[vi] - this.vs[vi]) * this.vk; const lv = this.vs[vi];
+        const add = (pos, gain0) => { const gain = gain0 * lv; { for (let k = 0; k < 2; k++) { const bf = P.bufs[k]; if (!bf || !outputs[k] || !outputs[k][0]) continue; const oL = outputs[k][0], oR = outputs[k][1] || oL; oL[s] += bf[0][pos] * gain; if (oR !== oL) oR[s] += bf[1][pos] * gain; } } };
         if (v.oldF > 0 && v.old >= 0 && v.old < P.b) { add(v.old, v.oldF / this.fade); v.old++; v.oldF--; }
         if (!v.on) continue;
         if (v.cut === s) { if (v.wait <= 0) { v.old = v.p; v.oldF = this.fade; } v.on = false; v.cut = -1; this.port.postMessage({ type: 'pad', i, on: false }); continue; }   // #1013 the loop wrapped past OUT: a sequenced clip stops there
@@ -747,6 +750,7 @@ class Looper extends AudioWorkletProcessor {
       this.a = a; this.b = b; if (this.r < a || this.r >= b) this.r = a;
     } else if (m.type === 'arr') {   // #1013 { on, clips: [{ l, at, s, e }] (samples), mi, mo }
       this.arr = { on: !!m.on, clips: (m.clips || []).filter(c => c.l >= 0 && c.l < 3).map(c => ({ l: c.l | 0, at: c.at | 0, s: c.s | 0, e: c.e | 0 })), mi: m.mi | 0, mo: m.mo | 0 };
+      if (Array.isArray(m.vol)) for (let j = 0; j < 4; j++) this.vt[j] = Math.max(0, Math.min(1.5, +m.vol[j] || 0));
       if (this.state === 'play') { const la = this._la(), lb = this._lb(); if (this.r < la || this.r >= lb) this.r = la; }
     } else if (m.type === 'grabArm') {   // #1015 { on, k: channel 0 = A, 1 = B }
       const G = this.gr; G.arm = !!m.on; G.k = m.k ? 1 : 0;
@@ -825,6 +829,7 @@ class Looper extends AudioWorkletProcessor {
       for (let s = 0; s < n; s++) {
         if (seqOn) for (const c of A.clips) if (a0 + c.at === r) this._seqFire(c, s);   // #1013 sample-exact
         let g = r - a < F ? (r - a) / F : b - r <= F ? (b - r) / F : 1;
+        this.vs[0] += (this.vt[0] - this.vs[0]) * this.vk; g *= this.vs[0];   // #1016 BED volume
         if (this.out) { g *= this.out / this.outF; if (--this.out === 0) { this.state = this.after; this.after = null; if (this.state === 'empty') this.len = 0; this.r = this.a; this._say(); stopped = true; break; } }
         for (let k = 0; k < 2; k++) {
           if (!this.mask[k] || !outputs[k] || !outputs[k][0]) continue;

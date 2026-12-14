@@ -1538,14 +1538,15 @@ let arrSig = '', arrLposT = 0;
 function arrBed() { const B = loopSlots[0]; return B && looper.data === B ? B : null; }   // the arrangement only runs on slot 1's loop
 function arrSync(force) {   // send the arrangement to the worklet when it (or the loop under it) changes
   if (!engine.looper) return; const B = arrBed(), sr = engine.ctx.sampleRate;
-  const sig = (B ? 1 : 0) + '|' + (B ? B.a + ':' + B.b : '') + '|' + JSON.stringify(loopArr.clips) + loopArr.on + loopArr.mi + ':' + loopArr.mo + padSent.map(p => p ? p.a + ':' + p.b : '-').join();
+  const sig = (B ? 1 : 0) + '|' + (B ? B.a + ':' + B.b : '') + '|' + JSON.stringify(loopArr.clips) + loopArr.on + loopArr.mi + ':' + loopArr.mo + ':' + (loopArr.vol || []).join() + padSent.map(p => p ? p.a + ':' + p.b : '-').join();
   if (!force && sig === arrSig) return; arrSig = sig;
-  if (!B) { engine.looperArr({ on: false, clips: [], mi: 0, mo: 0 }); return; }
+  const vol = Array.isArray(loopArr.vol) && loopArr.vol.length === 4 ? loopArr.vol : [1, 1, 1, 1];   // #1016 lane volumes
+  if (!B) { engine.looperArr({ on: false, clips: [], mi: 0, mo: 0, vol }); return; }
   syncPads();
   const clips = loopArr.clips.filter(c => loopSlots[c.l + 1]).map(c => { const P = loopSlots[c.l + 1]; return { l: c.l, at: Math.round(c.at * sr), s: Math.round(c.s * P.sr), e: Math.round(c.e * P.sr) }; });
-  engine.looperArr({ on: loopArr.on, clips, mi: Math.round((loopArr.mi || 0) * sr), mo: Math.round((loopArr.mo || 0) * sr) });
+  engine.looperArr({ on: loopArr.on, clips, mi: Math.round((loopArr.mi || 0) * sr), mo: Math.round((loopArr.mo || 0) * sr), vol });
 }
-function arrSave() { try { localStorage.setItem('vire.loopArr', JSON.stringify({ on: loopArr.on, clips: loopArr.clips, mi: loopArr.mi, mo: loopArr.mo, grid: loopArr.grid })); } catch {} }
+function arrSave() { try { localStorage.setItem('vire.loopArr', JSON.stringify({ on: loopArr.on, clips: loopArr.clips, mi: loopArr.mi, mo: loopArr.mo, grid: loopArr.grid, vol: loopArr.vol })); } catch {} }
 const airDaw = CAMERA_ROLE ? null : new AirDaw(rig, () => ({ p: mixer.position, yaw: mixer.rotation.y, y: mixer.position.y + 0.55 }), {
   arr: loopArr, userLayer: USER_LAYER,
   bed: () => { const B = loopSlots[0]; if (!B) return null; return { L: B, len: (B.b - B.a) / B.sr, beat: B.bpm ? 60 / B.bpm : 0 }; },
@@ -1557,6 +1558,7 @@ const airDaw = CAMERA_ROLE ? null : new AirDaw(rig, () => ({ p: mixer.position, 
   changed: final => { arrSync(); if (final) arrSave(); if (toolsPage === 'looper') drawMixScreen(); },
   buzz: null,
   grab: () => grabS,   // #1015
+  grabFrom: () => { if (!grabS) return null; const d = decks[grabS.k], u = d && d.g && d.g.userData; if (!u || !u.arm || !u.stylusLocal) return null; return u.arm.userData.pitch.localToWorld(_grabV.copy(u.stylusLocal)); },   // #1016 the stylus of the grabbed channel's deck
   armChanged: () => grabArmSync(),
 });
 if (vjdude) { vjdude.restore(); vjdude.onSend = t => vjSaySend(t); vjdude.onDrop = () => toast('Message dropped', 1400); }
@@ -5264,7 +5266,7 @@ engine.onAcid = m => {
 // #1015 AIR DAW GRAB: with a VOX lane ARMED, the mixer's LOOP records the last CUE'd channel (after TRIM) straight onto that
 // lane, the bed playing on. A 0.5 s pre-roll is kept while armed; the take is trimmed to its first hit, replaces that
 // lane's sample (slot 2-4) and its old clips, and goes on the lane at the playhead (snapped to the GRID). LOOP again = stop.
-let grabS = null;
+let grabS = null; const _grabV = new THREE.Vector3();
 function grabCh() { return cueOn[lastCue] ? lastCue : cueOn[0] ? 0 : cueOn[1] ? 1 : -1; }
 function grabArmSync() { if (!engine.looper || grabS) return; const k = grabCh(); engine.looperGrab('grabArm', { on: !!(airDaw && airDaw.anyArmed() && k >= 0), k: Math.max(0, k) }); }
 function grabPress() {
@@ -5483,9 +5485,26 @@ function loopFix() {
   loopReplace({ ...L, bufs, a, b, t: Date.now(), name: L.name || '' },
     `FIX LOOP: ${nBeats ? nBeats + ' BEATS' : 'seam only (no tempo found)'} = ${((b - a) / sr).toFixed(3)} S${bpm ? ' at ' + bpm.toFixed(1) + ' BPM (' + src + ')' : ''}, IN ${moved ? (dMs >= 0 ? '+' : '') + dMs + ' MS onto a hit' : 'kept'}`);
 }
+// #1016 DEMO BED: the AIR DAW needs a BED in slot 1 (its timeline and the clips run against it). With slot 1 empty, an
+// 8-bar 4-to-the-floor techno loop at 126 BPM (kick, snare / clap on 2 and 4, hats) is made here and put in slot 1 for this
+// session only (not saved: STORE or SIDEB-BED replaces it). It plays through channel A like any slot.
+function demoBed(sr) {
+  const bpm = 126, beat = 60 / bpm, len = Math.round(32 * beat * sr), L = new Float32Array(len), R = new Float32Array(len);
+  let seed = 12345; const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296 * 2 - 1; };
+  const add = (t0, n, f) => { const i0 = Math.round(t0 * sr); for (let i = 0; i < n && i0 + i < len; i++) { const v = f(i / sr); L[i0 + i] += v[0]; R[i0 + i] += v[1]; } };
+  for (let b = 0; b < 32; b++) {
+    const t = b * beat;
+    let ph = 0; add(t, Math.round(0.42 * sr), x => { const f = 45 + 110 * Math.exp(-x * 28); ph += 2 * Math.PI * f / sr; const v = Math.sin(ph) * Math.exp(-x * 7.5) * 0.85 + (x < 0.004 ? rnd() * 0.25 : 0); return [v, v]; });
+    if (b % 4 === 1 || b % 4 === 3) { let lp = 0, ps = 0; add(t, Math.round(0.22 * sr), x => { const nz = rnd(); lp += (nz - lp) * 0.55; ps += 2 * Math.PI * 190 / sr; const v = ((nz - lp) * 0.5 * Math.exp(-x * 18) + Math.sin(ps) * 0.22 * Math.exp(-x * 30)); return [v * 0.95, v]; }); }
+    for (let h = 0; h < 4; h++) { const open = h === 2, amp = open ? 0.2 : h % 2 ? 0.09 : 0.06, dk = open ? 22 : 75; let hp = 0;
+      add(t + h * beat / 4, Math.round((open ? 0.16 : 0.05) * sr), x => { const nz = rnd(), v = (nz - hp) * amp * Math.exp(-x * dk); hp = nz; return [v * (h % 2 ? 0.85 : 1), v * (h % 2 ? 1 : 0.85)]; }); }
+  }
+  for (let i = 0; i < len; i++) { L[i] = Math.tanh(L[i] * 1.1) * 0.8; R[i] = Math.tanh(R[i] * 1.1) * 0.8; }
+  return { len, sr, a: 0, b: len, mask: [true, false], bufs: [[L, R], null], src: 'A', bpm, t: Date.now(), name: 'DEMO BED 126', demo: true };
+}
 function ensureLoopSlots() {
   if (loopUI.loaded || !engine.ctx) return loopUI.loaded;
-  loopUI.loaded = loopDb.readSlots(engine.ctx.sampleRate).then(s => { s.forEach((x, i) => { if (!loopSlots[i]) loopSlots[i] = x; }); drawMixScreen(); })
+  loopUI.loaded = loopDb.readSlots(engine.ctx.sampleRate).then(s => { s.forEach((x, i) => { if (!loopSlots[i]) loopSlots[i] = x; }); if (!loopSlots[0]) loopSlots[0] = demoBed(engine.ctx.sampleRate); drawMixScreen(); })
     .catch(e => { console.warn('loop slots', e); loopUI.msg = 'Could not read the saved slots'; });
   return loopUI.loaded;
 }
@@ -5515,7 +5534,7 @@ function loopSlotTap(n) {
 }
 async function loopSaveBank(name) {
   if (!loopSlots.some(Boolean)) { loopSay('All 4 slots are empty: nothing to save'); return; }
-  try { loopSay('Saving bank…', 8000); const nm = await loopDb.saveBank(name, loopSlots); await loopDb.saveBankArr(nm, { clips: loopArr.clips, mi: loopArr.mi, mo: loopArr.mo, grid: loopArr.grid }); loopSay(`Bank "${nm}" saved`, 2500); }
+  try { loopSay('Saving bank…', 8000); const nm = await loopDb.saveBank(name, loopSlots); await loopDb.saveBankArr(nm, { clips: loopArr.clips, mi: loopArr.mi, mo: loopArr.mo, grid: loopArr.grid, vol: loopArr.vol }); loopSay(`Bank "${nm}" saved`, 2500); }
   catch (e) { loopSay('Saving the bank failed: ' + e.message, 4000); }
 }
 async function loopOpenBanks() { loopUI.banks = null; loopUI.bankDel = ''; setTools('loopbanks'); try { loopUI.banks = await loopDb.listBanks(); } catch (e) { loopUI.banks = []; loopUI.msg = e.message; } drawMixScreen(); }
@@ -5524,7 +5543,7 @@ async function loopLoadBank(name) {
   try {
     loopSay(`Loading "${name}"…`, 8000);
     const s = await loopDb.loadBank(name, engine.ctx.sampleRate);
-    { const ar = await loopDb.loadBankArr(name); if (airDaw) airDaw._snapshot(); loopArr.clips = ar && Array.isArray(ar.clips) ? ar.clips : []; loopArr.mi = ar ? ar.mi || 0 : 0; loopArr.mo = ar ? ar.mo || 0 : 0; if (ar && ar.grid) loopArr.grid = ar.grid; arrSave(); if (airDaw) airDaw.dirty = true; }   // #1013
+    { const ar = await loopDb.loadBankArr(name); if (airDaw) airDaw._snapshot(); loopArr.clips = ar && Array.isArray(ar.clips) ? ar.clips : []; loopArr.mi = ar ? ar.mi || 0 : 0; loopArr.mo = ar ? ar.mo || 0 : 0; if (ar && ar.grid) loopArr.grid = ar.grid; loopArr.vol = ar && Array.isArray(ar.vol) ? ar.vol : [1, 1, 1, 1]; arrSave(); if (airDaw) airDaw.dirty = true; }   // #1013
     undoPush({ kind: 'slots', prev: loopSlots.slice() });
     for (let i = 0; i < loopDb.SLOTS; i++) { loopSlots[i] = s[i]; await loopDb.saveSlot(i + 1, s[i]); }
     if (looper.slot) looper.slot = 0;
@@ -13576,7 +13595,7 @@ window.vire._deck = { pullRecord, placeOnDeck, setMotor, dropNeedleAt, get held(
 window.vire._warp = { setVinylWarpOn, setVinylWarpLvl, armDrag, armRelease, armYawForRadius, liftNeedle };   /* #977 test hook */   // #497 test hook: put a record on a deck from the console
 window.vire._phase = { gridOf, beatPhase, phaseOff, envCache, gridCache };   // #643 test hook
 window.vire._loop = { loopFix, loopClip, loopCopy, loopPaste, loopUndo, loopUndoDo, loopDeleteBank, looper, loopSlots, loopUI, pressLooper, clearLooper, loopSlotTap, loopRegion, loopNudge, loopSaveBank, loopLoadBank, loopOpenBanks, stepLooper, releaseLooper, bedTap, padFire, loopPlayTap, loopLoadSideB, syncPads, bedBeats };   // #470 test hook (#1007 pads)
-window.vire._airdaw = { airDaw, loopArr, arrSync, arrBed, grabPress, get grabS() { return grabS; }, grabArmSync, get lastCue() { return lastCue; } };   // #1013 test hook
+window.vire._airdaw = { airDaw, loopArr, arrSync, arrBed, grabPress, get grabS() { return grabS; }, grabArmSync, get lastCue() { return lastCue; }, demoBed };   // #1013 test hook
 window.vire._art = { art, maker, openArtPage, runArtSearch, openArtRelease, useArt, pressRecord, get plNow() { return plNow; } };
 window.vire._mp = { get mp() { return mprops; }, setTab: t => { mpTab = t; } };   // #478 test hook
 window.vire._laser = { laser, laserTap, camCal, camCalStart, camCalStop };   // #415 camCal test hook   // #406 test hook
