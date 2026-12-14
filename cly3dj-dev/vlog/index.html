@@ -299,6 +299,7 @@
     <div class="pill"><span id="statusDot" class="dot warn"></span><span id="statusTxt">READY</span></div>
     <button id="btnDeckQuick" class="icon-btn" style="display:none;" title="Turntable in selfie mode (reaction videos)">💿 DECK</button>
     <button id="btnRearTarget" class="icon-btn amber" style="display:none;">DRAG: GEAR</button>
+    <button id="btnGoboDone" class="icon-btn amber" style="display:none;">✓ GOBO DONE</button>
     <button id="btnSetup" class="icon-btn">⚙ SETUP</button>
   </div>
 
@@ -419,7 +420,24 @@
     </div>
 
     <div class="field" id="noirBox" style="display:none">
-      <div class="field-row"><span>Window Blinds</span><span id="vBlinds">70%</span></div>
+      <span>Shadows</span>
+      <div class="seg seg3">
+        <button id="shSlats" class="active">SLATS</button>
+        <button id="shGobo">GOBO</button>
+        <button id="shBoth">BOTH</button>
+      </div>
+      <div id="goboBox" style="display:none;margin-top:6px">
+        <div class="field-row"><span>Gobo Darkness</span><span id="vGobo">75%</span></div>
+        <input id="goboSlider" type="range" min="10" max="100" step="5" value="75" />
+        <div class="field-row"><span>Gobo Softness</span><span id="vGoboSoft">30%</span></div>
+        <input id="goboSoftSlider" type="range" min="0" max="100" step="5" value="30" />
+        <div class="seg" style="margin-top:6px">
+          <button id="goboMove">MOVE GOBO</button>
+          <button id="goboReset">RESET GOBO</button>
+        </div>
+        <div style="font-size:11px;opacity:.7;margin-top:4px;">MOVE GOBO: drag it with one finger, pinch to size, twist with two fingers to turn. Tap ✓ GOBO DONE when it's placed.</div>
+      </div>
+      <div class="field-row" style="margin-top:6px"><span>Window Blinds</span><span id="vBlinds">70%</span></div>
       <input id="blindsSlider" type="range" min="0" max="100" step="5" value="70" />
       <div class="field-row"><span>Slat Angle</span><span id="vBAng">-12°</span></div>
       <input id="bAngSlider" type="range" min="-60" max="60" step="1" value="-12" />

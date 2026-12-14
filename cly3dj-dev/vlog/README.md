@@ -114,6 +114,7 @@ Runs live in one WebGL pass over both the camera feed and 3D overlays (previewed
 - Your voice and the music go through a limiter before they are recorded, so loud moments don't distort.
 
 ### 5b. Film Noir (`⚙ SETUP`)
+- **Shadows**: SLATS (window blinds), GOBO (one projected shadow shape; for now the Dirrogate / Gemini emblem, low-res and soft, as a placeholder) or BOTH. Gobo Darkness and Gobo Softness sliders; MOVE GOBO, then drag it with one finger, pinch to size and twist with two fingers to turn, and tap ✓ GOBO DONE (top bar). RESET GOBO puts it back in the middle.
 - **Live Cinema FX > NOIR**: black and white with hard contrast, grain and shadows of window blinds across you and the wall. Sliders: Window Blinds (how dark the shadows are), Slat Angle, Slat Size, Shadow Softness, Vignette (how dark the edges get, 0 = none). The slats bend over your face while face tracking is locked, and drift slowly. GREEN HUD: COLOUR keeps the visor's green text in colour in a black-and-white picture.
 
 ### 6. Push to Talk (`⚙ SETUP`)

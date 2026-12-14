@@ -28,6 +28,9 @@ uniform vec3 uFace;       // face centre (uv) + radius (frame heights): slats be
 uniform float uAccent;    // keep saturated green (the visor HUD) in colour
 uniform float uAspect;
 uniform float uVig;       // #1016 NOIR vignette 0..1
+uniform sampler2D uGoboTex; // #1020 NOIR gobo: alpha = shadow
+uniform vec4 uGobo;       // centre (screen uv, y down), size (frame heights), turn (rad)
+uniform float uGoboAmt;   // 0 = off
 varying vec2 vUv;
 
 float hash12(vec2 p) {
@@ -131,6 +134,14 @@ void main() {
       float band = smoothstep(0.0, sf, f) * (1.0 - smoothstep(0.52, 0.52 + sf, f));
       shade = mix(1.0, 0.22 + band * 0.88, uBlind.x);
     }
+    if (uGoboAmt > 0.001) {
+      vec2 gp = (vUv - uGobo.xy) * vec2(uAspect, 1.0);
+      float gc = cos(uGobo.w), gs = sin(uGobo.w);
+      vec2 gq = vec2(gc * gp.x + gs * gp.y, -gs * gp.x + gc * gp.y) / max(uGobo.z, 0.01) + 0.5;
+      float gm = 0.0;
+      if (gq.x > 0.0 && gq.y > 0.0 && gq.x < 1.0 && gq.y < 1.0) gm = texture2D(uGoboTex, gq).a;
+      shade *= 1.0 - gm * uGoboAmt * 0.9;
+    }
     vec3 nc = clamp(mono * shade, 0.0, 1.0);
     float green = orig.g - max(orig.r, orig.b);
     float acc = smoothstep(0.07, 0.22, green) * smoothstep(0.18, 0.40, orig.g) * uAccent;
@@ -211,9 +222,19 @@ export class CinemaFX {
     this.gl = gl;
     this.prog = prog;
     this.tex = tex;
-    for (const k of ['uTex', 'uTexel', 'uTime', 'uStrength', 'uHalo', 'uVeil', 'uCa', 'uGrain', 'uMiami', 'uHaloTint', 'uNoir', 'uBlind', 'uFace', 'uAccent', 'uAspect', 'uVig']) {
+    for (const k of ['uTex', 'uTexel', 'uTime', 'uStrength', 'uHalo', 'uVeil', 'uCa', 'uGrain', 'uMiami', 'uHaloTint', 'uNoir', 'uBlind', 'uFace', 'uAccent', 'uAspect', 'uVig', 'uGoboTex', 'uGobo', 'uGoboAmt']) {
       this.u[k] = gl.getUniformLocation(prog, k);
     }
+  }
+
+  // #1020 the gobo picture (a canvas; its alpha is the shadow). Uploaded only when it changes.
+  setGobo(canvas) {
+    const gl = this.gl; if (!gl || !canvas) return;
+    if (!this.goboTex) {
+      this.goboTex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, this.goboTex);
+      for (const [k, v] of [[gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE], [gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+    } else gl.bindTexture(gl.TEXTURE_2D, this.goboTex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, canvas);
   }
 
   apply(srcCanvas, dstCtx, presetKey, strength, timeSec, nx = null) {
@@ -248,6 +269,12 @@ export class CinemaFX {
     gl.uniform1f(this.u.uAccent, n.accent ? 1 : 0);
     gl.uniform1f(this.u.uAspect, w / h);
     gl.uniform1f(this.u.uVig, (p.noir ? (n.vig || 0) : 0));
+    const gb = n.gobo;
+    if (gb && this.goboTex) {
+      gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, this.goboTex); gl.uniform1i(this.u.uGoboTex, 1);
+      gl.uniform4f(this.u.uGobo, gb.x, gb.y, gb.size, gb.rot); gl.uniform1f(this.u.uGoboAmt, gb.amt);
+      gl.activeTexture(gl.TEXTURE0);
+    } else { gl.uniform1i(this.u.uGoboTex, 1); gl.uniform1f(this.u.uGoboAmt, 0); }
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 
     dstCtx.drawImage(this.canvas, 0, 0, w, h);

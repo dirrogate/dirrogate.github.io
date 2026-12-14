@@ -109,6 +109,7 @@ const S = Object.assign({
   cinePreset: 'off',    // 'off' | 'mist' | 'miami' | 'halation'
   cineStr: 75,          // 0..100
   blinds: 70, bAng: -12, bSize: 8, bSoft: 8, vig: 45, accent: true,   // #1007 NOIR window blinds
+  noirShadow: 'slats', goboAmt: 75, goboSoft: 30, goboX: 0.5, goboY: 0.32, goboS: 0.55, goboRot: 0,   // #1020 NOIR gobo
   ptt: 'off',           // #963 'off' | 'lips' | 'voice'
   duck: true,           // #963 music ducks under the voice in the recording while TALK is held
   micClean: true,       // #1017 mic without the phone's echo / noise / gain filters (wired headset)
@@ -181,6 +182,24 @@ scene.add(gearRig.root);
 const holo = new HoloScroller();
 scene.add(holo.mesh);
 const cinemaFx = new CinemaFX();
+// #1020 NOIR gobo: one shadow silhouette (placeholder: the Dirrogate / Gemini emblem, drawn low-res and blurred like a
+// projected gobo). Its alpha is the shadow. Rebuilt only when the softness changes.
+let goboEdit = false;
+const goboImg = new Image();
+const goboCanvas = document.createElement('canvas'); goboCanvas.width = goboCanvas.height = 256;
+const goboSmall = document.createElement('canvas'); goboSmall.width = goboSmall.height = 48;
+let goboBuiltSoft = -1;
+function buildGobo() {
+  if (!goboImg.complete || !goboImg.naturalWidth) return;
+  const sc = goboSmall.getContext('2d'); sc.clearRect(0, 0, 48, 48); sc.drawImage(goboImg, 4, 4, 40, 40);
+  const g = goboCanvas.getContext('2d'); g.clearRect(0, 0, 256, 256);
+  g.filter = 'blur(' + (1 + S.goboSoft * 0.14).toFixed(1) + 'px)'; g.imageSmoothingEnabled = true;
+  g.drawImage(goboSmall, 0, 0, 256, 256); g.filter = 'none';
+  cinemaFx.setGobo(goboCanvas); goboBuiltSoft = S.goboSoft;
+}
+goboImg.onload = buildGobo;
+goboImg.src = '../img/dirro_emblem.png';
+function goboOn() { return S.cinePreset === 'noir' && S.noirShadow !== 'slats'; }
 
 // ---- Live phosphor-green VR visor HUD ----
 const hudCanvas = document.createElement('canvas');
@@ -896,6 +915,8 @@ const raycaster = new THREE.Raycaster();
 const ndc = new THREE.Vector2();
 let pinchDist0 = 0, pinchScale0 = 1, dragX0 = 0, dragY0 = 0, tx0 = 0, ty0 = 0;
 let dragTargetObj = null;
+let twist0 = 0, rot0 = 0;
+const GOBO_T = { getX: () => S.goboX, setX() {}, getY: () => S.goboY, setY() {}, getS: () => S.goboS, setS: v => { S.goboS = THREE.MathUtils.clamp(v, 0.08, 2.5); } };   // #1020
 let faderDragging = false, faderStartY = 0, faderStartVol = 72;
 let armDragging = false, armStartX = 0, armStartProg = 0, armCurProg = 0;
 let glassesHit = null, glassesDragging = false, glassesStartY = 0, glassesStartLift = 0;
@@ -987,8 +1008,10 @@ outCanvas.addEventListener('pointerdown', e => {
     pendingTap = null;
     maxMovePx = 0;
     wasPinch = false;
-    const deckGrab = inSelfieDeck() ? pickRearTarget(e.clientX, e.clientY, true) : null;
-    if (deckGrab || faderDragging || armDragging || pendingTap) {
+    const deckGrab = (goboEdit && goboOn()) ? null : inSelfieDeck() ? pickRearTarget(e.clientX, e.clientY, true) : null;
+    if (goboEdit && goboOn()) {
+      dragTargetObj = GOBO_T;   // #1020 MOVE GOBO: every touch goes to the gobo
+    } else if (deckGrab || faderDragging || armDragging || pendingTap) {
       dragTargetObj = deckGrab;   // #1003 SELFIE DECK: fader, tonearm, buttons, sleeve and gear drag work as on the rear cam
     } else if (facing === 'user') {
       setRayFromClient(e.clientX, e.clientY);
@@ -1020,6 +1043,7 @@ outCanvas.addEventListener('pointerdown', e => {
       const [a, b] = [...pointers.values()];
       pinchDist0 = Math.hypot(a.x - b.x, a.y - b.y) || 1;
       pinchScale0 = dragTargetObj.getS();
+      twist0 = Math.atan2(b.y - a.y, b.x - a.x); rot0 = S.goboRot;
     }
   }
 });
@@ -1057,6 +1081,7 @@ outCanvas.addEventListener('pointermove', e => {
     const rect = outCanvas.getBoundingClientRect();
     const dx = (e.clientX - dragX0) / Math.max(1, rect.width);
     const dy = (e.clientY - dragY0) / Math.max(1, rect.height);
+    if (dragTargetObj === GOBO_T) { S.goboX = THREE.MathUtils.clamp(tx0 + dx, -0.2, 1.2); S.goboY = THREE.MathUtils.clamp(ty0 + dy, -0.2, 1.2); return; }
     const spanX = S.format === 'landscape' ? 1.5 : 0.9;
     dragTargetObj.setX(tx0 + dx * spanX);
     dragTargetObj.setY(ty0 - dy * 1.15);
@@ -1065,6 +1090,7 @@ outCanvas.addEventListener('pointermove', e => {
     const [a, b] = [...pointers.values()];
     const d = Math.hypot(a.x - b.x, a.y - b.y);
     dragTargetObj.setS(pinchScale0 * (d / pinchDist0));
+    if (dragTargetObj === GOBO_T) { S.goboRot = rot0 + (Math.atan2(b.y - a.y, b.x - a.x) - twist0); return; }
     applyVisualSettings();
   }
 });
@@ -1411,7 +1437,8 @@ function loop(now) {
 
   // 3. Live single-pass Cinema FX (Black Pro-Mist, 35mm Halation, Corner CA, MIAMI Grade, Film Grain)
   if (S.cinePreset && S.cinePreset !== 'off' && S.cineStr > 0) {
-    const nx = S.cinePreset === 'noir' ? { blinds: S.blinds / 100, angle: S.bAng * Math.PI / 180, size: S.bSize / 100, soft: S.bSoft / 100, vig: S.vig / 100, accent: S.accent, face: faceSpot() } : null;
+    if (goboOn() && goboBuiltSoft !== S.goboSoft) buildGobo();
+    const nx = S.cinePreset === 'noir' ? { gobo: goboOn() ? { x: S.goboX, y: S.goboY, size: S.goboS, rot: S.goboRot, amt: S.goboAmt / 100 } : null, blinds: S.noirShadow === 'gobo' ? 0 : S.blinds / 100, angle: S.bAng * Math.PI / 180, size: S.bSize / 100, soft: S.bSoft / 100, vig: S.vig / 100, accent: S.accent, face: faceSpot() } : null;
     cinemaFx.apply(outCanvas, outCtx, S.cinePreset, S.cineStr / 100, now * 0.001, nx);
   }
 
@@ -1498,6 +1525,13 @@ function syncCinemaUI() {
   si('bSoftSlider', S.bSoft); sv('vBSoft', S.bSoft + '%');
   si('vigSlider', S.vig); sv('vVig', S.vig + '%');
   for (const [id, on] of [['accOff', !S.accent], ['accOn', S.accent]]) { const e = document.getElementById(id); if (e) e.classList.toggle('active', on); }
+  for (const [id, v] of [['shSlats', 'slats'], ['shGobo', 'gobo'], ['shBoth', 'both']]) { const e = document.getElementById(id); if (e) e.classList.toggle('active', S.noirShadow === v); }
+  const gbx = document.getElementById('goboBox'); if (gbx) gbx.style.display = S.noirShadow !== 'slats' ? '' : 'none';
+  si('goboSlider', S.goboAmt); sv('vGobo', S.goboAmt + '%');
+  si('goboSoftSlider', S.goboSoft); sv('vGoboSoft', S.goboSoft + '%');
+  if (!goboOn()) goboEdit = false;
+  const gm = document.getElementById('goboMove'); if (gm) gm.classList.toggle('active', goboEdit);
+  const gd = document.getElementById('btnGoboDone'); if (gd) gd.style.display = goboEdit ? '' : 'none';
   fxStrSlider.value = String(S.cineStr);
   vFxStr.textContent = S.cineStr + '%';
 }
@@ -1513,6 +1547,12 @@ for (const [id, key] of [['blindsSlider', 'blinds'], ['bAngSlider', 'bAng'], ['b
   const e = document.getElementById(id); if (e) e.oninput = () => { S[key] = Number(e.value); syncCinemaUI(); saveState(); };
 }
 for (const [id, v] of [['accOff', false], ['accOn', true]]) { const e = document.getElementById(id); if (e) e.onclick = () => { S.accent = v; syncCinemaUI(); saveState(); }; }
+// #1020 gobo
+for (const [id, v] of [['shSlats', 'slats'], ['shGobo', 'gobo'], ['shBoth', 'both']]) { const e = document.getElementById(id); if (e) e.onclick = () => { S.noirShadow = v; syncCinemaUI(); saveState(); }; }
+for (const [id, key] of [['goboSlider', 'goboAmt'], ['goboSoftSlider', 'goboSoft']]) { const e = document.getElementById(id); if (e) e.oninput = () => { S[key] = Number(e.value); syncCinemaUI(); saveState(); }; }
+{ const e = document.getElementById('goboMove'); if (e) e.onclick = () => { goboEdit = true; drawer.classList.remove('open'); syncCinemaUI(); toast('Drag the gobo, pinch to size, twist to turn', 2400); }; }
+{ const e = document.getElementById('goboReset'); if (e) e.onclick = () => { Object.assign(S, { goboX: 0.5, goboY: 0.32, goboS: 0.55, goboRot: 0 }); saveState(); toast('Gobo back in the middle', 1400); }; }
+{ const e = document.getElementById('btnGoboDone'); if (e) e.onclick = () => { goboEdit = false; syncCinemaUI(); saveState(); }; }
 
 btnRearTarget.onclick = () => {
   rearDragMode = rearDragMode === 'gear' ? (facing === 'user' ? 'lock' : 'holo') : rearDragMode === 'holo' ? 'lock' : 'gear';

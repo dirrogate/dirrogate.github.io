@@ -4322,3 +4322,8 @@ Both BEAT 1 buttons are gone for good (owner: not coming back; deck B's slot is 
 ## #1019 Vlog: teeth 20 % less shiny, eye whites less white (owner, 14 Dec: teeth too white and odd, worst with NOIR)
 - vlog.js on avatar load: teeth materials colour x0.86, roughness x1.2 + 0.08, envMapIntensity / specularIntensity / clearcoat x0.8. Eyeball materials (not corneas / lashes): a shader step darkens only bright, low-colour pixels (the whites) by 10 %, iris left alone. Both avatars. No GLB change.
 - Page loads with no errors; the look not checked on the phone. Backup backups/pre1019/. No Node restart.
+
+## #1020 Vlog NOIR gobo (owner, 14 Dec: a single silhouette gobo instead of / with the slats, pinch to size, drag to place; placeholder = the Dirrogate Gemini logo, low-res)
+- SETUP > NOIR: Shadows SLATS / GOBO / BOTH (S.noirShadow), Gobo Darkness, Gobo Softness, MOVE GOBO, RESET GOBO. Gobo = img/dirro_emblem.png drawn at 48 px and blurred up to a 256 px canvas (alpha = shadow), uploaded to the NOIR shader as a second texture (cinemafx.js setGobo, uniforms uGoboTex / uGobo (centre uv, size in frame heights, turn) / uGoboAmt); shade x (1 - alpha x darkness x 0.9), so it sits in the same black-and-white as the slats and the green HUD rule still applies. Rebuilt only when the softness changes.
+- MOVE GOBO: every touch on the picture goes to the gobo (one finger drag, two fingers pinch = size 0.08..2.5, twist = turn); ✓ GOBO DONE in the top bar ends it. Position / size / turn saved.
+- Shader checked on a grey test frame in the PC pane (shadow 128 against 210, no GL errors). Not tried on the M33. Real gobo shapes (window frame, fan, figure, palm) still to come. Backup backups/pre1020/. No Node restart.
