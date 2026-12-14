@@ -71,6 +71,7 @@ const fxOffBtn = document.getElementById('fxOff');
 const fxMistBtn = document.getElementById('fxMist');
 const fxMiamiBtn = document.getElementById('fxMiami');
 const fxHaloBtn = document.getElementById('fxHalo');
+const fxNoirBtn = document.getElementById('fxNoir');
 const fxStrSlider = document.getElementById('fxStrSlider');
 const vFxStr = document.getElementById('vFxStr');
 
@@ -107,6 +108,8 @@ const S = Object.assign({
   // Live Cinema FX (Black Pro-Mist, 35mm Halation, Corner CA, MIAMI grade, Grain)
   cinePreset: 'off',    // 'off' | 'mist' | 'miami' | 'halation'
   cineStr: 75,          // 0..100
+  blinds: 70, bAng: -12, bSize: 8, bSoft: 8, accent: true,   // #1007 NOIR window blinds
+  realFace: 'off',      // #1007 'off' | 'lips' | 'lower': the real mouth / lower face shows through the avatar
   ptt: 'off',           // #963 'off' | 'lips' | 'voice'
   duck: true,           // #963 music ducks under the voice in the recording while TALK is held
 }, (() => { try { return JSON.parse(localStorage.getItem(STORE_KEY) || '{}'); } catch { return {}; } })());
@@ -713,6 +716,62 @@ function setMorph(name, val, alpha = 0.6) {
   }
 }
 
+// ---- #1007 Real face through the avatar + face spot for the NOIR blinds ----
+let lastLm = null;
+const LIPS_IDX = [61,185,40,39,37,0,267,269,270,409,291,375,321,405,314,17,84,181,91,146];
+const LOWER_IDX = [323,361,288,397,365,379,378,400,377,152,148,176,149,150,136,172,58,132,93,205,98,2,327,425];
+const rfCanvas = document.createElement('canvas');
+const rfCtx = rfCanvas.getContext('2d');
+function camMap() {
+  const vw = camVideo.videoWidth || 1280, vh = camVideo.videoHeight || 720;
+  const k = Math.max(W / vw, H / vh), dw = vw * k, dh = vh * k;
+  return { vw, vh, k, dw, dh, ox: (W - dw) / 2, oy: (H - dh) / 2 };
+}
+function lmPx(p, m) {   // landmark (video 0..1) -> output pixels, mirrored like the selfie picture
+  const x = p.x * m.vw * m.k + m.ox, y = p.y * m.vh * m.k + m.oy;
+  return [facing === 'user' ? W - x : x, y];
+}
+function faceSpot() {   // face centre (uv) + radius (frame heights) for the blinds, or null
+  if (!lastLm || !faceLocked || facing !== 'user') return null;
+  const m = camMap(), c = lmPx(lastLm[168], m), a = lmPx(lastLm[234], m), b = lmPx(lastLm[454], m);
+  return [c[0] / W, c[1] / H, Math.hypot(a[0] - b[0], a[1] - b[1]) / H * 0.62];
+}
+function drawRealFace() {
+  if (S.realFace === 'off' || !lastLm || !faceLocked || facing !== 'user' || !camVideo.videoWidth) return;
+  const m = camMap();
+  const idx = S.realFace === 'lips' ? LIPS_IDX : LOWER_IDX;
+  let pts = idx.map(i => lmPx(lastLm[i], m));
+  const fa = lmPx(lastLm[234], m), fb = lmPx(lastLm[454], m);
+  const faceW = Math.hypot(fa[0] - fb[0], fa[1] - fb[1]);
+  if (S.realFace === 'lips') {   // a little outside the lip line
+    let cx = 0, cy = 0; for (const q of pts) { cx += q[0]; cy += q[1]; } cx /= pts.length; cy /= pts.length;
+    pts = pts.map(q => [cx + (q[0] - cx) * 1.22, cy + (q[1] - cy) * 1.32]);
+  }
+  const feather = Math.max(2, faceW * (S.realFace === 'lips' ? 0.045 : 0.07));
+  let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+  for (const q of pts) { x0 = Math.min(x0, q[0]); y0 = Math.min(y0, q[1]); x1 = Math.max(x1, q[0]); y1 = Math.max(y1, q[1]); }
+  const pad = feather * 3;
+  x0 = Math.max(0, Math.floor(x0 - pad)); y0 = Math.max(0, Math.floor(y0 - pad));
+  x1 = Math.min(W, Math.ceil(x1 + pad)); y1 = Math.min(H, Math.ceil(y1 + pad));
+  const bw = x1 - x0, bh = y1 - y0;
+  if (bw < 4 || bh < 4) return;
+  if (rfCanvas.width !== bw || rfCanvas.height !== bh) { rfCanvas.width = bw; rfCanvas.height = bh; } else rfCtx.clearRect(0, 0, bw, bh);
+  rfCtx.save();
+  rfCtx.filter = 'blur(' + feather.toFixed(1) + 'px)';
+  rfCtx.fillStyle = '#fff';
+  rfCtx.beginPath();
+  pts.forEach((q, i) => i ? rfCtx.lineTo(q[0] - x0, q[1] - y0) : rfCtx.moveTo(q[0] - x0, q[1] - y0));
+  rfCtx.closePath(); rfCtx.fill();
+  rfCtx.restore();
+  rfCtx.save();
+  rfCtx.globalCompositeOperation = 'source-in';
+  rfCtx.setTransform(1, 0, 0, 1, -x0, -y0);
+  if (facing === 'user') { rfCtx.translate(W, 0); rfCtx.scale(-1, 1); }
+  rfCtx.drawImage(camVideo, m.ox, m.oy, m.dw, m.dh);
+  rfCtx.restore();
+  outCtx.drawImage(rfCanvas, x0, y0);
+}
+
 function stepTracking(now, dt) {
   stepTalk(now);
   const rms = readMicRms() * gateLips();   // #963 push to talk: no mouth movement unless TALK is held
@@ -732,6 +791,7 @@ function stepTracking(now, dt) {
           smoothQuat.slerp(_q, Math.min(1, dt * 26));
         }
         const lm = res.faceLandmarks[0];
+        lastLm = lm;
         const le = lm[33], re = lm[263], nose = lm[168];
         if (le && re && nose) {
           const vw = camVideo.videoWidth || 1280, vh = camVideo.videoHeight || 720;
@@ -1279,6 +1339,7 @@ function loop(now) {
       outCtx.globalAlpha = avAlpha;
       outCtx.drawImage(glCanvas, 0, 0, W, H);
       outCtx.restore();
+      drawRealFace();   // #1007 real mouth / lower face over the avatar, under the visor
     }
     // Pass 2: Render VR Glasses (+ SELFIE DECK, same pass, no extra render) 100% opaque on top
     if (wantGlasses || wantDeck) {
@@ -1330,7 +1391,8 @@ function loop(now) {
 
   // 3. Live single-pass Cinema FX (Black Pro-Mist, 35mm Halation, Corner CA, MIAMI Grade, Film Grain)
   if (S.cinePreset && S.cinePreset !== 'off' && S.cineStr > 0) {
-    cinemaFx.apply(outCanvas, outCtx, S.cinePreset, S.cineStr / 100, now * 0.001);
+    const nx = S.cinePreset === 'noir' ? { blinds: S.blinds / 100, angle: S.bAng * Math.PI / 180, size: S.bSize / 100, soft: S.bSoft / 100, accent: S.accent, face: faceSpot() } : null;
+    cinemaFx.apply(outCanvas, outCtx, S.cinePreset, S.cineStr / 100, now * 0.001, nx);
   }
 
   if (cfr) cfr.tick(now);   // #1006 constant 24 fps encode of the finished frame
@@ -1406,6 +1468,15 @@ function syncCinemaUI() {
   fxMistBtn.classList.toggle('active', S.cinePreset === 'mist');
   fxMiamiBtn.classList.toggle('active', S.cinePreset === 'miami');
   fxHaloBtn.classList.toggle('active', S.cinePreset === 'halation');
+  if (fxNoirBtn) fxNoirBtn.classList.toggle('active', S.cinePreset === 'noir');
+  const nb = document.getElementById('noirBox'); if (nb) nb.style.display = S.cinePreset === 'noir' ? '' : 'none';
+  const sv = (id, t) => { const e = document.getElementById(id); if (e) e.textContent = t; };
+  const si = (id, v) => { const e = document.getElementById(id); if (e) e.value = String(v); };
+  si('blindsSlider', S.blinds); sv('vBlinds', S.blinds + '%');
+  si('bAngSlider', S.bAng); sv('vBAng', S.bAng + '°');
+  si('bSizeSlider', S.bSize); sv('vBSize', S.bSize + '%');
+  si('bSoftSlider', S.bSoft); sv('vBSoft', S.bSoft + '%');
+  for (const [id, on] of [['accOff', !S.accent], ['accOn', S.accent], ['rfOff', S.realFace === 'off'], ['rfLips', S.realFace === 'lips'], ['rfLower', S.realFace === 'lower']]) { const e = document.getElementById(id); if (e) e.classList.toggle('active', on); }
   fxStrSlider.value = String(S.cineStr);
   vFxStr.textContent = S.cineStr + '%';
 }
@@ -1415,6 +1486,15 @@ fxMistBtn.onclick = () => { S.cinePreset = 'mist'; syncCinemaUI(); saveState(); 
 fxMiamiBtn.onclick = () => { S.cinePreset = 'miami'; syncCinemaUI(); saveState(); toast('MIAMI Grade + Black Pro-Mist', 1800); };
 fxHaloBtn.onclick = () => { S.cinePreset = 'halation'; syncCinemaUI(); saveState(); toast('35mm Club Halation + Mist + CA', 1800); };
 fxStrSlider.oninput = () => { S.cineStr = Number(fxStrSlider.value); syncCinemaUI(); saveState(); };
+// #1007 NOIR + blinds + real face
+if (fxNoirBtn) fxNoirBtn.onclick = () => { S.cinePreset = 'noir'; syncCinemaUI(); saveState(); toast('Film noir + window blinds', 1800); };
+for (const [id, key] of [['blindsSlider', 'blinds'], ['bAngSlider', 'bAng'], ['bSizeSlider', 'bSize'], ['bSoftSlider', 'bSoft']]) {
+  const e = document.getElementById(id); if (e) e.oninput = () => { S[key] = Number(e.value); syncCinemaUI(); saveState(); };
+}
+for (const [id, v] of [['accOff', false], ['accOn', true]]) { const e = document.getElementById(id); if (e) e.onclick = () => { S.accent = v; syncCinemaUI(); saveState(); }; }
+for (const [id, v, msg] of [['rfOff', 'off', 'Avatar face'], ['rfLips', 'lips', 'Real lips through the avatar'], ['rfLower', 'lower', 'Real face from the nose down']]) {
+  const e = document.getElementById(id); if (e) e.onclick = () => { S.realFace = v; syncCinemaUI(); saveState(); toast(v !== 'off' && S.trackMode !== 'auto' ? msg + ' (needs 6DOF FACE TRACK)' : msg, 1800); };
+}
 
 btnRearTarget.onclick = () => {
   rearDragMode = rearDragMode === 'gear' ? (facing === 'user' ? 'lock' : 'holo') : rearDragMode === 'holo' ? 'lock' : 'gear';

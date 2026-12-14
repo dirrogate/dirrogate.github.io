@@ -186,6 +186,8 @@
   .seg.seg3 button { font-size: 11px; padding: 8px 4px; }
   .seg.seg4 { grid-template-columns: repeat(4, 1fr); gap: 6px; }
   .seg.seg4 button { font-size: 10.5px; padding: 8px 3px; }
+  .seg.seg5 { grid-template-columns: repeat(5, 1fr); gap: 5px; }
+  .seg.seg5 button { font-size: 9.5px; padding: 8px 2px; }
   .seg button {
     background: rgba(6, 9, 15, 0.85); border: 1px solid rgba(255,255,255,0.16);
     color: var(--muted); padding: 8px 6px; border-radius: 9px;
@@ -397,13 +399,40 @@
     </div>
 
     <div class="field">
-      <span>Live Cinema FX (Mist · Halation · CA · Grain)</span>
-      <div class="seg seg4">
+      <span>Live Cinema FX (Mist · Halation · Noir · Grain)</span>
+      <div class="seg seg5">
         <button id="fxOff" class="active">OFF</button>
         <button id="fxMist">MIST 1/2</button>
         <button id="fxMiami">MIAMI</button>
         <button id="fxHalo">HALATION</button>
+        <button id="fxNoir">NOIR</button>
       </div>
+    </div>
+
+    <div class="field" id="noirBox" style="display:none">
+      <div class="field-row"><span>Window Blinds</span><span id="vBlinds">70%</span></div>
+      <input id="blindsSlider" type="range" min="0" max="100" step="5" value="70" />
+      <div class="field-row"><span>Slat Angle</span><span id="vBAng">-12°</span></div>
+      <input id="bAngSlider" type="range" min="-60" max="60" step="1" value="-12" />
+      <div class="field-row"><span>Slat Size</span><span id="vBSize">8%</span></div>
+      <input id="bSizeSlider" type="range" min="3" max="20" step="1" value="8" />
+      <div class="field-row"><span>Shadow Softness</span><span id="vBSoft">8%</span></div>
+      <input id="bSoftSlider" type="range" min="1" max="30" step="1" value="8" />
+      <div class="seg" style="margin-top:6px">
+        <button id="accOff">GREEN HUD: B&amp;W</button>
+        <button id="accOn" class="active">GREEN HUD: COLOUR</button>
+      </div>
+      <div style="font-size:11px;opacity:.7;margin-top:4px;">Black and white with hard contrast and shadows of window blinds. The slats bend over your face. The visor's green HUD can stay in colour.</div>
+    </div>
+
+    <div class="field">
+      <span>Real Face (with the visor on)</span>
+      <div class="seg seg3">
+        <button id="rfOff" class="active">AVATAR</button>
+        <button id="rfLips">REAL LIPS</button>
+        <button id="rfLower">REAL LOWER FACE</button>
+      </div>
+      <div style="font-size:11px;opacity:.7;margin-top:4px;">Your real mouth (or face from the nose down) shows through the avatar, with a soft edge. Needs 6DOF FACE TRACK. Looks best with NOIR.</div>
     </div>
 
     <div class="field">
