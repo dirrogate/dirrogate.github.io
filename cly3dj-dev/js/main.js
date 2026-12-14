@@ -5534,7 +5534,7 @@ function loopSlotTap(n) {
 }
 async function loopSaveBank(name) {
   if (!loopSlots.some(Boolean)) { loopSay('All 4 slots are empty: nothing to save'); return; }
-  try { loopSay('Saving bank…', 8000); const nm = await loopDb.saveBank(name, loopSlots); await loopDb.saveBankArr(nm, { clips: loopArr.clips, mi: loopArr.mi, mo: loopArr.mo, grid: loopArr.grid, vol: loopArr.vol }); loopSay(`Bank "${nm}" saved`, 2500); }
+  try { loopSay('Saving bank…', 8000); const nm = await loopDb.saveBank(name, loopSlots); await loopDb.saveBankArr(nm, { on: loopArr.on, clips: loopArr.clips, mi: loopArr.mi, mo: loopArr.mo, grid: loopArr.grid, vol: loopArr.vol }); loopSay(`Bank "${nm}" saved`, 2500); }
   catch (e) { loopSay('Saving the bank failed: ' + e.message, 4000); }
 }
 async function loopOpenBanks() { loopUI.banks = null; loopUI.bankDel = ''; setTools('loopbanks'); try { loopUI.banks = await loopDb.listBanks(); } catch (e) { loopUI.banks = []; loopUI.msg = e.message; } drawMixScreen(); }
@@ -5543,7 +5543,7 @@ async function loopLoadBank(name) {
   try {
     loopSay(`Loading "${name}"…`, 8000);
     const s = await loopDb.loadBank(name, engine.ctx.sampleRate);
-    { const ar = await loopDb.loadBankArr(name); if (airDaw) airDaw._snapshot(); loopArr.clips = ar && Array.isArray(ar.clips) ? ar.clips : []; loopArr.mi = ar ? ar.mi || 0 : 0; loopArr.mo = ar ? ar.mo || 0 : 0; if (ar && ar.grid) loopArr.grid = ar.grid; loopArr.vol = ar && Array.isArray(ar.vol) ? ar.vol : [1, 1, 1, 1]; arrSave(); if (airDaw) airDaw.dirty = true; }   // #1013
+    { const ar = await loopDb.loadBankArr(name); if (airDaw) airDaw._snapshot(); loopArr.clips = ar && Array.isArray(ar.clips) ? ar.clips : []; loopArr.mi = ar ? ar.mi || 0 : 0; loopArr.mo = ar ? ar.mo || 0 : 0; if (ar && ar.grid) loopArr.grid = ar.grid; if (ar && typeof ar.on === "boolean") loopArr.on = ar.on; loopArr.vol = ar && Array.isArray(ar.vol) ? ar.vol : [1, 1, 1, 1]; arrSave(); if (airDaw) airDaw.dirty = true; }   // #1013
     undoPush({ kind: 'slots', prev: loopSlots.slice() });
     for (let i = 0; i < loopDb.SLOTS; i++) { loopSlots[i] = s[i]; await loopDb.saveSlot(i + 1, s[i]); }
     if (looper.slot) looper.slot = 0;

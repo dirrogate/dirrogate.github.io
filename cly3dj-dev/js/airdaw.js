@@ -34,7 +34,7 @@ export class AirDaw {
     // the take as an up / down offset, so it reads as a waveform travelling into the lane. One draw call, only while grabbing.
     this.fN = 320; const fg = new THREE.BufferGeometry();
     fg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(this.fN * 3), 3)); fg.setAttribute('color', new THREE.BufferAttribute(new Float32Array(this.fN * 3), 3));
-    this.flowPts = new THREE.Points(fg, new THREE.PointsMaterial({ size: 0.0095, vertexColors: true, transparent: true, depthWrite: false, toneMapped: false,
+    this.flowPts = new THREE.Points(fg, new THREE.PointsMaterial({ size: 0.01045, vertexColors: true, transparent: true, depthWrite: false, toneMapped: false,
       blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor }));
     this.flowPts.frustumCulled = false; this.flowPts.visible = false; this.flowPts.renderOrder = 10; rig.add(this.flowPts);
     this.fU = new Float32Array(this.fN); this.fA = new Float32Array(this.fN); this.fT = 0; this.fFade = 0;
@@ -210,7 +210,7 @@ export class AirDaw {
       const w = 1 - u, x = w * w * P0.x + 2 * w * u * P1.x + u * u * P2.x, z = w * w * P0.z + 2 * w * u * P1.z + u * u * P2.z;
       const y = w * w * P0.y + 2 * w * u * P1.y + u * u * P2.y + this.fA[i] * 0.09 * Math.sin(Math.PI * u) * sc;
       pos.setXYZ(i, x, y, z);
-      const k = Math.sin(Math.PI * Math.min(1, u * 1.1)) * this.fFade * this.dim, m = u;   // red at the record, cyan at the lane
+      const k = 1.1 * Math.sin(Math.PI * Math.min(1, u * 1.1)) * this.fFade * this.dim, m = u;   // red at the record, cyan at the lane
       col.setXYZ(i, (1 - m * 0.7) * k, (0.35 + m * 0.5) * k, (0.35 + m * 0.65) * k);
     }
     pos.needsUpdate = true; col.needsUpdate = true;

@@ -4380,3 +4380,8 @@ Both BEAT 1 buttons are gone for good (owner: not coming back; deck B's slot is 
 - The grab's flight: while a LOOP grab runs (and the panel is on) 320 points stream along an arc from the grabbed deck's stylus (deck = the grabbed channel, tonearm stylusLocal) to the growing end of the clip on its lane, each launched with the take's current level as an up / down offset (a travelling waveform), red at the record turning cyan at the lane, ~0.9 s flight. One extra draw call while grabbing, fades out after. Same layer as the panel (CAM: ON/OFF).
 - PC pane: front and back views, knobs, demo bed level, flight from deck A to the panel. Owner's slot files backed up and restored. Not tried on the Quest.
 - sw.js v454. No Node restart. Backup backups/pre1016/.
+
+## #1017 Banks keep the whole song; grab flight 10 % brighter and bigger (owner, 15 Dec)
+- SAVE BANK already stored the 4 slot loops (with their IN / OUT) and the arrangement (clips, master IN / OUT, grid, lane volumes, #1016). Now it also stores whether the arrangement plays (loopArr.on), and LOAD BANK puts it back. Older banks without it keep the current setting.
+- AIR DAW grab flight: point size 0.0095 -> 0.01045 m, colours x1.1 (for the cameras).
+- Released #1012 to #1017 to cly3dj (owner OK). sw.js v455. No Node restart. Backup backups/pre1017/.
