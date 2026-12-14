@@ -31,8 +31,8 @@ function tubeParts() {
     uniforms: { uT: { value: 0 } },
     vertexShader: 'varying vec3 vN; varying vec3 vV; varying float vX; void main(){ vX = position.x; vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vV = -mv.xyz; gl_Position = projectionMatrix * mv; }',
     fragmentShader: 'uniform float uT; varying vec3 vN; varying vec3 vV; varying float vX; void main(){ float f = 1.0 - abs(dot(normalize(vN), normalize(vV))); float a = 0.04 + 0.62 * pow(f, 2.4) + 0.05 * smoothstep(0.92, 1.0, sin(vX * 40.0 - uT * 3.0)); gl_FragColor = vec4(vec3(0.45, 0.9, 1.0) * a, a); }' });
-  const cap = new THREE.TorusGeometry(TR * 1.08, 0.0055, 8, 28); cap.rotateY(Math.PI / 2);
-  const cm = new THREE.MeshBasicMaterial({ color: 0xffd65a, toneMapped: false });
+  const cap = new THREE.SphereGeometry(TR, 28, 10, 0, Math.PI * 2, 0, Math.PI / 2); cap.rotateZ(-Math.PI / 2);   // #1018b closed capsule ends in the same glass (dome toward +x)
+  const cm = gm;
   const plane = new THREE.PlaneGeometry(1, 1);
   TGEO = { glass, gm, cap, cm, plane }; return TGEO;
 }
@@ -329,9 +329,9 @@ export class AirDaw {
       const wcv = document.createElement('canvas'); wcv.width = 512; wcv.height = 96; const wtex = new THREE.CanvasTexture(wcv); wtex.colorSpace = THREE.SRGBColorSpace;
       const lcv = document.createElement('canvas'); lcv.width = 340; lcv.height = 96; const ltex = new THREE.CanvasTexture(lcv); ltex.colorSpace = THREE.SRGBColorSpace;
       const gl = new THREE.Mesh(glass, gm), wv = new THREE.Mesh(plane, new THREE.MeshBasicMaterial({ map: wtex, transparent: true, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }));
-      const caps = new THREE.InstancedMesh(cap, cm, 2), lab = new THREE.Mesh(plane, new THREE.MeshBasicMaterial({ map: ltex, transparent: true, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }));
-      gl.renderOrder = 12; wv.renderOrder = 11; lab.renderOrder = 13; lab.scale.set(LBW, LBH, 1); wv.scale.y = TR * 1.6;
-      for (const o of [gl, wv, caps, lab]) { o.frustumCulled = false; g.add(o); }
+      const caps = [new THREE.Mesh(cap, cm), new THREE.Mesh(cap, cm)], lab = new THREE.Mesh(plane, new THREE.MeshBasicMaterial({ map: ltex, transparent: true, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }));
+      caps[0].rotation.y = Math.PI; caps[0].renderOrder = caps[1].renderOrder = 12; gl.renderOrder = 12; wv.renderOrder = 11; lab.renderOrder = 13; lab.scale.set(LBW, LBH, 1); wv.scale.y = TR * 1.6;
+      for (const o of [gl, wv, ...caps, lab]) { o.frustumCulled = false; g.add(o); }
       T = { g, gl, wv, caps, lab, wcv, wtex, lcv, ltex, C: ref.C || null, L0, E0: new THREE.Vector3(), E1: new THREE.Vector3(), dirty: true, held: 0, lastR: -1 };
       const dir = new THREE.Vector3(1, 0, 0).applyQuaternion(this.obj.quaternion), L = L0 / this._rate(T);
       T.E0.copy(Pr).addScaledVector(dir, -L / 2); T.E1.copy(Pr).addScaledVector(dir, L / 2);
@@ -355,7 +355,7 @@ export class AirDaw {
     g.fillText((p > 0.04 ? '+' : p < -0.04 ? '−' : '±') + Math.abs(p).toFixed(1) + ' %' + (bpm ? '  ' + (bpm * r).toFixed(1) : ''), 14, 66);
     T.ltex.needsUpdate = true;
   }
-  _dropTube(T) { const i = this.tubes.indexOf(T); if (i >= 0) this.tubes.splice(i, 1); this.rig.remove(T.g); T.wtex.dispose(); T.ltex.dispose(); T.wv.material.dispose(); T.lab.material.dispose(); T.caps.dispose(); for (const [k, o] of this.tgrip) if (o.T === T) this.tgrip.delete(k); this.dirty = true; }
+  _dropTube(T) { const i = this.tubes.indexOf(T); if (i >= 0) this.tubes.splice(i, 1); this.rig.remove(T.g); T.wtex.dispose(); T.ltex.dispose(); T.wv.material.dispose(); T.lab.material.dispose(); for (const [k, o] of this.tgrip) if (o.T === T) this.tgrip.delete(k); this.dirty = true; }
   _dropTubes() { for (const T of [...this.tubes]) this._dropTube(T); }
   _tubes() {
     if (!this.tubes.length) return; const A = this.api.arr, { gm } = tubeParts(); gm.uniforms.uT.value = this.t;
@@ -368,7 +368,7 @@ export class AirDaw {
       z.copy(zN).addScaledVector(x, -zN.dot(x)); if (z.lengthSq() < 1e-6) z.set(0, 1, 0).addScaledVector(x, -x.y); z.normalize(); y.crossVectors(z, x);
       T.g.position.copy(mid); T.g.quaternion.setFromRotationMatrix(M.makeBasis(x, y, z));
       const len = T.E0.distanceTo(T.E1); T.gl.scale.x = len; T.wv.scale.x = len * 0.96;
-      M.makeTranslation(-len / 2, 0, 0); T.caps.setMatrixAt(0, M); M.makeTranslation(len / 2, 0, 0); T.caps.setMatrixAt(1, M); T.caps.instanceMatrix.needsUpdate = true;
+      T.caps[0].position.x = -len / 2; T.caps[1].position.x = len / 2;
       T.lab.position.set(-len / 2 + LBW / 2, TR + LBH / 2 + 0.01, 0);
       if (T.dirty || r !== T.lastR) { T.lastR = r; T.dirty = false; this._label(T); }
     }
