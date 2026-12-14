@@ -12345,13 +12345,28 @@ function frameBody() {
     held.group.position.copy(held.attach.localToWorld(_holdOff.set(0, 0, -((held.dims || REC).R - 0.0174))));   // #257 held by its edge, 12" or 7"
     // #363 the face up (side A when the record has one) turns toward the eyes when the record is taken: the hand's +X
     // points right for both hands, so a fixed +X face showed the B side whenever it was held in the right hand
+    // #1019 deciding at the grab was a coin toss (reaching down to a deck or the crate, the hand's side points at the
+    // floor, not at the eyes), so the label often ended up facing away. Now, while the record is being lifted, the face
+    // up turns to the eyes whenever the hand's side clearly points the other way (a quick flip in the hand). Once you
+    // have looked at it (face toward you, within reading distance, 0.5 s) or after 4 s it is locked, so a wrist turn
+    // then shows the other side.
+    _hx.set(1, 0, 0).applyQuaternion(held.attach.getWorldQuaternion(_wq));
+    camera.getWorldPosition(_hh).sub(held.attach.getWorldPosition(_sp));
+    const eyeD = _hh.length(), dEye = _hx.dot(_hh) / Math.max(1e-6, eyeD);
     if (held.holdFor !== held.attach) {
-      held.holdFor = held.attach;
-      _hx.set(1, 0, 0).applyQuaternion(held.attach.getWorldQuaternion(_wq));
-      camera.getWorldPosition(_hh).sub(held.attach.getWorldPosition(_sp));
-      held.qHold = _hx.dot(_hh) >= 0 ? qHoldXR : qHoldXR2;
+      held.holdFor = held.attach; held.faceT = 0; held.faceOk = 0; held.faceLock = false;
+      held.qHold = dEye >= 0 ? qHoldXR : qHoldXR2; held.qHoldCur = held.qHold.clone();
     }
-    held.group.quaternion.copy(held.attach.getWorldQuaternion(_wq)).multiply(held.qHold);
+    if (!held.faceLock) {
+      held.faceT += dt;
+      const want = dEye > 0.35 ? qHoldXR : dEye < -0.35 ? qHoldXR2 : held.qHold;
+      if (want !== held.qHold) { held.qHold = want; held.faceOk = 0; }
+      held.faceOk = Math.abs(dEye) > 0.5 && eyeD < 0.6 ? held.faceOk + dt : 0;
+      if (held.faceOk > 0.5 || held.faceT > 4) held.faceLock = true;
+    }
+    if (!held.qHoldCur) held.qHoldCur = held.qHold.clone();
+    held.qHoldCur.slerp(held.qHold, Math.min(1, dt * 12));   // about 0.25 s flip
+    held.group.quaternion.copy(held.attach.getWorldQuaternion(_wq)).multiply(held.qHoldCur);
     // track the hand's momentum so a release can throw the record
     if (dt > 0 && held.prevOk) {
       const v = held.group.position.clone().sub(prevP).multiplyScalar(1 / dt);

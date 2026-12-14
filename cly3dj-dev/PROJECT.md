@@ -180,6 +180,7 @@ A Samsung M33 (S22 / S24 planned) films the DJ with the virtual gear composited 
 - #1016 AIR DAW: seen mirrored from the audience side; a volume knob per lane (BED + VOX, 0-150 %); DEMO BED 126 (8-bar techno loop) when slot 1 is empty, this session only; a LOOP grab shows a waveform stream flying from the stylus to the lane.
 - #1017 SAVE BANK keeps the whole song (slots, clips, master IN / OUT, lane volumes, arrangement on / off); grab flight 10 % brighter and bigger. #1012 to #1017 released to cly3dj.
 - #1018 AIR DAW: side tray handles only (carry / size), GRIP a clip or the BED out into a glass tube and stretch its ends (varispeed, BPM +/- % reading), edge stretch on the track, master BPM dial above BED, no dimming, waveform grab flight.
+- #1019 A record lifted in the hand turns its label toward your eyes (flips in the hand while lifting, locks once you've looked at it).
 
 ## Status (10 Dec)
 - **Flight case, sleeves, GoPro (#995 to #998):** the flight case has road wear in its shaders (metal rubbed brighter near the corners, grimier between; patchy laminate sheen; darker where the laminate meets the edging and near the floor); the laminate scuffs were tried and removed (#996, looked fake). Sleeve paper is matte again (#997: the #985 paper shader's 0.45 roughness made a milky sheen that washed out the art, worst on light back covers). A GoPro grabbed by the handle keeps its heading (#998): it sits in the palm but points the way it was left.
