@@ -4327,3 +4327,7 @@ Both BEAT 1 buttons are gone for good (owner: not coming back; deck B's slot is 
 - SETUP > NOIR: Shadows SLATS / GOBO / BOTH (S.noirShadow), Gobo Darkness, Gobo Softness, MOVE GOBO, RESET GOBO. Gobo = img/dirro_emblem.png drawn at 48 px and blurred up to a 256 px canvas (alpha = shadow), uploaded to the NOIR shader as a second texture (cinemafx.js setGobo, uniforms uGoboTex / uGobo (centre uv, size in frame heights, turn) / uGoboAmt); shade x (1 - alpha x darkness x 0.9), so it sits in the same black-and-white as the slats and the green HUD rule still applies. Rebuilt only when the softness changes.
 - MOVE GOBO: every touch on the picture goes to the gobo (one finger drag, two fingers pinch = size 0.08..2.5, twist = turn); ✓ GOBO DONE in the top bar ends it. Position / size / turn saved.
 - Shader checked on a grey test frame in the PC pane (shadow 128 against 210, no GL errors). Not tried on the M33. Real gobo shapes (window frame, fan, figure, palm) still to come. Backup backups/pre1020/. No Node restart.
+
+## #1021 Vlog gobo shapes (owner, 14 Dec)
+- SETUP > NOIR > Gobo Shape: WINDOW (default), FAN, FEDORA, PALM, DIRROGATE (S.goboShape). Drawn in code (vlog.js drawGoboShape, black on clear at 128 px, alpha = shadow), blurred up to 256 px by Gobo Softness; rebuilt only when shape or softness changes. No image files except the emblem.
+- Shapes checked as pictures in the PC pane. Not tried on the M33. Backup backups/pre1021/. No Node restart.
