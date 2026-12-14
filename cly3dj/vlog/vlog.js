@@ -109,9 +109,9 @@ const S = Object.assign({
   cinePreset: 'off',    // 'off' | 'mist' | 'miami' | 'halation'
   cineStr: 75,          // 0..100
   blinds: 70, bAng: -12, bSize: 8, bSoft: 8, vig: 45, accent: true,   // #1007 NOIR window blinds
-  realFace: 'off',      // #1007 'off' | 'lips' | 'lower': the real mouth / lower face shows through the avatar
   ptt: 'off',           // #963 'off' | 'lips' | 'voice'
   duck: true,           // #963 music ducks under the voice in the recording while TALK is held
+  micClean: true,       // #1017 mic without the phone's echo / noise / gain filters (wired headset)
 }, (() => { try { return JSON.parse(localStorage.getItem(STORE_KEY) || '{}'); } catch { return {}; } })());
 
 function saveState() { try { localStorage.setItem(STORE_KEY, JSON.stringify(S)); } catch {} }
@@ -471,6 +471,7 @@ const camVideo = Object.assign(document.createElement('video'), { muted: true, p
 let facing = 'user';
 let videoStream = null, micStream = null;
 let audioCtx = null, analyser = null, micBuf = null, micRms = 0;
+let micSrc = null, recTapNode = null;   // #1017
 let pitchNode = null, recAudioDest = null, recMix = null, monGain = null, voiceGate = null, musicDuck = null;
 let flipping = false;
 
@@ -489,12 +490,9 @@ function syncVoiceAudio() {
 
 async function startMic() {
   if (micStream && micStream.getAudioTracks().some(t => t.readyState === 'live')) return;
-  micStream = await navigator.mediaDevices.getUserMedia({
-    audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-    video: false
-  });
+  micStream = await navigator.mediaDevices.getUserMedia({ audio: micConstraints(), video: false });
   audioCtx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'interactive' });
-  const src = audioCtx.createMediaStreamSource(micStream);
+  const src = micSrc = audioCtx.createMediaStreamSource(micStream);
   analyser = audioCtx.createAnalyser();
   analyser.fftSize = 256;
   micBuf = new Uint8Array(analyser.fftSize);
@@ -506,6 +504,7 @@ async function startMic() {
   const recLim = audioCtx.createDynamicsCompressor();
   recLim.threshold.value = -6; recLim.knee.value = 4; recLim.ratio.value = 14; recLim.attack.value = 0.003; recLim.release.value = 0.15;
   recMix.connect(recLim).connect(recAudioDest);
+  recTapNode = recLim;
   // #963 push to talk: the voice reaches the recording through voiceGate, the music through musicDuck
   voiceGate = audioCtx.createGain(); voiceGate.gain.value = 1; voiceGate.connect(recMix);
   musicDuck = audioCtx.createGain(); musicDuck.gain.value = 1; musicDuck.connect(recMix);
@@ -528,6 +527,25 @@ async function startMic() {
   // Attach local MP3 vinyl decks to the exact same AudioContext + recAudioDest!
   vlogDecks.attachAudio(audioCtx, musicDuck);
   syncVoiceAudio();
+}
+
+// #1017 Mic processing. CLEAN (default) = the phone's echo cancelling, noise suppression and auto gain are off: with a
+// wired headset they only hurt (noise suppression takes room music for noise and pulls the voice down with it, auto gain
+// pumps). PHONE FILTERS = all three on, for the phone's own speaker + mic.
+function micConstraints() {
+  const f = S.micClean === false;
+  return { echoCancellation: f, noiseSuppression: f, autoGainControl: f, channelCount: 1 };
+}
+async function reopenMic() {
+  if (!audioCtx || !micSrc) return;
+  const old = micStream, oldSrc = micSrc;
+  const ns = await navigator.mediaDevices.getUserMedia({ audio: micConstraints(), video: false });
+  const src = audioCtx.createMediaStreamSource(ns);
+  src.connect(analyser);
+  if (pitchNode) src.connect(pitchNode); else { src.connect(voiceGate); src.connect(monGain); }
+  try { oldSrc.disconnect(); } catch {}
+  micSrc = src; micStream = ns;
+  try { old.getTracks().forEach(t => t.stop()); } catch {}
 }
 
 function readMicRms() {
@@ -603,6 +621,18 @@ function syncTalkUI() {
   if (d0) d0.onclick = () => { S.duck = false; saveState(); syncTalkUI(); };
   if (d1) d1.onclick = () => { S.duck = true; saveState(); syncTalkUI(); };
   syncTalkUI();
+  // #1017 Mic Sound
+  const syncMicUI = () => { const c = document.getElementById('micClean'), f = document.getElementById('micFilt'); if (c) c.classList.toggle('active', S.micClean !== false); if (f) f.classList.toggle('active', S.micClean === false); };
+  for (const [id, v] of [['micClean', true], ['micFilt', false]]) {
+    const e = document.getElementById(id);
+    if (e) e.onclick = async () => {
+      if ((S.micClean !== false) === v) return;
+      S.micClean = v; saveState(); syncMicUI();
+      if (recording) { toast('Mic change applies after this take', 2400); return; }
+      try { await reopenMic(); toast(v ? 'Mic: clean (no phone filters)' : 'Mic: phone filters on', 1800); } catch (err) { toast('Mic reopen failed: ' + err.message, 3000); }
+    };
+  }
+  syncMicUI();
 }
 
 function syncCameraModeUI() {
@@ -716,12 +746,8 @@ function setMorph(name, val, alpha = 0.6) {
   }
 }
 
-// ---- #1007 Real face through the avatar + face spot for the NOIR blinds ----
+// ---- face spot for the NOIR blinds (#1007; the real-face cut-out was removed in #1018) ----
 let lastLm = null;
-const LIPS_IDX = [61,185,40,39,37,0,267,269,270,409,291,375,321,405,314,17,84,181,91,146];
-const LOWER_IDX = [323,361,288,397,365,379,378,400,377,152,148,176,149,150,136,172,58,132,93,205,98,2,327,425];
-const rfCanvas = document.createElement('canvas');
-const rfCtx = rfCanvas.getContext('2d');
 function camMap() {
   const vw = camVideo.videoWidth || 1280, vh = camVideo.videoHeight || 720;
   const k = Math.max(W / vw, H / vh), dw = vw * k, dh = vh * k;
@@ -735,41 +761,6 @@ function faceSpot() {   // face centre (uv) + radius (frame heights) for the bli
   if (!lastLm || !faceLocked || facing !== 'user') return null;
   const m = camMap(), c = lmPx(lastLm[168], m), a = lmPx(lastLm[234], m), b = lmPx(lastLm[454], m);
   return [c[0] / W, c[1] / H, Math.hypot(a[0] - b[0], a[1] - b[1]) / H * 0.62];
-}
-function drawRealFace() {
-  if (S.realFace === 'off' || !lastLm || !faceLocked || facing !== 'user' || !camVideo.videoWidth) return;
-  const m = camMap();
-  const idx = S.realFace === 'lips' ? LIPS_IDX : LOWER_IDX;
-  let pts = idx.map(i => lmPx(lastLm[i], m));
-  const fa = lmPx(lastLm[234], m), fb = lmPx(lastLm[454], m);
-  const faceW = Math.hypot(fa[0] - fb[0], fa[1] - fb[1]);
-  if (S.realFace === 'lips') {   // a little outside the lip line
-    let cx = 0, cy = 0; for (const q of pts) { cx += q[0]; cy += q[1]; } cx /= pts.length; cy /= pts.length;
-    pts = pts.map(q => [cx + (q[0] - cx) * 1.22, cy + (q[1] - cy) * 1.32]);
-  }
-  const feather = Math.max(2, faceW * (S.realFace === 'lips' ? 0.045 : 0.07));
-  let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
-  for (const q of pts) { x0 = Math.min(x0, q[0]); y0 = Math.min(y0, q[1]); x1 = Math.max(x1, q[0]); y1 = Math.max(y1, q[1]); }
-  const pad = feather * 3;
-  x0 = Math.max(0, Math.floor(x0 - pad)); y0 = Math.max(0, Math.floor(y0 - pad));
-  x1 = Math.min(W, Math.ceil(x1 + pad)); y1 = Math.min(H, Math.ceil(y1 + pad));
-  const bw = x1 - x0, bh = y1 - y0;
-  if (bw < 4 || bh < 4) return;
-  if (rfCanvas.width !== bw || rfCanvas.height !== bh) { rfCanvas.width = bw; rfCanvas.height = bh; } else rfCtx.clearRect(0, 0, bw, bh);
-  rfCtx.save();
-  rfCtx.filter = 'blur(' + feather.toFixed(1) + 'px)';
-  rfCtx.fillStyle = '#fff';
-  rfCtx.beginPath();
-  pts.forEach((q, i) => i ? rfCtx.lineTo(q[0] - x0, q[1] - y0) : rfCtx.moveTo(q[0] - x0, q[1] - y0));
-  rfCtx.closePath(); rfCtx.fill();
-  rfCtx.restore();
-  rfCtx.save();
-  rfCtx.globalCompositeOperation = 'source-in';
-  rfCtx.setTransform(1, 0, 0, 1, -x0, -y0);
-  if (facing === 'user') { rfCtx.translate(W, 0); rfCtx.scale(-1, 1); }
-  rfCtx.drawImage(camVideo, m.ox, m.oy, m.dw, m.dh);
-  rfCtx.restore();
-  outCtx.drawImage(rfCanvas, x0, y0);
 }
 
 function stepTracking(now, dt) {
@@ -1164,7 +1155,7 @@ async function startCfr() {
     const c = new CfrRecorder();
     const aStream = recAudioDest ? recAudioDest.stream : micStream;
     const aTrack = aStream ? aStream.getAudioTracks()[0] : null;
-    const ok = await c.start({ canvas: outCanvas, audioTrack: aTrack, dir, sampleRate: audioCtx ? audioCtx.sampleRate : 48000, onError: m => toast(m, 4000) });
+    const ok = await c.start({ canvas: outCanvas, audioTrack: aTrack, audioNode: recTapNode, audioCtx, dir, sampleRate: audioCtx ? audioCtx.sampleRate : 48000, onError: m => toast(m, 4000) });
     if (!ok) throw new Error('no H.264 encoder');
     if (!recording) { await c.stop(); return; }   // stopped while starting
     recTake = { id, dir, meta }; cfr = c; recStartT = c.t0;
@@ -1339,7 +1330,6 @@ function loop(now) {
       outCtx.globalAlpha = avAlpha;
       outCtx.drawImage(glCanvas, 0, 0, W, H);
       outCtx.restore();
-      drawRealFace();   // #1007 real mouth / lower face over the avatar, under the visor
     }
     // Pass 2: Render VR Glasses (+ SELFIE DECK, same pass, no extra render) 100% opaque on top
     if (wantGlasses || wantDeck) {
@@ -1477,7 +1467,7 @@ function syncCinemaUI() {
   si('bSizeSlider', S.bSize); sv('vBSize', S.bSize + '%');
   si('bSoftSlider', S.bSoft); sv('vBSoft', S.bSoft + '%');
   si('vigSlider', S.vig); sv('vVig', S.vig + '%');
-  for (const [id, on] of [['accOff', !S.accent], ['accOn', S.accent], ['rfOff', S.realFace === 'off'], ['rfLips', S.realFace === 'lips'], ['rfLower', S.realFace === 'lower']]) { const e = document.getElementById(id); if (e) e.classList.toggle('active', on); }
+  for (const [id, on] of [['accOff', !S.accent], ['accOn', S.accent]]) { const e = document.getElementById(id); if (e) e.classList.toggle('active', on); }
   fxStrSlider.value = String(S.cineStr);
   vFxStr.textContent = S.cineStr + '%';
 }
@@ -1493,9 +1483,6 @@ for (const [id, key] of [['blindsSlider', 'blinds'], ['bAngSlider', 'bAng'], ['b
   const e = document.getElementById(id); if (e) e.oninput = () => { S[key] = Number(e.value); syncCinemaUI(); saveState(); };
 }
 for (const [id, v] of [['accOff', false], ['accOn', true]]) { const e = document.getElementById(id); if (e) e.onclick = () => { S.accent = v; syncCinemaUI(); saveState(); }; }
-for (const [id, v, msg] of [['rfOff', 'off', 'Avatar face'], ['rfLips', 'lips', 'Real lips through the avatar'], ['rfLower', 'lower', 'Real face from the nose down']]) {
-  const e = document.getElementById(id); if (e) e.onclick = () => { S.realFace = v; syncCinemaUI(); saveState(); toast(v !== 'off' && S.trackMode !== 'auto' ? msg + ' (needs 6DOF FACE TRACK)' : msg, 1800); };
-}
 
 btnRearTarget.onclick = () => {
   rearDragMode = rearDragMode === 'gear' ? (facing === 'user' ? 'lock' : 'holo') : rearDragMode === 'holo' ? 'lock' : 'gear';

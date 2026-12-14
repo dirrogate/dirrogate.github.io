@@ -26,6 +26,7 @@ It shares DirroDJ's 3D assets (`../models/`) and utilities (`../js/deck-glb.js`,
 - `pitch-worklet.js` — Off-main-thread dual-tap Hann-windowed granular `AudioWorkletProcessor` for real-time voice pitch shifting (`-12` to `+12` semitones, clean zero-latency bypass at `0.0 st`).
 - `cinemafx.js` — Single-pass WebGL live Cinema FX shader: Radial DoF (Circle of Isolation bokeh), Black Pro-Mist highlight bloom, 35mm warm Halation, corner Chromatic Aberration (CA), MIAMI color grade, NOIR (black and white + window-blind shadows), film grain, and vignette.
 - `cfrrec.js` — The recorder: hardware H.264 at a constant 24 fps + AAC sound, written as a normal MP4 (right length in galleries and Instagram).
+- `rectap-worklet.js` — Copies the recording mix (voice + music) to the recorder from the audio thread, so no sound is lost when the phone is busy.
 - `sw.js` — The vlog's own offline cache (faster repeat visits).
 
 ### Dedicated 3D Assets (`web/models/` & `blender/avatar_photo/`)
@@ -112,9 +113,8 @@ Runs live in one WebGL pass over both the camera feed and 3D overlays (previewed
 - If you leave the app while recording (screen off, switching apps), the take stops and is finished; back in the app, **⬇ SAVE TAKE** at the top downloads it. A take cut off by a crash can't be rebuilt (the MP4 header is written at the end). The last 3 takes are kept on the phone.
 - Your voice and the music go through a limiter before they are recorded, so loud moments don't distort.
 
-### 5b. Film Noir and Real Face (`⚙ SETUP`)
+### 5b. Film Noir (`⚙ SETUP`)
 - **Live Cinema FX > NOIR**: black and white with hard contrast, grain and shadows of window blinds across you and the wall. Sliders: Window Blinds (how dark the shadows are), Slat Angle, Slat Size, Shadow Softness, Vignette (how dark the edges get, 0 = none). The slats bend over your face while face tracking is locked, and drift slowly. GREEN HUD: COLOUR keeps the visor's green text in colour in a black-and-white picture.
-- **Real Face**: AVATAR (as before), REAL LIPS (your real mouth shows through the avatar's mouth, with a soft edge) or REAL LOWER FACE (your real face from the nose down; the visor, beanie and breastplate stay CG). Needs 6DOF FACE TRACK. NOIR hides the colour difference at the edge.
 
 ### 6. Push to Talk (`⚙ SETUP`)
 In a busy club the mic hears the crowd and your own records, and the avatar's mouth moves when you aren't speaking. Push to talk stops that.
@@ -129,6 +129,8 @@ In a busy club the mic hears the crowd and your own records, and the avatar's mo
 ---
 
 ## Quick Troubleshooting
+
+- **Voice drops out or dips when music plays in the room:** SETUP > Mic Sound > CLEAN (HEADSET MIC), the default. It turns off the phone's noise suppression, echo cancelling and auto gain, which take room music for noise and pull your voice down with it. Use PHONE FILTERS only when talking into the phone's own mic with music on its speaker. A change applies after the current take.
 - **Audio feedback while using Voice Pitch:** Keep **`MONITOR: OFF`** unless you are wearing wired/Bluetooth headphones.
 - **Face tracking doesn't load:** it now loads from the app itself (no internet needed after the first visit); if it still fails, a message says so and the mouth follows the mic only.
 - **Mouth moving with crowd noise:** turn on Push to Talk (section 6).
