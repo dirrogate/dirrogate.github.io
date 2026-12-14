@@ -4278,3 +4278,28 @@ Both BEAT 1 buttons are gone for good (owner: not coming back; deck B's slot is 
 ## #1011 SCROLLER page: Y POS is now HEIGHT of the holo scroller (owner, 14 Dec)
 - Y POS only moved the retired sine scroller. Now the slider is HEIGHT, 0.30 to 3.20 m in 5 cm steps = the holoscroller's height (holoScr.y, saved in vire.holoScrY), the same value the right-grip carry (#908) sets; the slider shows wherever it was last put either way. sw.js v448. No Node restart.
 - (14 Dec) Released #1011 to cly3dj (js/main.js, sw.js v448).
+
+## #1012 Vlog: glasses HUD back; push to talk also holds the tracked mouth (owner, 14 Dec)
+- The green phosphor HUD vanished after #1004: gltfpack dropped the Visor_HUD mesh's texture coordinates (its glTF material has no texture; vlog.js swaps in the HUD canvas texture at load). vr_glasses_vlog.glb put back to the uncompressed original (80 KB). Rule: don't gltfpack a mesh whose material gets a texture in code, or pass -kv / keep TEXCOORD.
+- Mouth moving without TALK: not the compression. Push to talk (#963) only gated the mic-driven lips; the camera-tracked mouth (MediaPipe) still followed the real lips. Now with Push to Talk on, the tracked jaw / mouth shapes are multiplied by the talk gate too; smile, frown and dimple still follow.
+- cly3dj-dev + cly3dj, one commit. Not tried on a phone.
+
+## #1013 Vlog records a real constant 24 fps MP4 (owner, 14 Dec: a 3 min take showed as ~15 s in the gallery / Instagram)
+- Cause: MediaRecorder on Chrome Android writes a fragmented MP4 (or WebM) with variable frame timing and no proper duration in the header; galleries guess. The #960 requestFrame pacer couldn't fix that (several requestFrame calls in one task give one frame).
+- New web/vlog/cfrrec.js (CfrRecorder): the output canvas encoded with WebCodecs VideoEncoder (hardware H.264, avc1.4d0028 first), frame n stamped n/24 s; each drawn frame encodes every 1/24 s slot that has come due (a slow frame = held picture, up to 6 at once; a stall over 0.5 s skips ahead and keeps the gap). Voice + music mix (recAudioDest) through MediaStreamTrackProcessor -> AudioEncoder AAC (Opus if no AAC), 160 kbit/s. mp4-muxer (vendor) non-fragmented MP4, frameRate 24; its output pieces go to OPFS vlog-rec/<take>/w<seq>_<pos> as written (StreamTarget chunked 2 MB), assembled at the end into take.mp4 by positioned writes, pieces removed. meta.kind 'cfr', meta.final once finished. MediaRecorder kept only as a fallback (cfrFailed).
+- Trade-off: a take killed by a crash can't be rebuilt any more (moov written at the end); SAVE TAKE says so and removes it. Leaving the app still stops and finishes the take.
+- PC pane test: 6.2 s with 140 ms stalls every 5 frames = 147 frames, file 6.125 s; moov at the end, video stts one entry (all frames 1/24 s), audio 4.01 s vs video 4.04 s on a 4 s run. Not tried on the M33.
+- cly3dj-dev + cly3dj, one commit.
+
+## #1014 Vlog: NOIR with window blinds; real lips / lower face through the avatar (owner, 14 Dec)
+- cinemafx.js: preset 'noir' (5th FX button): luminance with a contrast curve, slight warm tint, grain; window-blind shadows in screen space (angle, slat size, softness, amount; slow drift + sway), slats bent over the face by a dome around the face spot (nose 168, radius from 234-454 width) passed from vlog.js faceSpot(); saturated green kept in colour (GREEN HUD: COLOUR). Uniforms uNoir, uBlind, uFace, uAccent, uAspect; apply() takes an extra options object. SETUP: noirBox sliders shown only on NOIR. S.blinds / bAng / bSize / bSoft / accent.
+- vlog.js drawRealFace(): after the avatar pass, before the glasses pass, a feathered polygon (LIPS_IDX outer lip ring scaled 1.22 x / 1.32 y; LOWER_IDX jawline 323..93 closed under the nose via 205/98/2/327/425) cut from the live camera picture (same cover crop + mirror as the background) into a bbox-sized canvas with ctx.filter blur (feather 4.5 % / 7 % of face width), drawn over the avatar. Uses the landmarks of the same frame (lastLm). SETUP Real Face: AVATAR / REAL LIPS / REAL LOWER FACE (S.realFace). Off without face lock or in manual mode.
+- PC pane: NOIR shader on a test card (grey mono, bands, green kept); buttons save. Real-face reveal not tried (pane has no camera / face). cly3dj-dev only (commit below); release waits for the owner.
+- (14 Dec) #1014 released to cly3dj.
+
+- (14 Dec) Numbering: the vlog entries first logged as #1005 / #1006 / #1007 clashed with the DIRROACID / LOOP MASTER entries of the same numbers (another session); renumbered #1012 / #1013 / #1014. Commit messages and code comments of that vlog work may still say #1005 to #1007.
+## #1015 Docs brought up to date (owner, 14 Dec)
+- web/vlog/README.md: file list (cfrrec.js, sw.js, compressed avatar sizes, glasses kept uncompressed), NOIR in the Cinema FX list, section 5b Film Noir and Real Face, Instagram Remix tip in troubleshooting. Copied to cly3dj-dev and cly3dj (commit 5738046).
+- PROJECT.md: header to #1014, vlog line in Status (14 Dec).
+- User manual (.docx + .pdf): LOOP button / LOOP MASTER rewritten for PERFORM (BED + VOX pads, QUANTIZE, SIDEB-BED / SIDEB-VOX, EDIT), Figure 24 caption notes it shows EDIT; sine scroller -> holo scroller (desk approve, HoloSMS TO HOLO / TO SCROLLER); new part 'CYBERDIRRO vlog on a phone' at the end of section 9 (what it is, SETUP incl. NOIR / Real Face, Instagram Remix from the gallery). PDF remade with LibreOffice. Old copies backups/pre1015/. Figure 24 still shows the old editor (no new screenshot).
+- Project doc claude/cly3dj-project.md not refreshed (PROJECT.md too long to send in one go).
