@@ -254,6 +254,34 @@ if (MeshoptDecoder) loader.setMeshoptDecoder(MeshoptDecoder);
 const avatarCache = {};
 let activeAvatarKey = null;
 let avatarHasFull51 = false;
+// #1019 Teeth 20 % less shiny (and a little less white); eye whites ~10 % less white (iris untouched). Applied once per material.
+function eachMat(o, f) { for (const m of (Array.isArray(o.material) ? o.material : [o.material])) if (m && !m.userData.t1019) { m.userData.t1019 = true; f(m); } }
+function toneTeeth(o) {
+  eachMat(o, m => {
+    if (m.color) m.color.multiplyScalar(0.86);
+    if ('roughness' in m) m.roughness = Math.min(1, m.roughness * 1.2 + 0.08);
+    if ('envMapIntensity' in m) m.envMapIntensity *= 0.8;
+    if ('specularIntensity' in m) m.specularIntensity *= 0.8;
+    if ('clearcoat' in m) m.clearcoat *= 0.8;
+    m.needsUpdate = true;
+  });
+}
+function toneEyeWhites(o) {
+  eachMat(o, m => {
+    const prev = m.onBeforeCompile;
+    m.onBeforeCompile = (sh, r) => {
+      if (prev) prev(sh, r);
+      sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+        { float l = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
+          float sat = max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b)) - min(diffuseColor.r, min(diffuseColor.g, diffuseColor.b));
+          float w = smoothstep(0.30, 0.65, l) * (1.0 - smoothstep(0.10, 0.30, sat));
+          diffuseColor.rgb *= 1.0 - 0.10 * w; }`);
+    };
+    const pk = m.customProgramCacheKey ? m.customProgramCacheKey.bind(m) : () => '';
+    m.customProgramCacheKey = () => pk() + 'eyew1019';
+    m.needsUpdate = true;
+  });
+}
 const internalMeshes = [];   // #947 AvatarCorneas, AvatarEyes, AvatarTeeth, Breastplate_InnerBaffle (hidden whenever opacity < 100%)
 const morphTargets = [];
 
@@ -288,6 +316,8 @@ async function selectAvatar(key) {
       if (o.isMesh) {
         o.frustumCulled = false;
         if (/cornea|eye|teeth|baffle|tongue|mouth/i.test(o.name)) internals.push(o);
+        if (/teeth/i.test(o.name)) toneTeeth(o);   // #1019
+        else if (/eye/i.test(o.name) && !/cornea|lash/i.test(o.name)) toneEyeWhites(o);
         if (!leftEyeball && /lefteyeball/i.test(o.name)) leftEyeball = o;
         if (!rightEyeball && /righteyeball/i.test(o.name)) rightEyeball = o;
         if (!eyesCombined && /^avatareyes$/i.test(o.name)) eyesCombined = o;

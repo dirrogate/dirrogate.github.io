@@ -4317,3 +4317,8 @@ Both BEAT 1 buttons are gone for good (owner: not coming back; deck B's slot is 
 
 ## #1018 Vlog: REAL LIPS / REAL LOWER FACE removed (owner, 14 Dec: the cut-out didn't line up with the avatar)
 - SETUP's Real Face row (AVATAR / REAL LIPS / REAL LOWER FACE, #1014) and drawRealFace are gone; the saved realFace setting is ignored. The face position is still read for the NOIR blinds (faceSpot: slats bend over the face). README updated. Backup backups/pre1018/. No Node restart.
+- (14 Dec) #1017 and #1018 released to cly3dj.
+
+## #1019 Vlog: teeth 20 % less shiny, eye whites less white (owner, 14 Dec: teeth too white and odd, worst with NOIR)
+- vlog.js on avatar load: teeth materials colour x0.86, roughness x1.2 + 0.08, envMapIntensity / specularIntensity / clearcoat x0.8. Eyeball materials (not corneas / lashes): a shader step darkens only bright, low-colour pixels (the whites) by 10 %, iris left alone. Both avatars. No GLB change.
+- Page loads with no errors; the look not checked on the phone. Backup backups/pre1019/. No Node restart.
