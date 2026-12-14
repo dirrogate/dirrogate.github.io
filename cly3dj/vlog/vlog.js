@@ -108,7 +108,7 @@ const S = Object.assign({
   // Live Cinema FX (Black Pro-Mist, 35mm Halation, Corner CA, MIAMI grade, Grain)
   cinePreset: 'off',    // 'off' | 'mist' | 'miami' | 'halation'
   cineStr: 75,          // 0..100
-  blinds: 70, bAng: -12, bSize: 8, bSoft: 8, accent: true,   // #1007 NOIR window blinds
+  blinds: 70, bAng: -12, bSize: 8, bSoft: 8, vig: 45, accent: true,   // #1007 NOIR window blinds
   realFace: 'off',      // #1007 'off' | 'lips' | 'lower': the real mouth / lower face shows through the avatar
   ptt: 'off',           // #963 'off' | 'lips' | 'voice'
   duck: true,           // #963 music ducks under the voice in the recording while TALK is held
@@ -1391,7 +1391,7 @@ function loop(now) {
 
   // 3. Live single-pass Cinema FX (Black Pro-Mist, 35mm Halation, Corner CA, MIAMI Grade, Film Grain)
   if (S.cinePreset && S.cinePreset !== 'off' && S.cineStr > 0) {
-    const nx = S.cinePreset === 'noir' ? { blinds: S.blinds / 100, angle: S.bAng * Math.PI / 180, size: S.bSize / 100, soft: S.bSoft / 100, accent: S.accent, face: faceSpot() } : null;
+    const nx = S.cinePreset === 'noir' ? { blinds: S.blinds / 100, angle: S.bAng * Math.PI / 180, size: S.bSize / 100, soft: S.bSoft / 100, vig: S.vig / 100, accent: S.accent, face: faceSpot() } : null;
     cinemaFx.apply(outCanvas, outCtx, S.cinePreset, S.cineStr / 100, now * 0.001, nx);
   }
 
@@ -1476,6 +1476,7 @@ function syncCinemaUI() {
   si('bAngSlider', S.bAng); sv('vBAng', S.bAng + '°');
   si('bSizeSlider', S.bSize); sv('vBSize', S.bSize + '%');
   si('bSoftSlider', S.bSoft); sv('vBSoft', S.bSoft + '%');
+  si('vigSlider', S.vig); sv('vVig', S.vig + '%');
   for (const [id, on] of [['accOff', !S.accent], ['accOn', S.accent], ['rfOff', S.realFace === 'off'], ['rfLips', S.realFace === 'lips'], ['rfLower', S.realFace === 'lower']]) { const e = document.getElementById(id); if (e) e.classList.toggle('active', on); }
   fxStrSlider.value = String(S.cineStr);
   vFxStr.textContent = S.cineStr + '%';
@@ -1488,7 +1489,7 @@ fxHaloBtn.onclick = () => { S.cinePreset = 'halation'; syncCinemaUI(); saveState
 fxStrSlider.oninput = () => { S.cineStr = Number(fxStrSlider.value); syncCinemaUI(); saveState(); };
 // #1007 NOIR + blinds + real face
 if (fxNoirBtn) fxNoirBtn.onclick = () => { S.cinePreset = 'noir'; syncCinemaUI(); saveState(); toast('Film noir + window blinds', 1800); };
-for (const [id, key] of [['blindsSlider', 'blinds'], ['bAngSlider', 'bAng'], ['bSizeSlider', 'bSize'], ['bSoftSlider', 'bSoft']]) {
+for (const [id, key] of [['blindsSlider', 'blinds'], ['bAngSlider', 'bAng'], ['bSizeSlider', 'bSize'], ['bSoftSlider', 'bSoft'], ['vigSlider', 'vig']]) {
   const e = document.getElementById(id); if (e) e.oninput = () => { S[key] = Number(e.value); syncCinemaUI(); saveState(); };
 }
 for (const [id, v] of [['accOff', false], ['accOn', true]]) { const e = document.getElementById(id); if (e) e.onclick = () => { S.accent = v; syncCinemaUI(); saveState(); }; }

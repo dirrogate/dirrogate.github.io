@@ -113,7 +113,7 @@ Runs live in one WebGL pass over both the camera feed and 3D overlays (previewed
 - Your voice and the music go through a limiter before they are recorded, so loud moments don't distort.
 
 ### 5b. Film Noir and Real Face (`⚙ SETUP`)
-- **Live Cinema FX > NOIR**: black and white with hard contrast, grain and shadows of window blinds across you and the wall. Sliders: Window Blinds (how dark the shadows are), Slat Angle, Slat Size, Shadow Softness. The slats bend over your face while face tracking is locked, and drift slowly. GREEN HUD: COLOUR keeps the visor's green text in colour in a black-and-white picture.
+- **Live Cinema FX > NOIR**: black and white with hard contrast, grain and shadows of window blinds across you and the wall. Sliders: Window Blinds (how dark the shadows are), Slat Angle, Slat Size, Shadow Softness, Vignette (how dark the edges get, 0 = none). The slats bend over your face while face tracking is locked, and drift slowly. GREEN HUD: COLOUR keeps the visor's green text in colour in a black-and-white picture.
 - **Real Face**: AVATAR (as before), REAL LIPS (your real mouth shows through the avatar's mouth, with a soft edge) or REAL LOWER FACE (your real face from the nose down; the visor, beanie and breastplate stay CG). Needs 6DOF FACE TRACK. NOIR hides the colour difference at the edge.
 
 ### 6. Push to Talk (`⚙ SETUP`)
