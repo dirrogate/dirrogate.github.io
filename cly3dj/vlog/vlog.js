@@ -784,6 +784,8 @@ function stepTracking(now, dt) {
             } else if (lk === 'eyesquintleft' || lk === 'eyesquintright') {
               v *= 0.40;
             }
+            // #1005 push to talk: the camera-tracked mouth also stays shut unless TALK is on (smiles, frowns, dimples still follow you)
+            if (S.ptt !== 'off' && /^(jaw|mouth)/.test(lk) && !/smile|frown|dimple/.test(lk)) v *= gateLips();
             if (lk === 'jawopen') v = Math.max(v, rms * 0.45);
             setMorph(mName, v, 0.88);
           }
