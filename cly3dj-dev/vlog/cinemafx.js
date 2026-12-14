@@ -27,6 +27,7 @@ uniform vec4 uBlind;      // amount, slat angle (rad), slat size (frame heights)
 uniform vec3 uFace;       // face centre (uv) + radius (frame heights): slats bend over the face
 uniform float uAccent;    // keep saturated green (the visor HUD) in colour
 uniform float uAspect;
+uniform float uVig;       // #1016 NOIR vignette 0..1
 varying vec2 vUv;
 
 float hash12(vec2 p) {
@@ -140,6 +141,12 @@ void main() {
   // 4. Gentle vintage lens vignette
   col *= 1.0 - r2 * (0.16 + uVeil * uStrength * 0.35);
 
+  // 4b. #1016 adjustable NOIR vignette (dark oval toward the edges)
+  if (uVig > 0.001) {
+    float vr = r2 * 2.0;
+    col *= 1.0 - uVig * smoothstep(0.06, 0.95, vr) * (0.55 + 0.45 * vr);
+  }
+
   // 5. Fine animated 35mm film grain (weighted toward midtones/shadows)
   if (uGrain > 0.0005) {
     float n = hash12(floor(vUv / max(uTexel, vec2(1e-4))) + fract(uTime * 17.31) * 100.0) - 0.5;
@@ -204,7 +211,7 @@ export class CinemaFX {
     this.gl = gl;
     this.prog = prog;
     this.tex = tex;
-    for (const k of ['uTex', 'uTexel', 'uTime', 'uStrength', 'uHalo', 'uVeil', 'uCa', 'uGrain', 'uMiami', 'uHaloTint', 'uNoir', 'uBlind', 'uFace', 'uAccent', 'uAspect']) {
+    for (const k of ['uTex', 'uTexel', 'uTime', 'uStrength', 'uHalo', 'uVeil', 'uCa', 'uGrain', 'uMiami', 'uHaloTint', 'uNoir', 'uBlind', 'uFace', 'uAccent', 'uAspect', 'uVig']) {
       this.u[k] = gl.getUniformLocation(prog, k);
     }
   }
@@ -240,6 +247,7 @@ export class CinemaFX {
     gl.uniform3f(this.u.uFace, fc ? fc[0] : 0.5, fc ? fc[1] : 0.5, fc ? fc[2] : 0);
     gl.uniform1f(this.u.uAccent, n.accent ? 1 : 0);
     gl.uniform1f(this.u.uAspect, w / h);
+    gl.uniform1f(this.u.uVig, (p.noir ? (n.vig || 0) : 0));
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 
     dstCtx.drawImage(this.canvas, 0, 0, w, h);
