@@ -4314,3 +4314,6 @@ Both BEAT 1 buttons are gone for good (owner: not coming back; deck B's slot is 
 - Ducking: the mic was opened with echoCancellation / noiseSuppression / autoGainControl all on; with room music the phone's noise suppression and auto gain pull the voice down. SETUP > Mic Sound: CLEAN (HEADSET MIC) (default, all three off) / PHONE FILTERS (all on, for the phone's own mic and speaker). Switching reopens the mic (not during a take). Saved (S.micClean).
 - PC pane test: 5 s recording with a tone through the mix and 350 ms main-thread stalls every 10 frames: no gaps in the decoded sound, audio 5.08 s against video 5.04 s (before: 4.57 s, the queued tail cut off). Not tried on the M33.
 - No Node restart. Backup backups/pre1017/.
+
+## #1018 Vlog: REAL LIPS / REAL LOWER FACE removed (owner, 14 Dec: the cut-out didn't line up with the avatar)
+- SETUP's Real Face row (AVATAR / REAL LIPS / REAL LOWER FACE, #1014) and drawRealFace are gone; the saved realFace setting is ignored. The face position is still read for the NOIR blinds (faceSpot: slats bend over the face). README updated. Backup backups/pre1018/. No Node restart.
