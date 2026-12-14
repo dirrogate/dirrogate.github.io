@@ -10,7 +10,8 @@
 //    to the saved copies for OFFLINE_HOLD (and refreshes them in the background).
 // Songs and videos are never cached here: streamed songs (/vire-music/, range requests) go straight to the
 // network, and songs imported on the headset live in the app's own storage (OPFS).
-const CACHE = 'vire-app-v448'; // #1011 SCROLLER page HEIGHT = the holo scroller's height
+const CACHE = 'vire-app-v449'; // #1012 LOOP MASTER: STOP PADS, hold a VOX pad = stop
+// was: const CACHE = 'vire-app-v448'; // #1011 SCROLLER page HEIGHT = the holo scroller's height
 // was: const CACHE = 'vire-app-v447'; // #1010 code never served stale on a slow network; holo SPEED / WAVE
 // was: const CACHE = 'vire-app-v446'; // #1009 SCROLLER page preview = the holographic scroller
 // was: const CACHE = 'vire-app-v445'; // #1008 LOOP MASTER EDIT: logo gone, bigger buttons

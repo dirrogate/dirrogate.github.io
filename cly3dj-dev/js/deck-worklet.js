@@ -731,7 +731,7 @@ class Looper extends AudioWorkletProcessor {
       this.pads[i] = m.len ? { len: m.len, a: Math.max(0, m.a | 0), b: Math.min(m.len, m.b || m.len), bufs: m.bufs } : null;
       if (!this.pads[i]) { this.pv[i].on = false; this.pv[i].oldF = 0; }
     } else if (m.type === 'padFire') { this._padFire(m.i | 0, +m.q || 0, +m.w || 0);
-    } else if (m.type === 'padStop') { for (const v of this.pv) { if (v.on) { v.old = v.p; v.oldF = this.fade; } v.on = false; }
+    } else if (m.type === 'padStop') { this.pv.forEach((v, i) => { if (m.i >= 0 && i !== m.i) return; if (v.on) { if (v.wait <= 0) { v.old = v.p; v.oldF = this.fade; } this.port.postMessage({ type: 'pad', i, on: false }); } v.on = false; v.wait = 0; });   // #1012 m.i = one pad, else all; 4 ms fade-out
     } else if (m.type === 'load') {   // a saved loop: { mask, len, a, b, bufs: [[L, R] | null, [L, R] | null] } -> armed (stop)
       const len = Math.min(this.max, m.len | 0);
       this.mask = [!!m.bufs[0], !!m.bufs[1]];

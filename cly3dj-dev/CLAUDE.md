@@ -4345,3 +4345,8 @@ Both BEAT 1 buttons are gone for good (owner: not coming back; deck B's slot is 
 
 ## #1024 Vlog installable on Android (owner, 14 Dec)
 - Chrome only offered a home-screen shortcut: vlog/index.html had a service worker but no web app manifest. New vlog/manifest.webmanifest (id/scope ./ = its own app, separate from DirroDJ; name CYBERDIRRO Vlog, standalone, portrait, the DirroDJ icons from ../icon-*.png) linked from index.html with theme-color. cly3dj-dev fa1f0ac. No Node restart. Backup backups/pre1024/.
+
+## #1012 LOOP MASTER PERFORM: STOP PADS, hold a VOX pad to stop it (owner, 14 Dec)
+- Answered: the BED is one cycle of the Side B record's loop band (SideBrecords renders loops at 8 bars unless the arrangement says otherwise; the looper cuts exactly one cycle from the SIDEB_BANDS tag) and loops until tapped again. 4 voices: the BED + one per VOX pad; a retap restarts its pad with a 4 ms fade (stutter); QUANTIZE pulls taps within 0.1 beat of a beat onto it, so stutter with QUANTIZE OFF.
+- PERFORM: STORE replaced by STOP PADS (stops all three VOX pads, 4 ms fade, the BED keeps running; dim when none sound). STORE stays on the EDIT page. Holding a VOX pad (the tablet's 0.6 s long press) stops that pad; a quick tap still restarts it. Worklet padStop takes i (one pad, -1 = all) and posts on:false for each. audio.js looperPadStop(i).
+- PC pane: a test pad started / stopped by pad and by all (worklet messages checked); PERFORM page drawn with the hold marks. Not tried on the Quest. sw.js v449. No Node restart.

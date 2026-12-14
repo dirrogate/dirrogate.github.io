@@ -7992,7 +7992,8 @@ function drawLoopPerform(T, U) {
     VP_HIT.push({ x: tx, y: vy, w: tw, h: vh, drag: true, act: px => { setMix('loop.vol', clamp((px - tx - 3) / (tw - 12), 0, 1)); drawMixScreen(); } }); }
   { const qy = by + 148, qh = 36;
     gad(8, qy, 100, qh, loopUI.q ? 'QUANTIZE ON' : 'QUANTIZE OFF', false, () => { loopUI.q = !loopUI.q; localStorage.setItem('vire.loopQ', loopUI.q ? '1' : '0'); }, false, loopUI.q ? AM.grn : AM.txt);
-    gad(112, qy, 100, qh, loopUI.store ? 'TAP A SLOT' : 'STORE', loopUI.store, () => { if (!looper.data) { loopSay('Nothing to store: record a take first'); return; } loopUI.store = !loopUI.store; loopUI.del = 0; }, !looper.data); }
+    const anyPad = loopUI.padOn.some(Boolean);   // #1012 STORE lives on the EDIT page now; here: stop the VOX pads, the BED keeps running
+    gad(112, qy, 100, qh, 'STOP PADS', false, () => { engine.looperPadStop(-1); loopUI.padOn.fill(false); }, !anyPad, anyPad ? AM.red : AM.dimT); }
   // the four pads
   for (let n = 1; n <= 4; n++) {
     const x = 220 + (n - 1) * 106, S = loopSlots[n - 1], del = loopUI.del === n, flash = loopUI.store && Math.floor(performance.now() / 300) % 2;
@@ -8004,7 +8005,7 @@ function drawLoopPerform(T, U) {
     big(x, by, 100, bh, lab, sub, on || del || flash, col, () => {
       if (loopUI.del || loopUI.store) { loopSlotTap(n); drawMixScreen(); return; }
       if (n === 1) bedTap(); else padFire(n);
-    });   // emptying a slot: EDIT view (hold a slot there)
+    }, n > 1 && S ? () => { engine.looperPadStop(n - 2); loopUI.padOn[n - 2] = false; drawMixScreen(); } : undefined);   // #1012 hold a VOX pad = stop it (a quick tap still restarts it: stutter)   // emptying a slot: EDIT view (hold a slot there)
     if (n === 1 && S) { const sn = n === 1 && st === 'play' && looper.data === S ? 'TAP = STOP' : 'TAP = START'; txt(sn, x + (100 - bitWidth(sn, 1)) / 2, by + 10, 1, on ? '#fff' : AM.dimT); }
   }
   // SIDE B + banks
