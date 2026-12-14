@@ -4331,3 +4331,8 @@ Both BEAT 1 buttons are gone for good (owner: not coming back; deck B's slot is 
 ## #1021 Vlog gobo shapes (owner, 14 Dec)
 - SETUP > NOIR > Gobo Shape: WINDOW (default), FAN, FEDORA, PALM, DIRROGATE (S.goboShape). Drawn in code (vlog.js drawGoboShape, black on clear at 128 px, alpha = shadow), blurred up to 256 px by Gobo Softness; rebuilt only when shape or softness changes. No image files except the emblem.
 - Shapes checked as pictures in the PC pane. Not tried on the M33. Backup backups/pre1021/. No Node restart.
+
+## #1022 Vlog gobos: WINDOW, VENT, your own file (owner, 14 Dec: drop palm / fedora / fan / Dirrogate; draw a vent; a picker for still or animated GIF / PNG)
+- Gobo Shape: WINDOW / VENT / PICK FILE…; a saved old shape becomes WINDOW. VENT = round housing, five blades turning behind a grille, Vent Spin 0..100 % (S.goboSpin). FILE: ImageDecoder decodes every frame (max 120) of a GIF / APNG / WebP (createImageBitmap for a still or without ImageDecoder) into 128 px shadow canvases: transparency decides if the first frame has enough clear pixels, else darkness. Frame times from the file. File kept in OPFS vlog-gobo/gobo (name / type in S) and reloaded at start.
+- The gobo texture is rebuilt only when what it shows changes (shape, softness, vent step every 41 ms, file frame): one 256 px blur + upload.
+- PC pane: vent drawn at two times (blades turned), a hand-built 2-frame GIF decoded to 2 frames, 200 ms each, shadows in the right places; a transparent PNG gave its opaque shape. Not tried on the M33. Backup backups/pre1022/. No Node restart.

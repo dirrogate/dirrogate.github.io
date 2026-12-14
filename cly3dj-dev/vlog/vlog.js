@@ -109,11 +109,12 @@ const S = Object.assign({
   cinePreset: 'off',    // 'off' | 'mist' | 'miami' | 'halation'
   cineStr: 75,          // 0..100
   blinds: 70, bAng: -12, bSize: 8, bSoft: 8, vig: 45, accent: true,   // #1007 NOIR window blinds
-  noirShadow: 'slats', goboShape: 'window', goboAmt: 75, goboSoft: 30, goboX: 0.5, goboY: 0.32, goboS: 0.55, goboRot: 0,   // #1020 NOIR gobo
+  noirShadow: 'slats', goboShape: 'window', goboSpin: 40, goboFileName: '', goboFileType: '', goboAmt: 75, goboSoft: 30, goboX: 0.5, goboY: 0.32, goboS: 0.55, goboRot: 0,   // #1020 NOIR gobo
   ptt: 'off',           // #963 'off' | 'lips' | 'voice'
   duck: true,           // #963 music ducks under the voice in the recording while TALK is held
   micClean: true,       // #1017 mic without the phone's echo / noise / gain filters (wired headset)
 }, (() => { try { return JSON.parse(localStorage.getItem(STORE_KEY) || '{}'); } catch { return {}; } })());
+if (!['window', 'vent', 'file'].includes(S.goboShape)) S.goboShape = 'window';   // #1022 fan / fedora / palm / emblem removed
 
 function saveState() { try { localStorage.setItem(STORE_KEY, JSON.stringify(S)); } catch {} }
 
@@ -185,67 +186,106 @@ const cinemaFx = new CinemaFX();
 // #1020 NOIR gobo: one shadow silhouette (placeholder: the Dirrogate / Gemini emblem, drawn low-res and blurred like a
 // projected gobo). Its alpha is the shadow. Rebuilt only when the softness changes.
 let goboEdit = false;
-const goboImg = new Image();
 const goboCanvas = document.createElement('canvas'); goboCanvas.width = goboCanvas.height = 256;
 const goboSmall = document.createElement('canvas'); goboSmall.width = goboSmall.height = 128;
-let goboBuiltSoft = -1, goboBuiltShape = '';
-// #1021 gobo shapes, drawn black on clear at 128 px (alpha = shadow), then blurred up to 256 px.
-const GOBO_SHAPES = ['window', 'fan', 'fedora', 'palm', 'emblem'];
-const GOBO_NAMES = { window: 'WINDOW FRAME', fan: 'CEILING FAN', fedora: 'MAN IN A FEDORA', palm: 'PALM FRONDS', emblem: 'DIRROGATE' };
-function drawGoboShape(c, shape) {
+let goboBuiltKey = '';
+// #1022 gobo shapes: WINDOW (still), VENT (grille + spinning blades, SPIN slider), FILE (your own still or animated
+// GIF / PNG / WebP from the phone). Each is drawn black on clear at 128 px (alpha = shadow), blurred up to 256 px.
+const GOBO_SHAPES = ['window', 'vent', 'file'];
+const GOBO_NAMES = { window: 'WINDOW FRAME', vent: 'EXHAUST VENT', file: 'YOUR FILE' };
+const goboFile = { frames: [], durs: [], total: 0, name: '' };   // 128 px shadow canvases + frame times (ms)
+function drawGoboShape(c, shape, tMs) {
   const N = 128; c.clearRect(0, 0, N, N); c.fillStyle = '#000'; c.strokeStyle = '#000'; c.lineCap = 'round'; c.lineJoin = 'round';
-  if (shape === 'emblem') { if (goboImg.naturalWidth) c.drawImage(goboImg, 10, 10, 108, 108); return; }
   if (shape === 'window') {   // frame + cross bars (the light comes through the four panes)
     c.lineWidth = 9; c.strokeRect(10, 6, 108, 116);
     c.fillRect(60, 6, 8, 116); c.fillRect(10, 58, 108, 8);
     c.lineWidth = 3; c.beginPath(); c.moveTo(36, 6); c.lineTo(36, 58); c.moveTo(92, 66); c.lineTo(92, 122); c.stroke();
     return;
   }
-  if (shape === 'fan') {   // four blades round a hub
-    c.save(); c.translate(64, 64);
-    for (let k = 0; k < 4; k++) {
-      c.rotate(Math.PI / 2);
-      c.beginPath(); c.moveTo(-6, 4); c.quadraticCurveTo(-14, 34, -6, 60); c.quadraticCurveTo(4, 64, 12, 58); c.quadraticCurveTo(14, 30, 6, 4); c.closePath(); c.fill();
+  if (shape === 'vent') {   // round exhaust vent: housing ring, five blades turning behind a grille
+    const ang = (tMs / 1000) * (S.goboSpin / 100) * Math.PI * 2 * 1.6;
+    c.lineWidth = 7; c.beginPath(); c.arc(64, 64, 58, 0, Math.PI * 2); c.stroke();
+    c.save(); c.translate(64, 64); c.rotate(ang);
+    for (let k = 0; k < 5; k++) {
+      c.rotate(Math.PI * 2 / 5);
+      c.beginPath(); c.moveTo(0, -6); c.bezierCurveTo(22, -16, 46, -12, 54, 4); c.bezierCurveTo(40, 12, 20, 12, 0, 6); c.closePath(); c.fill();
     }
-    c.beginPath(); c.arc(0, 0, 11, 0, Math.PI * 2); c.fill(); c.restore();
+    c.beginPath(); c.arc(0, 0, 10, 0, Math.PI * 2); c.fill(); c.restore();
+    c.lineWidth = 2.2; c.beginPath();   // grille: thin bars across the front
+    for (let y = 16; y <= 112; y += 12) { const h = Math.sqrt(Math.max(0, 58 * 58 - (y - 64) * (y - 64))); c.moveTo(64 - h, y); c.lineTo(64 + h, y); }
+    c.stroke();
     return;
   }
-  if (shape === 'fedora') {   // head and shoulders in profile-ish front view with a hat
-    c.beginPath(); c.ellipse(64, 50, 17, 21, 0, 0, Math.PI * 2); c.fill();   // head
-    c.beginPath(); c.ellipse(64, 33, 34, 6, 0, 0, Math.PI * 2); c.fill();    // brim
-    c.beginPath(); c.moveTo(46, 32); c.quadraticCurveTo(44, 12, 56, 10); c.quadraticCurveTo(64, 15, 72, 10); c.quadraticCurveTo(84, 12, 82, 32); c.closePath(); c.fill();   // crown with a pinch
-    c.fillRect(56, 66, 16, 12);   // neck
-    c.beginPath(); c.moveTo(8, 128); c.quadraticCurveTo(12, 86, 40, 78); c.lineTo(88, 78); c.quadraticCurveTo(116, 86, 120, 128); c.closePath(); c.fill();   // coat shoulders
-    c.beginPath(); c.moveTo(52, 78); c.lineTo(64, 104); c.lineTo(76, 78); c.closePath(); c.globalCompositeOperation = 'destination-out'; c.fill(); c.globalCompositeOperation = 'source-over';   // lapel gap
-    return;
-  }
-  if (shape === 'palm') {   // fronds fanning out from the top corner, each with leaflets
-    const fr = (x0, y0, ang, len) => {
-      const ex = x0 + Math.cos(ang) * len, ey = y0 + Math.sin(ang) * len, cx = x0 + Math.cos(ang - 0.25) * len * 0.55, cy = y0 + Math.sin(ang - 0.25) * len * 0.55 + len * 0.12;
-      c.lineWidth = 2.5; c.beginPath(); c.moveTo(x0, y0); c.quadraticCurveTo(cx, cy, ex, ey); c.stroke();
-      for (let t = 0.12; t < 1; t += 0.07) {
-        const px = (1 - t) * (1 - t) * x0 + 2 * (1 - t) * t * cx + t * t * ex, py = (1 - t) * (1 - t) * y0 + 2 * (1 - t) * t * cy + t * t * ey;
-        const l = 16 * Math.sin(Math.PI * Math.min(1, t * 1.1)), a2 = ang + Math.PI / 2;
-        c.lineWidth = 3.2; c.beginPath();
-        c.moveTo(px, py); c.lineTo(px + Math.cos(a2 + 0.5) * l, py + Math.sin(a2 + 0.5) * l);
-        c.moveTo(px, py); c.lineTo(px - Math.cos(a2 - 0.5) * l, py - Math.sin(a2 - 0.5) * l);
-        c.stroke();
-      }
-    };
-    for (const [a, l] of [[0.25, 110], [0.75, 112], [1.2, 104], [-0.15, 90], [1.6, 80]]) fr(6, 6, a, l);
+  if (shape === 'file' && goboFile.frames.length) {
+    let i = 0;
+    if (goboFile.frames.length > 1 && goboFile.total > 0) { let t = tMs % goboFile.total; while (i < goboFile.durs.length - 1 && t >= goboFile.durs[i]) { t -= goboFile.durs[i]; i++; } }
+    c.drawImage(goboFile.frames[i], 0, 0);
+    return i;
   }
 }
-function buildGobo() {
+function goboKey(tMs) {   // what would be drawn now; the gobo is only rebuilt when this changes
+  const sh = GOBO_SHAPES.includes(S.goboShape) ? S.goboShape : 'window';
+  let f = 0;
+  if (sh === 'vent' && S.goboSpin > 0) f = Math.floor(tMs / 41);
+  if (sh === 'file' && goboFile.frames.length > 1 && goboFile.total > 0) { let t = tMs % goboFile.total; while (f < goboFile.durs.length - 1 && t >= goboFile.durs[f]) { t -= goboFile.durs[f]; f++; } }
+  return sh + '|' + S.goboSoft + '|' + f + '|' + goboFile.frames.length + goboFile.name;
+}
+function buildGobo(tMs = performance.now()) {
   const shape = GOBO_SHAPES.includes(S.goboShape) ? S.goboShape : 'window';
-  if (shape === 'emblem' && !goboImg.naturalWidth) return;
-  drawGoboShape(goboSmall.getContext('2d'), shape);
+  drawGoboShape(goboSmall.getContext('2d'), shape, tMs);
   const g = goboCanvas.getContext('2d'); g.clearRect(0, 0, 256, 256);
   g.filter = 'blur(' + (0.6 + S.goboSoft * 0.1).toFixed(1) + 'px)'; g.imageSmoothingEnabled = true;
   g.drawImage(goboSmall, 0, 0, 256, 256); g.filter = 'none';
-  cinemaFx.setGobo(goboCanvas); goboBuiltSoft = S.goboSoft; goboBuiltShape = shape;
+  cinemaFx.setGobo(goboCanvas); goboBuiltKey = goboKey(tMs);
 }
-goboImg.onload = () => { if (S.goboShape === 'emblem') buildGobo(); };
-goboImg.src = '../img/dirro_emblem.png';
+// A picture frame -> 128 px shadow canvas. With transparency: the opaque parts cast the shadow. Without: the dark parts do.
+function toShadow(src, w, h, useAlpha) {
+  const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d');
+  const k = Math.min(128 / w, 128 / h); x.drawImage(src, (128 - w * k) / 2, (128 - h * k) / 2, w * k, h * k);
+  const d = x.getImageData(0, 0, 128, 128), p = d.data;
+  for (let i = 0; i < p.length; i += 4) {
+    const a = useAlpha ? p[i + 3] : Math.round(255 - (p[i] * 0.299 + p[i + 1] * 0.587 + p[i + 2] * 0.114));
+    p[i] = p[i + 1] = p[i + 2] = 0; p[i + 3] = useAlpha ? a : (p[i + 3] ? a : 0);
+  }
+  x.putImageData(d, 0, 0); return c;
+}
+async function loadGoboFile(file) {
+  const frames = [], durs = [];
+  let useAlpha = null;
+  const pick = (src, w, h) => {
+    if (useAlpha === null) {   // decide once from the first frame
+      const t = document.createElement('canvas'); t.width = t.height = 32; const tx = t.getContext('2d'); tx.drawImage(src, 0, 0, 32, 32);
+      const p = tx.getImageData(0, 0, 32, 32).data; let clear = 0; for (let i = 3; i < p.length; i += 4) if (p[i] < 200) clear++;
+      useAlpha = clear > 20;
+    }
+    return toShadow(src, w, h, useAlpha);
+  };
+  if (typeof ImageDecoder !== 'undefined') {
+    try {
+      const dec = new ImageDecoder({ data: file.stream(), type: file.type || 'image/gif' });
+      await dec.tracks.ready; const n = Math.min(120, dec.tracks.selectedTrack ? dec.tracks.selectedTrack.frameCount : 1);
+      for (let i = 0; i < n; i++) {
+        const { image } = await dec.decode({ frameIndex: i });
+        frames.push(pick(image, image.displayWidth, image.displayHeight));
+        durs.push(Math.max(20, (image.duration || 100000) / 1000)); image.close();
+      }
+      dec.close();
+    } catch (e) { console.warn('gobo decode', e); frames.length = 0; durs.length = 0; useAlpha = null; }
+  }
+  if (!frames.length) {   // still picture (or no ImageDecoder)
+    const bmp = await createImageBitmap(file); frames.push(pick(bmp, bmp.width, bmp.height)); durs.push(100); bmp.close();
+  }
+  goboFile.frames = frames; goboFile.durs = durs; goboFile.total = durs.reduce((a, b) => a + b, 0); goboFile.name = file.name || 'gobo';
+  return frames.length;
+}
+async function goboStore() { return (await navigator.storage.getDirectory()).getDirectoryHandle('vlog-gobo', { create: true }); }
+async function saveGoboFile(file) {
+  try { const w = await (await (await goboStore()).getFileHandle('gobo', { create: true })).createWritable(); await w.write(file); await w.close(); } catch (e) { console.warn('gobo save', e); }
+}
+(async () => {   // the last picked file comes back after a reload
+  if (!S.goboFileName) return;
+  try { const f = await (await (await goboStore()).getFileHandle('gobo')).getFile(); await loadGoboFile(new File([f], S.goboFileName, { type: S.goboFileType || f.type })); goboBuiltKey = ''; } catch {}
+})();
 function goboOn() { return S.cinePreset === 'noir' && S.noirShadow !== 'slats'; }
 
 // ---- Live phosphor-green VR visor HUD ----
@@ -1484,7 +1524,7 @@ function loop(now) {
 
   // 3. Live single-pass Cinema FX (Black Pro-Mist, 35mm Halation, Corner CA, MIAMI Grade, Film Grain)
   if (S.cinePreset && S.cinePreset !== 'off' && S.cineStr > 0) {
-    if (goboOn() && (goboBuiltSoft !== S.goboSoft || goboBuiltShape !== S.goboShape)) buildGobo();
+    if (goboOn() && goboBuiltKey !== goboKey(now)) buildGobo(now);
     const nx = S.cinePreset === 'noir' ? { gobo: goboOn() ? { x: S.goboX, y: S.goboY, size: S.goboS, rot: S.goboRot, amt: S.goboAmt / 100 } : null, blinds: S.noirShadow === 'gobo' ? 0 : S.blinds / 100, angle: S.bAng * Math.PI / 180, size: S.bSize / 100, soft: S.bSoft / 100, vig: S.vig / 100, accent: S.accent, face: faceSpot() } : null;
     cinemaFx.apply(outCanvas, outCtx, S.cinePreset, S.cineStr / 100, now * 0.001, nx);
   }
@@ -1576,6 +1616,9 @@ function syncCinemaUI() {
   const gbx = document.getElementById('goboBox'); if (gbx) gbx.style.display = S.noirShadow !== 'slats' ? '' : 'none';
   si('goboSlider', S.goboAmt); sv('vGobo', S.goboAmt + '%');
   for (const k of GOBO_SHAPES) { const e = document.getElementById('gs_' + k); if (e) e.classList.toggle('active', S.goboShape === k); }
+  { const e = document.getElementById('spinRow'); if (e) e.style.display = S.goboShape === 'vent' ? '' : 'none'; }
+  si('goboSpinSlider', S.goboSpin); sv('vGoboSpin', S.goboSpin + '%');
+  { const e = document.getElementById('gs_file'); if (e) e.textContent = S.goboFileName ? 'FILE: ' + (S.goboFileName.length > 14 ? S.goboFileName.slice(0, 13) + '…' : S.goboFileName) : 'PICK FILE…'; }
   si('goboSoftSlider', S.goboSoft); sv('vGoboSoft', S.goboSoft + '%');
   if (!goboOn()) goboEdit = false;
   const gm = document.getElementById('goboMove'); if (gm) gm.classList.toggle('active', goboEdit);
@@ -1596,7 +1639,23 @@ for (const [id, key] of [['blindsSlider', 'blinds'], ['bAngSlider', 'bAng'], ['b
 }
 for (const [id, v] of [['accOff', false], ['accOn', true]]) { const e = document.getElementById(id); if (e) e.onclick = () => { S.accent = v; syncCinemaUI(); saveState(); }; }
 // #1020 gobo
-for (const k of GOBO_SHAPES) { const e = document.getElementById('gs_' + k); if (e) e.onclick = () => { S.goboShape = k; syncCinemaUI(); saveState(); toast('Gobo: ' + GOBO_NAMES[k], 1400); }; }
+for (const k of ['window', 'vent']) { const e = document.getElementById('gs_' + k); if (e) e.onclick = () => { S.goboShape = k; syncCinemaUI(); saveState(); toast('Gobo: ' + GOBO_NAMES[k], 1400); }; }
+{ const e = document.getElementById('gs_file'), inp = document.getElementById('goboFileInput');
+  if (e && inp) {
+    e.onclick = () => { if (S.goboShape !== 'file' && goboFile.frames.length) { S.goboShape = 'file'; syncCinemaUI(); saveState(); return; } inp.value = ''; inp.click(); };
+    e.oncontextmenu = ev => { ev.preventDefault(); inp.value = ''; inp.click(); };
+  }
+  if (inp) inp.onchange = async () => {
+    const f = inp.files && inp.files[0]; if (!f) return;
+    try {
+      const n = await loadGoboFile(f);
+      S.goboShape = 'file'; S.goboFileName = f.name; S.goboFileType = f.type; saveState(); saveGoboFile(f); goboBuiltKey = ''; syncCinemaUI();
+      toast(n > 1 ? `Gobo: ${f.name} (${n} frames)` : `Gobo: ${f.name}`, 2000);
+    } catch (err) { toast('Could not read that picture: ' + err.message, 3000); }
+  };
+  const ch = document.getElementById('goboChange'); if (ch && inp) ch.onclick = () => { inp.value = ''; inp.click(); };
+}
+{ const e = document.getElementById('goboSpinSlider'); if (e) e.oninput = () => { S.goboSpin = Number(e.value); syncCinemaUI(); saveState(); }; }
 for (const [id, v] of [['shSlats', 'slats'], ['shGobo', 'gobo'], ['shBoth', 'both']]) { const e = document.getElementById(id); if (e) e.onclick = () => { S.noirShadow = v; syncCinemaUI(); saveState(); }; }
 for (const [id, key] of [['goboSlider', 'goboAmt'], ['goboSoftSlider', 'goboSoft']]) { const e = document.getElementById(id); if (e) e.oninput = () => { S[key] = Number(e.value); syncCinemaUI(); saveState(); }; }
 { const e = document.getElementById('goboMove'); if (e) e.onclick = () => { goboEdit = true; drawer.classList.remove('open'); syncCinemaUI(); toast('Drag the gobo, pinch to size, twist to turn', 2400); }; }
