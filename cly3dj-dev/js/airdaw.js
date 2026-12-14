@@ -277,7 +277,7 @@ export class AirDaw {
     if (!this.on) return null; this.rig.updateMatrixWorld(); const Pr = this.rig.worldToLocal(P.clone());
     for (let k = this.tubes.length - 1; k >= 0; k--) {
       const T = this.tubes[k], d0 = Pr.distanceTo(T.E0), d1 = Pr.distanceTo(T.E1);
-      if (Math.min(d0, d1) < 0.05) { this._snapshot(); return this._gid({ T, part: d0 <= d1 ? 'e0' : 'e1' }); }
+      if (Math.min(d0, d1) < 0.05) { this._snapshot(); if (T.C) this._aud(T.C, true); return this._gid({ T, part: d0 <= d1 ? 'e0' : 'e1' }); }
       const ab = _s.subVectors(T.E1, T.E0), t = Math.max(0, Math.min(1, _v.subVectors(Pr, T.E0).dot(ab) / Math.max(1e-6, ab.lengthSq())));
       if (Pr.distanceTo(_v.copy(T.E0).addScaledVector(ab, t)) < TR + 0.03) return this._gid({ T, part: 'mid', off: T.E0.clone().add(T.E1).multiplyScalar(0.5).sub(Pr) });
     }
@@ -286,16 +286,17 @@ export class AirDaw {
     const l = Math.floor((c.y - LY0) / (LH + LG)); if (c.y < LY0 || l < 0 || l > 3 || c.x < TX0) return null;
     if (l === 0) return this._bed() ? this._pull({ bed: true }, P) : null;
     const h = this._clipAt(c); if (!h || !h.C) return null;
-    if (h.part === 'L' || h.part === 'R') { this._snapshot(); this._edge = h.C; this.dirty = true; return this._gid({ edge: h.C, side: h.part, at0: h.C.at, w0: this._w(h.C), r0: h.C.r || 1 }); }
+    if (h.part === 'L' || h.part === 'R') { this._snapshot(); this._edge = h.C; this.dirty = true; this._aud(h.C, true); return this._gid({ edge: h.C, side: h.part, at0: h.C.at, w0: this._w(h.C), r0: h.C.r || 1 }); }
     return this._pull({ C: h.C }, P);
   }
+  _aud(C, on) { if (this.api.audition && C) this.api.audition(C.l, on, C); }   // #1020 hear it while it is held / stretched
   _gid(o) { const id = ++this.gid; this.tgrip.set(id, o); if (o.T) o.T.held = (o.T.held || 0) + 1; return id; }
   gripMove(id, P) {
     const o = this.tgrip.get(id); if (!o) return; const A = this.api.arr;
     if (o.edge) {   // stretched on the track: the other end stays put
       const C = o.edge, c = this._toC(P, true), t = this._xt(c.x), xe = o.at0 + o.w0, f = this._br() * (C.e - C.s);
       const W = Math.max(f / 2, Math.min(f * 2, o.side === 'R' ? t - o.at0 : xe - t)); let r = f / W; if (Math.abs(r - 1) < 0.006) r = 1;
-      C.r = Math.max(0.5, Math.min(2, r)); if (o.side === 'L') C.at = Math.max(0, xe - this._w(C)); this._lr(C.l); A.lr[C.l] = C.r; this._send(); return;
+      C.r = Math.max(0.5, Math.min(2, r)); if (o.side === 'L') C.at = Math.max(0, xe - this._w(C)); this._lr(C.l); A.lr[C.l] = C.r; this._send(); this._aud(C, true); return;
     }
     this.rig.updateMatrixWorld(); const Pr = this.rig.worldToLocal(P.clone()), T = o.T;
     if (o.part === 'mid') { const m = T.E0.clone().add(T.E1).multiplyScalar(0.5), sh = Pr.add(o.off).sub(m); T.E0.add(sh); T.E1.add(sh); return; }
@@ -305,8 +306,8 @@ export class AirDaw {
   }
   gripEnd(id) {
     const o = this.tgrip.get(id); if (!o) return; this.tgrip.delete(id);
-    if (o.edge) { this._edge = null; this.dirty = true; this.api.changed(true); return; }
-    const T = o.T; T.held = Math.max(0, (T.held || 1) - 1);
+    if (o.edge) { this._edge = null; this.dirty = true; this._aud(o.edge, false); this.api.changed(true); return; }
+    const T = o.T; T.held = Math.max(0, (T.held || 1) - 1); if (!T.held && T.C) this._aud(T.C, false);
     if (o.part === 'mid' && !T.held) {   // let go at the panel: back in
       this.obj.updateMatrixWorld(); const m = this.rig.localToWorld(T.E0.clone().add(T.E1).multiplyScalar(0.5)), l = this.obj.worldToLocal(m);
       if (Math.abs(l.z) < 0.1 && Math.abs(l.x) < PW / 2 + 0.05 && Math.abs(l.y) < PH / 2 + 0.05) { this._dropTube(T); this.api.buzz && this.api.buzz(); }
@@ -317,7 +318,7 @@ export class AirDaw {
   _rate(T) { return T.C ? T.C.r || 1 : this._br(); }
   _setRate(T, r) {
     r = Math.max(0.5, Math.min(2, r)); T.dirty = true;
-    if (T.C) { T.C.r = r; this._lr(T.C.l); this.api.arr.lr[T.C.l] = r; this._send(); }
+    if (T.C) { T.C.r = r; this._lr(T.C.l); this.api.arr.lr[T.C.l] = r; this._send(); this._aud(T.C, true); }
     else { const b = this.bedBpm(); if (b) this.setMaster(b * r, false); }
   }
   _pull(ref, P) {   // a clip / the BED into a glass tube held at its middle
@@ -337,6 +338,7 @@ export class AirDaw {
       T.E0.copy(Pr).addScaledVector(dir, -L / 2); T.E1.copy(Pr).addScaledVector(dir, L / 2);
       this._waveTex(T); this.rig.add(g); this.tubes.push(T); this._layers(); this.dirty = true;
     }
+    if (T.C) this._aud(T.C, true);
     return this._gid({ T, part: 'mid', off: T.E0.clone().add(T.E1).multiplyScalar(0.5).sub(Pr) });
   }
   _waveTex(T) {

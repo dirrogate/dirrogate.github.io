@@ -1564,6 +1564,10 @@ const airDaw = CAMERA_ROLE ? null : new AirDaw(rig, () => ({ p: mixer.position, 
   armChanged: () => grabArmSync(),
   bedRate: () => arrBR(),   // #1018
   typeBpm: () => sysKbTap('airbpm'),
+  audition: (l, on, C) => {   // #1020 hear the clip (or the one sounding on its lane) at the speed being pulled, against the BED
+    if (!engine.looper) return; const P = loopSlots[l + 1]; if (!P) return; if (on) syncPads();
+    engine.looperAud(on && C ? { i: l, on: true, r: C.r || 1, s: Math.round(C.s * P.sr), e: Math.round(C.e * P.sr), q: arrBed() ? bedBeats() : 0 } : { i: l, on: false });
+  },
 });
 if (vjdude) { vjdude.restore(); vjdude.onSend = t => vjSaySend(t); vjdude.onDrop = () => toast('Message dropped', 1400); }
 const boardTools = chalkboard ? makeBoardTools(chalkboard, rig) : null;   // #395 three magnetic markers and the duster
@@ -5504,7 +5508,7 @@ function demoBed(sr) {
       add(t + h * beat / 4, Math.round((open ? 0.16 : 0.05) * sr), x => { const nz = rnd(), v = (nz - hp) * amp * Math.exp(-x * dk); hp = nz; return [v * (h % 2 ? 0.85 : 1), v * (h % 2 ? 1 : 0.85)]; }); }
   }
   for (let i = 0; i < len; i++) { L[i] = Math.tanh(L[i] * 1.1) * 0.8; R[i] = Math.tanh(R[i] * 1.1) * 0.8; }
-  return { len, sr, a: 0, b: len, mask: [true, false], bufs: [[L, R], null], src: 'A', bpm, t: Date.now(), name: 'DEMO BED 126', demo: true };
+  return { len, sr, a: 0, b: len, mask: [false, true], bufs: [null, [L, R]], src: 'B', bpm, t: Date.now(), name: 'DEMO BED 126', demo: true };   // #1020 on channel B
 }
 function ensureLoopSlots() {
   if (loopUI.loaded || !engine.ctx) return loopUI.loaded;

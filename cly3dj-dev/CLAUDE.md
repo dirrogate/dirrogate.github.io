@@ -4402,3 +4402,16 @@ Both BEAT 1 buttons are gone for good (owner: not coming back; deck B's slot is 
 ## #1019 A record in the hand turns its label to you (owner, 15 Dec)
 - Owner: a record taken off a turntable (or anywhere) showed its label facing away, worst when reading a B side's sample names. Cause: #363 picked which way the face up (side A, or the side that played) points once, at the grab, from the hand's side vs the eyes; reaching down to a deck or crate the hand's side points at the floor, so it was a coin toss.
 - main.js: while the record is being lifted, the face up turns toward the eyes whenever the hand's side clearly points the other way (normalised dot > 0.35), flipping in the hand over about 0.25 s (slerp). It locks once you have looked at it (face toward you, record within 0.6 m of the eyes, 0.5 s) or after 4 s; after that a wrist turn shows the other side as before. Desktop mode unchanged. Not tried on the Quest (XR only). sw.js v458. No Node restart. Backup backups/pre1019/.
+
+## #1020 AIR DAW: hear clips while stretching; demo bed on channel B (owner, 14 Dec)
+- Demo bed: the looper plays each slot through the mixer channel it was sampled from, and the DEMO BED 126 was built as a channel A take, so fader A had to be up. main.js demoBed now mask [false, true], bufs [null, [L, R]], src 'B'.
+- Hear the stretch (airdaw.js _aud, main.js api.audition, audio.js looperAud, deck-worklet.js 'aud' + this.aud):
+  - While a clip edge or a capsule end / middle is held with GRIP, the clip sounds at its current rate. If its lane is silent it starts: on the next beat of the bed while the BED plays, at once when stopped.
+  - It loops its trimmed part (crossfaded at the join) through the lane volume until let go; then it fades out in 4 ms.
+  - A copy already sounding on that lane follows the rate live (the pitch slides like a record).
+  - Live pad taps already used the lane rate (#1018).
+- PC pane check:
+  - A 440 Hz test pad went to 656 Hz the moment the rate went to 1.5. It kept looping its 0.8 s region and was silent after release.
+  - The demo bed was heard with fader A down and B up, and silent with B down.
+  - The owner's 4 slots were backed up and are byte-identical after.
+- Not tried on the Quest. sw.js v459. No Node restart. Backup backups/pre1020/.
