@@ -682,7 +682,7 @@ class Looper extends AudioWorkletProcessor {
     // #1013 AIR DAW: the arrangement (clips on the VOX lanes, fired against the bed's playhead, sample-exact) and the
     // master IN / OUT that the bed loops between. Positions are samples from the bed's own start (this.a).
     this.arr = { on: false, clips: [], mi: 0, mo: 0 };
-    this.br = 1; this.lr = [1, 1, 1]; this.fresh = true;   // #1018 bed rate (master BPM / bed BPM) and each VOX lane's rate for live taps (varispeed, like a record)
+    this.br = 1; this.lr = [1, 1, 1]; this.fresh = true; this.aud = [null, null, null];   // #1020 a clip held in the AIR DAW: { s, e } pad samples, looped while held   // #1018 bed rate (master BPM / bed BPM) and each VOX lane's rate for live taps (varispeed, like a record)
     this.vt = [1, 1, 1, 1]; this.vs = [1, 1, 1, 1]; this.vk = 1 - Math.exp(-1 / (0.012 * sampleRate));   // #1016 AIR DAW lane volumes (BED, VOX 1-3), eased ~12 ms
     // #1015 GRAB: a second recorder for the AIR DAW's armed VOX lane, running alongside the bed. While armed it keeps the
     // last 0.5 s of the cue channel in a ring (pre-roll: the hand presses LOOP after the record is let go).
@@ -727,7 +727,11 @@ class Looper extends AudioWorkletProcessor {
         let g = E - v.p <= F ? (E - v.p) / F : 1;
         if (v.fi < v.fin) { g *= v.fi / v.fin; v.fi++; }
         add(v.p, g);
-        if ((v.p += v.rt) >= E - 1) { v.on = false; this.port.postMessage({ type: 'pad', i, on: false }); }
+        if ((v.p += v.rt) >= E - 1) {
+          const H = this.aud[i];
+          if (H) { v.old = v.p - v.rt; v.ort = v.rt; v.oldF = this.fade; v.p = H.s; v.end = H.e; v.fi = 0; v.fin = Math.max(1, Math.round(0.002 * sampleRate)); v.seq = false; }   // #1020 held: round again, crossfaded
+          else { v.on = false; this.port.postMessage({ type: 'pad', i, on: false }); }
+        }
       }
     }
   }
@@ -771,6 +775,17 @@ class Looper extends AudioWorkletProcessor {
       const i = m.i | 0; if (i < 0 || i > 2) return;
       this.pads[i] = m.len ? { len: m.len, a: Math.max(0, m.a | 0), b: Math.min(m.len, m.b || m.len), bufs: m.bufs } : null;
       if (!this.pads[i]) { this.pv[i].on = false; this.pv[i].oldF = 0; }
+    } else if (m.type === 'aud') {   // #1020 { i, on, r, s, e (pad samples), q (bed beats) }: hear a clip while it is stretched
+      const i = m.i | 0, P = this.pads[i], v = this.pv[i]; if (i < 0 || i > 2 || !P) return;
+      if (!m.on) { this.aud[i] = null; if (v.on && v.aud) { if (v.wait <= 0) { v.old = v.p; v.ort = v.rt; v.oldF = this.fade; } v.on = false; v.wait = 0; this.port.postMessage({ type: 'pad', i, on: false }); } v.aud = false; return; }
+      const r = Math.max(0.5, Math.min(2, +m.r || 1)), s = Math.max(P.a, Math.min(P.b - 65, P.a + (m.s | 0))), e = Math.max(s + 64, Math.min(P.b, P.a + (m.e | 0)));
+      this.aud[i] = { s, e }; v.rt = r;   // whatever is sounding on the lane follows the hand at once
+      if (!v.on) {
+        let wait = 0; const q = +m.q || 0;
+        if (q > 0 && this.state === 'play' && this.b - this.a > 64) { const bl = (this.b - this.a) / q, ph = (this.r - this.a) % bl; wait = Math.round((bl - ph) / this.br); }   // starts on the next beat of the bed
+        v.old = -1; v.oldF = 0; v.p = s; v.end = e; v.wait = wait; v.on = true; v.aud = true; v.seq = false; v.cut = -1; v.fin = Math.max(1, Math.round(0.002 * sampleRate)); v.fi = 0;
+        this.port.postMessage({ type: 'pad', i, on: true });
+      }
     } else if (m.type === 'padFire') { this._padFire(m.i | 0, +m.q || 0, +m.w || 0);
     } else if (m.type === 'padStop') { this.pv.forEach((v, i) => { if (m.i >= 0 && i !== m.i) return; if (v.on) { if (v.wait <= 0) { v.old = v.p; v.oldF = this.fade; } this.port.postMessage({ type: 'pad', i, on: false }); } v.on = false; v.wait = 0; });   // #1012 m.i = one pad, else all; 4 ms fade-out
     } else if (m.type === 'load') {   // a saved loop: { mask, len, a, b, bufs: [[L, R] | null, [L, R] | null] } -> armed (stop)

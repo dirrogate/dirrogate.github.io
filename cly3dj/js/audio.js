@@ -216,6 +216,7 @@ export class AudioEngine {
     for (const c of bufs) if (c) tr.push(c[0].buffer, c[1].buffer);
     this.looper.port.postMessage({ type: 'padLoad', i, len: d.len, a: d.a, b: d.b, bufs }, tr);
   }
+  looperAud(d) { if (this.looper) this.looper.port.postMessage({ type: 'aud', ...d }); }   // #1020 AIR DAW audition while stretching
   looperPadFire(i, q = 0, w = 0) { if (this.looper) this.looper.port.postMessage({ type: 'padFire', i, q, w }); }
   looperGrab(type, d = {}) { if (this.looper) this.looper.port.postMessage({ type, ...d }); }   // #1015 grabArm / grabStart / grabStop
   looperArr(d) { if (this.looper) this.looper.port.postMessage({ type: 'arr', ...d }); }   // #1013 AIR DAW arrangement (samples)
