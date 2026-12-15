@@ -13416,6 +13416,19 @@ for (const [id, k] of [['#sSource', 'source'], ['#sXml', 'xml'], ['#sEnv', 'env'
   };
 }
 
+const XML_OPTS0 = $('#sXml') ? $('#sXml').innerHTML : '';   // #1022 the built-in list, for Clear XML lists
+async function clearXmlLists() {   // #1022 PC: drop picked files / folders from the list; headset: delete the imported playlist XMLs (songs stay, they go to Unsorted)
+  if (settings.source === 'headset') {
+    if (!confirm('Delete the playlist XMLs imported on this headset? Your songs stay; they show under Unsorted until you import an XML again.')) return;
+    const n = await store.removeXmls(); settings.hxml = ''; saveSettings(); $('#rowHxml').hidden = true;
+    toast(n ? `Removed ${n} playlist XML${n > 1 ? 's' : ''}` : 'No playlist XMLs on this headset', 2500); await showStorage(); loadLibrary(); return;
+  }
+  window._customXmlText = null; window._customXmlName = null; window._folderXmlFiles = null;
+  const sel = $('#sXml'); sel.innerHTML = XML_OPTS0; await refreshXmlList();
+  settings.xml = sel.options[0] ? sel.options[0].value : ''; sel.value = settings.xml; saveSettings();
+  toast('XML list back to the built-in files', 2000); loadLibrary();
+}
+for (const id of ['#bClearXml', '#bClearXmlH']) if ($(id)) $(id).onclick = () => clearXmlLists();
 async function refreshXmlList() {
   const sel = $('#sXml');
   if (!sel) return;

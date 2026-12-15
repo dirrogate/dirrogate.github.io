@@ -4427,3 +4427,11 @@ Both BEAT 1 buttons are gone for good (owner: not coming back; deck B's slot is 
   - Each JPEG was split into 220-character chunks used as track keys and POSTed to the unified server's /vire/api/taps. That server keeps keys up to roughly 300 characters and drops unknown fields.
   - The chunks were rebuilt from web/cly3dj_taps.json, then that file and its .bak were restored from backups/pre1021/.
   - The test server on 8100 would keep whole objects, but it wasn't running.
+
+## #1022 Clear XML lists on the 2D page; no Rekordbox cue marks on records (owner, 15 Dec)
+- index.html / main.js clearXmlLists(): a "Clear XML lists" button in the PC Library file row (bClearXml) and in the headset import row (bClearXmlH).
+  - PC: the dropdown goes back to the built-in files (XML_OPTS0 + SONGSXML list); picked files and folders are forgotten; the first built-in file loads.
+  - Headset: asks first, then deletes only the imported playlist XMLs (storage.js removeXmls, index rebuilt). Songs stay and show under Unsorted; settings.hxml is cleared.
+- textures.js drawRecordSide: Rekordbox hot cues are no longer put into cueList, so no coloured cue marks are etched on records (the shader's uCueN stays 0). Cue data is still read for other uses.
+- PC pane: an added test entry was cleared and the list went back to 6 built-in files; drawRecordSide with 2 cues gave 0 marks. The pane's XML choice (rekordbox.xml) was put back. The headset path was checked for syntax only.
+- sw.js v460. No Node restart. Backup backups/pre1022/.

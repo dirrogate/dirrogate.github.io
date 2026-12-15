@@ -134,6 +134,11 @@ export async function writeFile(path, bytes) {   // #925 replace a stored file (
     const iw = await ih.createWritable(); await iw.write(JSON.stringify(idx)); await iw.close();
   } catch {}
 }
+export async function removeXmls() {   // #1022 delete the imported playlist XMLs only (songs stay), index rebuilt
+  let n = 0; const idx = await loadIndex();
+  for (const f of idx) { if (!/\.xml$/i.test(f.path)) continue; try { const d = await dirFor(f.path, false); await d.removeEntry(f.path.split('/').pop()); n++; } catch {} }
+  await rebuildIndex(); return n;
+}
 export async function clearLibrary() {
   const r = await navigator.storage.getDirectory();
   try { await r.removeEntry(ROOT, { recursive: true }); } catch {}

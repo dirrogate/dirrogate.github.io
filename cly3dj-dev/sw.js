@@ -10,7 +10,8 @@
 //    to the saved copies for OFFLINE_HOLD (and refreshes them in the background).
 // Songs and videos are never cached here: streamed songs (/vire-music/, range requests) go straight to the
 // network, and songs imported on the headset live in the app's own storage (OPFS).
-const CACHE = 'vire-app-v459'; // #1020 AIR DAW: hear clips while stretching; demo bed on channel B
+const CACHE = 'vire-app-v460'; // #1022 Clear XML lists; no Rekordbox cue marks on records
+// was: const CACHE = 'vire-app-v459'; // #1020 AIR DAW: hear clips while stretching; demo bed on channel B
 // was: const CACHE = 'vire-app-v458'; // #1019 held record turns its face up to the eyes while lifting
 // was: const CACHE = 'vire-app-v457'; // #1018b AIR DAW tubes = closed glass capsules
 // was: const CACHE = 'vire-app-v456'; // #1018 AIR DAW tray handles, tubes (varispeed), master BPM dial, wave flight
