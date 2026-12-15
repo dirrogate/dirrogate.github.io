@@ -76,7 +76,7 @@ const SETTINGS_DEFAULT = { needleLift: 7, source: 'pc', xml: 'rekordbox.xml', ha
   deckModel: 'classic', recWeight: '180', slipmat: 'slick', pll: false, ttWorkflow: 'original', dome3d: false, spect: 'on', sky: 'off', arRefl: 60, occlusion: false, roomHits: true,   // #411 (#415 occlusion off by default: owner prefers seeing the beams in DOME scenes)
   skyH: 1.5, skyTurn: 0, skyType: 'auto', skyKey: 'on', skyFile: '', skyMedia: '' };   // turntable physics (#120)
 const settings = (() => { try { return { ...SETTINGS_DEFAULT, ...JSON.parse(localStorage.getItem('vire.settings') || '{}') }; } catch { return { ...SETTINGS_DEFAULT }; } })();
-if (params.get('xml')) { settings.source = 'pc'; settings.xml = params.get('xml'); }
+if (params.get('xml')) settings.source = 'pc';   // #1023 ?xml= no longer names a server file: load XMLs with Select XML file
 if (settings.env === 'camera') settings.env = 'studio'; // camera snapshots removed (CLAUDE.md #39)
 // #114: Recording-friendly mode removed (always 90 Hz, 'interactive' audio); the owner records with the Quest
 // recorder's mic off, so the voice goes through the mixer; wired headphones, so no echo cancelling by default
@@ -2997,30 +2997,8 @@ async function loadLibrary() {
       resolve = store.opfsResolver(index);
       vvIndex = new Map(index.filter(f => VIDEO_EXT.test(f.path)).map(f => [vvKey(baseName(f.path)), f.path]));   // #177
     } else {
-      let customText = window._customXmlText;
-      if (customText) {
-        text = customText;
-        from = window._customXmlName || 'chosen XML';
-      } else {
-        const tryXml = [
-          settings.xml,
-          settings.xml ? `SONGSXML/${settings.xml}` : null,
-          'SONGSXML/ViRE_Halloween.xml',
-          'ViRE_Halloween.xml',
-          'SONGSXML/ViRE_1Rekordbox.xml',
-          'ViRE_1Rekordbox.xml',
-          'SONGSXML/rekordbox.xml',
-          'rekordbox.xml',
-          'ViRE_rekordbox.xml'
-        ].filter(Boolean).flatMap(x => store.PC_BASE ? [x, store.PC_BASE + x] : [x]);   // #737 off the laptop: also from its test server
-        for (const x of tryXml) {
-          try {
-            const r = await fetch(x);
-            if (r.ok) { const t = await r.text(); if (/<DJ_PLAYLISTS[\s>]/i.test(t)) { text = t; from = x; break; } }   // #544 a missing file can come back as the start page (Cloudflare Pages)
-          } catch {}
-        }
-        if (!text) throw new Error('no library XML found on the PC');
-      }
+      if (settings.xml) { text = await store.xmlRead(settings.xml); if (text) from = settings.xml; }   // #1023 only XMLs loaded by hand; none = empty library
+      if (!text) from = 'no XML loaded (Select XML file…)';
       resolve = store.pcResolver;
     }
     lib = text ? parseLibrary(text, resolve) : emptyLibrary();
@@ -13391,19 +13369,6 @@ $('#sHands').addEventListener('change', e => { if (xr) { xr.setCtlLook(e.target.
 for (const [id, k] of [['#sSource', 'source'], ['#sXml', 'xml'], ['#sEnv', 'env'], ['#sGlow', 'glow'], ['#sShadows', 'shadows'], ['#sMicRoute', 'micRoute'],
   ['#sDeckModel', 'deckModel'], ['#sRecWeight', 'recWeight'], ['#sSlipmat', 'slipmat'], ['#sSpect', 'spect'], ['#sSky', 'sky']]) {
   $(id).onchange = async e => {
-    if (k === 'xml') {
-      if (e.target.value.startsWith('folder:')) {
-        const fname = e.target.value.replace('folder:', '');
-        const f = window._folderXmlFiles && window._folderXmlFiles.get(fname);
-        if (f) {
-          window._customXmlText = await f.text();
-          window._customXmlName = f.name;
-        }
-      } else if (!window._customXmlName || window._customXmlName !== e.target.value) {
-        window._customXmlText = null;
-        window._customXmlName = null;
-      }
-    }
     settings[k] = e.target.value; saveSettings(); syncSettingsUI();
     if (k === 'deckModel' || k === 'recWeight' || k === 'slipmat') sendPhysics();
     if (k === 'glow') setGlowMode(glowMat, settings.glow);
@@ -13416,81 +13381,37 @@ for (const [id, k] of [['#sSource', 'source'], ['#sXml', 'xml'], ['#sEnv', 'env'
   };
 }
 
-async function refreshXmlList() {
-  const sel = $('#sXml');
-  if (!sel) return;
-  try {
-    const res = await fetch('SONGSXML/index.json');
-    if (res.ok) {
-      const list = await res.json();
-      for (const item of list) {
-        const val = 'SONGSXML/' + item;
-        if (![...sel.options].some(o => o.value === val)) {
-          const opt = document.createElement('option');
-          opt.value = val;
-          opt.textContent = `${item} (SONGSXML)`;
-          sel.insertBefore(opt, sel.firstChild);
-        }
-      }
-    }
-  } catch {}
-  if (settings.xml && [...sel.options].some(o => o.value === settings.xml)) {
-    sel.value = settings.xml;
-  }
+async function refreshXmlList() {   // #1023 the dropdown = the XMLs loaded by hand (kept in browser storage), nothing built in
+  const sel = $('#sXml'); if (!sel) return;
+  const names = await store.xmlNames();
+  sel.innerHTML = names.length ? names.map(n => `<option value="${n.replace(/"/g, '&quot;')}">${n.replace(/</g, '&lt;')}</option>`).join('') : '<option value="">(no XML loaded)</option>';
+  if (names.length && !names.includes(settings.xml)) { settings.xml = names[0]; saveSettings(); }
+  if (!names.length && settings.xml) { settings.xml = ''; saveSettings(); }
+  sel.value = settings.xml || '';
 }
 refreshXmlList();
-
+async function addXmls(files) {   // #1023 Select XML file / folder: keep each XML, list it, load the first
+  const ok = [];
+  for (const f of files) { try { const t = await f.text(); if (!/<DJ_PLAYLISTS[\s>]/i.test(t)) continue; await store.xmlSave(f.name, t); ok.push(f.name); } catch {} }
+  if (!ok.length) { toast('No Rekordbox XML found in what you picked'); return; }
+  settings.xml = ok[0]; saveSettings(); await refreshXmlList();
+  toast(ok.length > 1 ? `Added ${ok.length} XMLs. Loaded ${ok[0]}` : `Loaded ${ok[0]}`); loadLibrary();
+}
+async function clearXmlLists() {   // #1023 removes every XML: the hand-loaded list, and on a headset source the imported playlist XMLs too (songs stay, under Unsorted)
+  const hs = settings.source === 'headset';
+  if (!confirm(hs ? 'Remove all XML lists, including the playlist XMLs imported on this headset? Your songs stay; they show under Unsorted.' : 'Remove all loaded XML lists?')) return;
+  await store.xmlClear(); settings.xml = '';
+  if (hs) { await store.removeXmls(); settings.hxml = ''; $('#rowHxml').hidden = true; await showStorage(); }
+  saveSettings(); await refreshXmlList(); toast('All XML lists removed', 2000); loadLibrary();
+}
+for (const id of ['#bClearXml', '#bClearXmlH']) if ($(id)) $(id).onclick = () => clearXmlLists();
 if ($('#bBrowseXml')) {
   $('#bBrowseXml').onclick = () => $('#fXml').click();
-  $('#fXml').onchange = async e => {
-    const file = e.target.files && e.target.files[0];
-    if (!file) return;
-    try {
-      window._customXmlText = await file.text();
-      window._customXmlName = file.name;
-      let opt = [...$('#sXml').options].find(o => o.value === file.name);
-      if (!opt) {
-        opt = document.createElement('option');
-        opt.value = file.name;
-        opt.textContent = `${file.name} (Local file)`;
-        $('#sXml').appendChild(opt);
-      }
-      $('#sXml').value = opt.value;
-      settings.xml = opt.value;
-      saveSettings();
-      toast(`Loaded ${file.name}`);
-      loadLibrary();
-    } catch (err) {
-      toast('Failed to read XML: ' + err.message);
-    }
-  };
+  $('#fXml').onchange = async e => { await addXmls([...(e.target.files || [])]); e.target.value = ''; };
 }
-
 if ($('#bBrowseXmlFolder')) {
   $('#bBrowseXmlFolder').onclick = () => $('#fXmlFolder').click();
-  $('#fXmlFolder').onchange = async e => {
-    const files = [...(e.target.files || [])].filter(f => /\.xml$/i.test(f.name));
-    if (!files.length) {
-      toast('No .xml files found in selected folder');
-      return;
-    }
-    window._folderXmlFiles = new Map(files.map(f => [f.name, f]));
-    $('#sXml').innerHTML = '';
-    for (const f of files) {
-      const opt = document.createElement('option');
-      opt.value = 'folder:' + f.name;
-      opt.textContent = f.webkitRelativePath || f.name;
-      $('#sXml').appendChild(opt);
-    }
-    const first = files[0];
-    $('#sXml').value = 'folder:' + first.name;
-    window._customXmlText = await first.text();
-    window._customXmlName = first.name;
-    settings.xml = 'folder:' + first.name;
-    saveSettings();
-    toast(`Found ${files.length} XMLs. Loaded ${first.name}`);
-    loadLibrary();
-  };
+  $('#fXmlFolder').onchange = async e => { await addXmls([...(e.target.files || [])].filter(f => /\.xml$/i.test(f.name))); e.target.value = ''; };
 }
 $('#cPll').onchange = e => { settings.pll = e.target.checked; saveSettings(); sendPhysics(); };
 // #120: turntable physics settings go to the deck worklet (both decks)

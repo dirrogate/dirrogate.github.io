@@ -110,7 +110,7 @@ export function drawRecordSide({ env, duration, cues, labelImg, title, artist, b
   strip.wrapS = strip.wrapT = THREE.ClampToEdgeWrapping; strip.needsUpdate = true;
   // ---- hot cue marks: 5 px arcs, 0.18 rad wide, at 12 o'clock of the canvas
   const cueList = [];
-  if (!blank && cues && duration) for (const q of cues) if (cueList.length < 16) cueList.push({ rn: timeToRadius(q.time, duration, D) / D.R, color: new THREE.Color(q.color) });
+  // #1022 no Rekordbox hot cue marks on the records any more (owner); cueList stays empty
   // ---- label canvas (covers LABEL_BUMP_R, read through uv1)
   const S = size || (low ? 128 : 512), c = document.createElement('canvas'); c.width = c.height = S; c.vireLabelR = LBR; c.vireHoleFrac = D.HOLE / LBR;
   const g = c.getContext('2d'); const C = S / 2, lpx = S / (2 * LBR), lr = D.LABEL * lpx;

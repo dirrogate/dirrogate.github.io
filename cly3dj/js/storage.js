@@ -134,6 +134,17 @@ export async function writeFile(path, bytes) {   // #925 replace a stored file (
     const iw = await ih.createWritable(); await iw.write(JSON.stringify(idx)); await iw.close();
   } catch {}
 }
+// #1023 XMLs loaded by hand on the PC page (Select XML file / folder), kept in their own folder so they stay in the list after a reload
+async function xmlDir() { return (await navigator.storage.getDirectory()).getDirectoryHandle('vire-xmls', { create: true }); }
+export async function xmlNames() { const n = []; try { for await (const [k, h] of (await xmlDir()).entries()) if (h.kind === 'file') n.push(k); } catch {} return n.sort((a, b) => a.localeCompare(b)); }
+export async function xmlSave(name, text) { const w = await (await (await xmlDir()).getFileHandle(name, { create: true })).createWritable(); await w.write(text); await w.close(); }
+export async function xmlRead(name) { try { return await (await (await (await xmlDir()).getFileHandle(name)).getFile()).text(); } catch { return null; } }
+export async function xmlClear() { try { (await navigator.storage.getDirectory()).removeEntry('vire-xmls', { recursive: true }); } catch {} }
+export async function removeXmls() {   // #1022 delete the imported playlist XMLs only (songs stay), index rebuilt
+  let n = 0; const idx = await loadIndex();
+  for (const f of idx) { if (!/\.xml$/i.test(f.path)) continue; try { const d = await dirFor(f.path, false); await d.removeEntry(f.path.split('/').pop()); n++; } catch {} }
+  await rebuildIndex(); return n;
+}
 export async function clearLibrary() {
   const r = await navigator.storage.getDirectory();
   try { await r.removeEntry(ROOT, { recursive: true }); } catch {}
