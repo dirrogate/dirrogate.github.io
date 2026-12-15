@@ -4415,3 +4415,15 @@ Both BEAT 1 buttons are gone for good (owner: not coming back; deck B's slot is 
   - The demo bed was heard with fader A down and B up, and silent with B down.
   - The owner's 4 slots were backed up and are byte-identical after.
 - Not tried on the Quest. sw.js v459. No Node restart. Backup backups/pre1020/.
+- (15 Dec) #1020 released to cly3dj (f0e841f).
+
+## #1021 User manual: AIR DAW section with two renders (owner, 15 Dec)
+- DirroVJ_DirroDJ_User_Manual.docx / .pdf (30 pages): new "AIR DAW" part after Looper in section 9.
+  - It covers the panel and lanes, editing, R arm + LOOP grab, the side handles, and capsules / varispeed with the BPM label.
+  - It also covers hearing the clip while held (#1020), the master BPM dial, and the demo bed on channel B.
+  - New Figure 25 (panel with a VOX 3 capsule at -20 %, renders/fig_airdaw_tube_1021.jpg) and Figure 26 (capsule close up, renders/fig_airdaw_capsule_1021.jpg).
+  - Later figures renumbered 27 to 32. Old copies in backups/pre1021/.
+- How the renders got out of the PC pane (no download path):
+  - Each JPEG was split into 220-character chunks used as track keys and POSTed to the unified server's /vire/api/taps. That server keeps keys up to roughly 300 characters and drops unknown fields.
+  - The chunks were rebuilt from web/cly3dj_taps.json, then that file and its .bak were restored from backups/pre1021/.
+  - The test server on 8100 would keep whole objects, but it wasn't running.

@@ -182,6 +182,7 @@ A Samsung M33 (S22 / S24 planned) films the DJ with the virtual gear composited 
 - #1018 AIR DAW: side tray handles only (carry / size), GRIP a clip or the BED out into a glass tube and stretch its ends (varispeed, BPM +/- % reading), edge stretch on the track, master BPM dial above BED, no dimming, waveform grab flight.
 - #1019 A record lifted in the hand turns its label toward your eyes (flips in the hand while lifting, locks once you've looked at it).
 - #1020 AIR DAW: holding a clip edge or capsule plays that clip at the pulled rate (starts on the next bed beat, loops its trimmed part, stops on release); the sounding copy slides in pitch live. DEMO BED 126 now on channel B.
+- #1021 User manual: AIR DAW section (panel, editing, capsules and varispeed, hearing the stretch, master BPM dial, demo bed on B) with two new renders (Figures 25, 26). #1020 released to cly3dj.
 
 ## Status (10 Dec)
 - **Flight case, sleeves, GoPro (#995 to #998):** the flight case has road wear in its shaders (metal rubbed brighter near the corners, grimier between; patchy laminate sheen; darker where the laminate meets the edging and near the floor); the laminate scuffs were tried and removed (#996, looked fake). Sleeve paper is matte again (#997: the #985 paper shader's 0.45 roughness made a milky sheen that washed out the art, worst on light back covers). A GoPro grabbed by the handle keeps its heading (#998): it sits in the palm but points the way it was left.
