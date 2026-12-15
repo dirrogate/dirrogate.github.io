@@ -4435,3 +4435,11 @@ Both BEAT 1 buttons are gone for good (owner: not coming back; deck B's slot is 
 - textures.js drawRecordSide: Rekordbox hot cues are no longer put into cueList, so no coloured cue marks are etched on records (the shader's uCueN stays 0). Cue data is still read for other uses.
 - PC pane: an added test entry was cleared and the list went back to 6 built-in files; drawRecordSide with 2 cues gave 0 marks. The pane's XML choice (rekordbox.xml) was put back. The headset path was checked for syntax only.
 - sw.js v460. No Node restart. Backup backups/pre1022/.
+
+## #1023 XML list = only XMLs loaded by hand (owner, 15 Dec; replaces the #1022 'back to the built-in list')
+- The six XML names typed into the start page's dropdown (SONGSXML/... and root rekordbox / ViRE_Halloween / ViRE_1Rekordbox) are gone, and so is the SONGSXML/index.json listing and the PC loader's fallback search of those files. With no XML loaded the library is empty apart from the example records.
+- Select XML file / Select XML folder: each picked Rekordbox XML (must contain DJ_PLAYLISTS) is kept in browser storage (OPFS folder vire-xmls, storage.js xmlNames / xmlSave / xmlRead / xmlClear) and listed in the dropdown, so it is still there after a reload; the first one picked loads. Same name = replaced. Picking in the dropdown loads that one.
+- Clear XML lists (both buttons): asks once, removes every kept XML; with the headset source it also deletes the imported playlist XMLs (#1022 removeXmls), songs kept under Unsorted.
+- ?xml= on the address no longer names a server file (it only picks the PC source).
+- PC pane: start empty, loaded ViRE_Halloween.xml (29 records), still listed after a reload, Clear -> '(no XML loaded)', 3 example records. The pane's old setting (rekordbox.xml from the server) is gone: load an XML by hand there once.
+- sw.js v461. No Node restart. Backup backups/pre1023/.
